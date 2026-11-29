@@ -88,12 +88,43 @@ def run_model(root, text, model, effort='medium'):
     full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
     return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
 
-def unclear(ans):
-    """Пункти блоку 6: None — блоку нема (відповідь неповна); 0 — «—»."""
+def items6(ans):
+    """Пункти блоку 6 (текстом): None — блоку нема (відповідь неповна); [] — «—»."""
     m = re.search(r'(?ms)^## 6\b[^\n]*\n(.*?)(?=^## \d+\b|\Z)', ans)
     if not m: return None
-    return len([l for l in m.group(1).splitlines() if re.match(r'\s*[-*•]\s+\S', l) and not re.match(r'\s*[-*•]\s+—\s*$', l)
-                and not re.match(r'\s*[-*•]\s+свідомо пропущено\b', l, re.I)])   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
+    return [l for l in m.group(1).splitlines() if re.match(r'\s*[-*•]\s+\S', l) and not re.match(r'\s*[-*•]\s+—\s*$', l)
+            and not re.match(r'\s*[-*•]\s+свідомо пропущено\b', l, re.I)]   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
+
+def unclear(ans):
+    it = items6(ans); return None if it is None else len(it)
+
+# Повтор хибного (💡 EquipLens S50, «приймаю з підсиленням» Konst 29.11.2026): той самий хибний пункт вертався в 3–4 раундах, а розділ
+#   «Свідомо лишено» удвічі скоротив раунд (`kernel/Lens_EXAM-3R_brief.md` §4). Звичка агента — рядок туди, щойно ✗ повторився;
+#   машина пам'ятає ✗ між раундами сесії (мітка переписується щораунду, історія — поруч) і підказує «повтор ✗». Сама в самері не пише:
+#   рядок із доказом-якорем дає агент. Збіг — той самий файл доказу (без рядка) і слова пункту ≥ 25 %, або слова ≥ 50 %.
+#   Світ (29.11.2026): baseline / suppress-файли аналізаторів (PVS-Studio, detekt, Psalm) — хибне з обґрунтуванням, автором і датою,
+#   щоб не вертались (pvs-studio.com/en/blog/posts/1272; SARIF 2.1.0 suppression.justification). Беремо — обґрунтування й дату з якорем;
+#   не беремо — автоматичний запис у файл: доказ-якір обирає агент, машина лише підказує.
+def hist_path(): return mark_path() + '.false.jsonl'
+def _words(t): return {w for w in re.findall(r'[\w«»`./-]{4,}', t.lower())}
+def _same(a, b):
+    wa, wb = _words(a['text']), _words(b['text']); j = len(wa & wb) / max(1, len(wa | wb))
+    fa, fb = (a.get('ref') or '').rsplit(':', 1)[0], (b.get('ref') or '').rsplit(':', 1)[0]
+    return j >= 0.5 or (fa and fa == fb and j >= 0.25)
+
+def repeats(head, items, texts):
+    """Записує ✗ цього раунду в історію сесії; → [(n, head попереднього раунду)] для ✗, що вже були ✗ у раунді на іншому HEAD."""
+    try: old = [json.loads(l) for l in open(hist_path(), encoding='utf-8') if l.strip()]
+    except (OSError, ValueError): old = []
+    now = [dict(head=head, n=n, ref=v['ref'], text=texts[n - 1]) for n, v in sorted(items.items()) if v['v'] == '✗' and n <= len(texts)]
+    seen = {}
+    for c in now:
+        for o in old:
+            if o['head'] != head and _same(c, o): seen.setdefault(c['n'], o['head'])
+    with open(hist_path(), 'a', encoding='utf-8') as f:
+        for c in now:
+            if not any(o['head'] == head and o['n'] == c['n'] for o in old): f.write(json.dumps(c, ensure_ascii=False) + '\n')
+    return sorted(seen.items())
 
 def complete(ans, qs): return all(re.search(rf'(?m)^## {n}\b', ans) for n, _ in qs)
 
@@ -144,7 +175,10 @@ def verdict(src, root='/home/user'):
     if errs: return 'вирок не прийнято: ' + ' · '.join(errs), 1
     real = sum(1 for n in range(1, k + 1) if items[n]['v'] != '✗')   # ? — не певен = справжній
     open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'items': items}, ensure_ascii=False) + '\n')
-    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть, новий іспит' if real else ' — печатка «іспит ✓»'), 0
+    rep = repeats(ls[0], items, items6(txt.split('\n\n', 1)[-1]) or [])
+    tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
+                  f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
+    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть, новий іспит' if real else ' — печатка «іспит ✓»') + tip, 0
 
 JOURNAL_MAX = 3   # рядків §1 після іспиту: запис результату — 1–2; більше — це вже новий зміст, нехай його читає іспит
 
@@ -228,6 +262,16 @@ def selftest():
     case('вирок: обидва ✗ з доказом → «іспит ✓ · справжніх 0 з 2», печатка ✓', verdict(W(f'1 ✗ `{S}:2` рядок історії, не стан\n2 · ✗ · docs/summary/P_SUMMARY_2026-11-18.md:3 · читач не дочитав\n'), d)[1] == 0 and state(rs)[:2] == (True, 0) and 'справжніх 0 з 2' in state(rs)[2])
     case('вирок: «?» не певен → рахується справжнім, не ✓', verdict(W(f'1 ? не певен, чи стан\n2 ✗ {S}:3 рядок історії, не стан\n'), d)[1] == 0 and state(rs)[:2] == (True, 1))
     case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2] == 'іспит · справжніх 1 з 2')
+    # повтор хибного між раундами: той самий ✗ на новому HEAD → підказка; інший пункт — тиша; той самий HEAD (перевирок) — тиша
+    if os.path.exists(hist_path()): os.remove(hist_path())
+    two = full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» ключ CLOUDFLARE_ACCOUNT_ID понад перевірку · `a.md:2`\n'
+    fake(two); run(d); verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 ключ понад перевірку, свідомо\n'), d)
+    o_same = verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 ключ понад перевірку, свідомо\n'), d)[0]
+    open(os.path.join(r, 'h'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'раунд 2')
+    fake(two.replace('застаріле «чекає» ключ', 'чекає: ключ')); run(d)
+    o_rep = verdict(W(f'1 ✗ {S}:2 тепер хибне, вперше\n2 ✗ {S}:4 ключ понад перевірку, свідомо\n'), d)[0]
+    case('повтор ✗ на новому HEAD → «повтор ✗: пункт 2»; новий ✗ (пункт 1) і перевирок на тому самому HEAD — без підказки',
+         'повтор ✗: пункт 2' in o_rep and 'пункт 1 уже' not in o_rep and 'повтор' not in o_same)
     fake('## 1\nлише одне'); out, code = run(d)
     case('модель не дала всі блоки → «іспит неповний», вихід 1', code == 1 and 'неповний' in out and state(rs)[2] == 'іспит неповний')
     fake(full + '—\n'); run(d); open(os.path.join(r, 'x'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'новий')
@@ -251,7 +295,7 @@ def selftest():
     fresh(); edit('| 1 | А |\n', '| 1 | А |\n| 9 | d |\n', extra='z')
     os.environ['EXAM_INJECT'] = 'journal'; inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
     case('зуб: EXAM_INJECT=journal (без розбору diff) → інший файл пройшов би; без зуба — «застарів»', inj and not state(rs)[0])
-    os.remove(mark_path())
+    os.remove(mark_path()); os.path.exists(hist_path()) and os.remove(hist_path())
     case('effort явно в команді моделі (S40: без нього рівень не видно)', exam_argv('haiku', 'medium')[3:6] == ['haiku', '--effort', 'medium'])
     case('effort не з переліку → вихід 2, моделі не кличе', run(d, 'haiku', 'ultra')[1] == 2)
     case('мітки нема → «іспит не робився»', state(rs)[2] == 'іспит не робився')
