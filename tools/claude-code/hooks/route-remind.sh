@@ -51,7 +51,9 @@ def route_text(cwd):
         files = prod or [f for fs in found.values() for f in fs]
         if files: break
     if not files: return None, None
-    f = max(files, key=lambda x: x.stat().st_mtime)
+    # EquipLens S51 (30.11.2026): після свіжого клону mtime випадковий — гачок назвав S49 замість S50; номер сесії `_S<N>_` у назві старший за mtime
+    snum = lambda x: int(m.group(1)) if (m := re.search(r'_S(\d+)[_.]', x.name)) else -1
+    f = max(files, key=lambda x: (snum(x), x.stat().st_mtime))
     t = f.read_text(encoding='utf-8', errors='ignore')
     # ROUTE-1 крок 2 (EquipLens S41, 22.11.2026): є карта кроків у черзі — маршрут дає прилад (одна правда, бриф §5-б), не проза самері
     repo = next((p for p in f.parents if (p / '.git').exists()), None) or next((p.parent for p in f.parents if p.name in ('sessions', 'docs')), None)
@@ -142,7 +144,13 @@ def selftest():
     (rp / 'lens/P_CHERGA.md').write_text('**Зараз:** крок ▶ карти маршруту.\n\n### М · карта кроків\n\n| крок | що | готово, коли | далі | стан |\n|---|---|---|---|---|\n| `B-1` | x | y | `B-2` | ▶ |\n| `B-2` | x | y | кінець | ○ |\n')
     f5, rt5 = route_text(str(rp)); ok5 = bool(rt5) and 'маршрут: ▶ B-1' in rt5 and 'проза' not in rt5; bad += not ok5
     print(('✓ ' if ok5 else '✗ ') + 'ROUTE-1 крок 2: є карта кроків → рядок машини route_check, не «МАРШРУТ» самері')
-    print(f'─── route-remind selftest: {len(cases) + 5 - bad}/{len(cases) + 5} ───'); return 1 if bad else 0
+    # EquipLens S51: два живі самері, старше (S9) має новіший mtime (свіжий клон) → береться S10 за номером
+    sn = pathlib.Path(tempfile.mkdtemp()) / 'P'; (sn / 'sessions').mkdir(parents=True)
+    (sn / 'sessions/P_session_summary_S10_NEW.md').write_text('**0.2 · МАРШРУТ:** нове\n')
+    o9 = sn / 'sessions/P_session_summary_S9_OLD.md'; o9.write_text('**0.2 · МАРШРУТ:** старе\n'); os.utime(o9, (4e9, 4e9))
+    f6, rt6 = route_text(str(sn)); ok6 = bool(f6) and 'S10_NEW' in f6; bad += not ok6
+    print(('✓ ' if ok6 else '✗ ') + 'EquipLens S51: самері за номером сесії, не за mtime (S10 новіше за S9 з новішим mtime)')
+    print(f'─── route-remind selftest: {len(cases) + 6 - bad}/{len(cases) + 6} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try: out = run(json.loads(os.environ.get('HOOK_IN') or '{}'))

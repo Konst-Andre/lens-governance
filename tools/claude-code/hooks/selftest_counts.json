@@ -33,7 +33,7 @@
  "pwa_icon.py selftest": 19,
  "rejected-guard.py selftest": 13,
  "review-remind.sh selftest": 9,
- "route-remind.sh selftest": 16,
+ "route-remind.sh selftest": 17,
  "route_check.py selftest": 23,
  "route_page.py selftest": 7,
  "rules-guard.py selftest": 18,
