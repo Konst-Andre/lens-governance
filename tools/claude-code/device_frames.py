@@ -101,7 +101,7 @@ def iter_frames(path, p, t0=None, t1=None, roi=None, gray=True, scale_w=None):
     args += ["-vf", ",".join(vf), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix, "-"]
     ts = p["ts"]
     if t0 is not None: ts = [t for t in ts if t >= max(0, t0 - 0.05) - 1e-6]
-    n = w * h * ch; pr = subprocess.Popen(args, stdout=subprocess.PIPE)
+    n = w * h * ch; pr = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)   # kill після вікна — ffmpeg пише «Broken pipe»: шум
     try:
         for t in ts:
             raw = pr.stdout.read(n)
