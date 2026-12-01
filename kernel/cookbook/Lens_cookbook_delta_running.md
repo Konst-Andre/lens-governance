@@ -187,6 +187,7 @@
 жодного з двох у довгому тексті. `overflow-wrap: break-word` там, де можуть бути
 довгі артикули/ID; `white-space: nowrap` на підписи й бейджі.
 У стенді EquipLens `text-wrap` — 0 входжень.
+**Текст, який вводить людина** (EquipLens S54 К14 г, 01.12.2026 — запит у сотні знаків розтягнув жетон за екран, сторінка гортала вбік; знімки 15 Pro Konst): (1) бейдж / жетон із чужим текстом — `max-width` (≤ екран − 32; елемент по центру не екрана, а чогось іншого — до ближчого краю: `2·min(центр, 100vw − центр) − 32px`), дитина flex — `min-width:0` + `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`, кнопка поруч — `flex:none`; (2) абзац із луною запиту — `overflow-wrap:anywhere` (**не** `break-word`: той не зменшує min-content, MDN «overflow-wrap», 01.12.2026) і луна ≤ 40 знаків + «…»; (3) корінь — `html, body { overflow-x: clip }` як запобіжник, не як ліки. Суддя: `scrollWidth ≤ innerWidth` і `scrollTo(9999, y)` → `scrollX === 0` (`EquipLens:lens/shots/DES-1_head/k14_head.js`, зуб `--inject-k14g`).
 **Межа (перегляд 18.11.2026):** `pretty` — Chromium 117+, Safari 26+; Firefox — ні (до 155), фолбек — звичайне перенесення без поломки (caniuse.com/wf-text-wrap-pretty, 18.11.2026); `balance` — широко (Firefox 121+, Safari 17.5+). Для ПК Олі (Chromium) `pretty` діє.
 
 ---
