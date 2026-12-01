@@ -14,8 +14,16 @@
 #   python3 device_frames.py track <відео> --ref T,x,y,w,h [--roi x,y,w,h] [--from S] [--to S] [--still S [--tol PX]] [--csv файл]
 #        --ref  шаблон — вирізка кадру в момент T (с) у пікселях запису (напр., значок у спокої наприкінці)
 #        --still S  суддя «нерухомо після S»: кожен кадр після S ≡ останньому ±tol CSS px (типово 0,5 — як суддя кадрів A127) → ✗ з кадрами
+#   python3 device_frames.py jitter <відео> --ref T,x,y,w,h [--anchor T,x,y,w,h] [--from S] [--to S] [--tol 1] [--max-rev 2] [--csv файл] [--strip фото.webp]
+#        режим «смуга-тремтіння» (Konst S52): елемент, що мусить стояти, — чи смикається. --anchor (шапка) → рахує ВІДНОСНО неї: прокрутка під пальцем
+#        не тремтіння. Число — розвороти значущого руху (> tol CSS px за кадр); ≥ max-rev → ✗ з моментами й стрибками. --strip — фотофініш: стовпчик крізь елемент
+#        з кожного кадру, час — вправо. Перший запис (XS, вада К10): поле 130 → 25 → 440 → 310 → 130 CSS px за 0,7 с, 33 розвороти — ✗
+#   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
+#        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
-#        ✓ точність зміщення ≤ 0,1 CSS px (заміряно 0,02 на HEVC crf 23, 01.12.2026) · ✗ на підкинутому зсуві 1 px після зупинки · ⚠ на вирізаному кадрі (пауза)
+#        ✓ точність зміщення ≤ 0,1 CSS px (заміряно 0,02 на HEVC crf 23, 01.12.2026) · ✗ на підкинутому зсуві 1 px після зупинки · ⚠ на вирізаному кадрі (пауза) ·
+#        jitter: прокрутка тла й плавний виїзд — ✓, смикання ±30 px — ✗
+# Пам'ять: кадри йдуть потоком з труби ffmpeg (≈ один кадр у пам'яті); рамки — парні (yuv420: непарну ffmpeg округлює, потік з'їжджає) — обидва — S52, перший справжній запис.
 # Вихід: рядки ✓ / ⚠ / ✗ і стислий підсумок — у контекст іде таблиця аномалій, повний ряд — у --csv. Координати — у CSS px (пікселі запису / DPR);
 #   точне — ЗМІЩЕННЯ між кадрами (selftest), абсолютний нуль — ±0,5 px запису (правило «центр пікселя»).
 # Межі: пауза в записі — або пристрій не намалював кадр, або рекордер його не записав: з файла не розділити (рядок ⚠ так і каже).
@@ -24,6 +32,7 @@
 import sys, os, json, shutil, subprocess, tempfile, pathlib, math
 
 # ширина запису (px) → DPR: екрани iPhone у пікселях (портрет). Невідома — DPR з --dpr або 3.
+CSS_W_DEFAULT = 375
 DPR_BY_W = {1125: 3, 1170: 3, 1179: 3, 1206: 3, 1242: 3, 1284: 3, 1290: 3, 1320: 3, 1080: 3, 828: 2, 750: 2, 640: 2}
 
 def need():
@@ -54,36 +63,60 @@ def stats(ts):
 def cmd_probe(path, dpr=None, quiet=False):
     p = probe(path); s = stats(p["ts"])
     if not s: print(f"✗ {path}: кадрів < 2"); return p, None
-    dpr = dpr or DPR_BY_W.get(min(p["w"], p["h"]), 3)
+    note = ""
+    if not dpr:
+        sw = min(p["w"], p["h"])
+        if sw in DPR_BY_W: dpr = DPR_BY_W[sw]
+        elif max(p["w"], p["h"]) == 1920:   # iOS < 26 зменшує запис до 1920 по довгій стороні (XS: 1125×2436 → 886×1920; S52) — ширину з файла не вгадати
+            dpr = sw / CSS_W_DEFAULT; note = f"⚠ запис зменшено до 1920 по довгій стороні (iOS до 26): беру CSS-ширину {CSS_W_DEFAULT} (X / XS / 11 Pro) — інший телефон: --css-w (15 Pro 393 · 16 Pro 402)"
+        else: dpr = 3; note = f"⚠ ширина {sw} px не в таблиці — беру DPR 3; точніше: --css-w або --dpr"
     long_ = [(p["ts"][i], g) for i, g in enumerate(s["gaps"]) if g > 1.5 * s["med"]]
     if not quiet:
-        print(f"ⓘ {pathlib.Path(path).name}: {p['w']}×{p['h']} px ({p['codec']}) · DPR {dpr} → {p['w']/dpr:.0f}×{p['h']/dpr:.0f} CSS px · "
+        print(f"ⓘ {pathlib.Path(path).name}: {p['w']}×{p['h']} px ({p['codec']}) · DPR {dpr:.3g} → {p['w']/dpr:.0f}×{p['h']/dpr:.0f} CSS px · "
               f"кадрів {s['n']} за {s['dur']:.2f} с · крок медіана {s['med']*1000:.1f} мс ≈ {s['fps']:.0f} к/с")
+        if note: print(note)
         if long_:
             print(f"ⓘ проміжків > 1,5 кроку: {len(long_)} (у спокої це норма — iOS пише кадр, лише коли екран змінився; судить track у вікні руху)")
     p["dpr"] = dpr; return p, s
 
-def frames(path, p, t0=None, t1=None, roi=None, gray=True):
-    """Кадри як numpy (float32) + їх pts. roi — у пікселях запису."""
+def ev(b):
+    """Рамку — до парних (як ffmpeg на yuv420), щоб центр рахувався від справжньої вирізки."""
+    return None if b is None else (b[0], *[int(v) // 2 * 2 for v in b[1:]]) if len(b) == 5 else tuple(int(v) // 2 * 2 for v in b)
+
+def iter_frames(path, p, t0=None, t1=None, roi=None, gray=True, scale_w=None):
+    """Кадри по одному (uint8) + pts — потоком з труби ffmpeg: пам'ять ≈ один кадр (S52: запис 886×1920 × 471 кадр у float32 ≈ 9 ГБ — OOM).
+    roi — у пікселях запису; scale_w — зменшити до цієї ширини (плитка)."""
     import numpy as np
     x, y, w, h = roi or (0, 0, p["w"], p["h"])
     x, y = max(0, min(x, p["w"] - 2)), max(0, min(y, p["h"] - 2))        # рамка поза кадром: ffmpeg мовчки обрізає → кадри «перекошені»
     w, h = min(w, p["w"] - x), min(h, p["h"] - y)
+    x, y, w, h = x // 2 * 2, y // 2 * 2, max(2, w // 2 * 2), max(2, h // 2 * 2)   # yuv420: ffmpeg округлює непарну рамку — сирий потік «з'їжджає» (S52: шаблон 75×75 — сміття)
     vf = [f"crop={w}:{h}:{x}:{y}"]
+    if scale_w and scale_w < w: h = max(2, round(h * scale_w / w / 2) * 2); w = scale_w; vf.append(f"scale={w}:{h}:flags=area")
     args = ["ffmpeg", "-v", "error"]
     if t0 is not None: args += ["-ss", f"{max(0, t0 - 0.05):.3f}"]
     args += ["-i", path]
     if t1 is not None: args += ["-to", f"{t1 + 0.05:.3f}"] if t0 is None else ["-t", f"{t1 - max(0, t0 - 0.05) + 0.1:.3f}"]
     pix = "gray" if gray else "rgb24"; ch = 1 if gray else 3
     args += ["-vf", ",".join(vf), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix, "-"]
-    raw = subprocess.run(args, capture_output=True).stdout
-    n = len(raw) // (w * h * ch)
-    arr = np.frombuffer(raw[: n * w * h * ch], dtype=np.uint8).reshape((n, h, w) if gray else (n, h, w, 3)).astype(np.float32)
     ts = p["ts"]
     if t0 is not None: ts = [t for t in ts if t >= max(0, t0 - 0.05) - 1e-6]
-    ts = ts[:n]
-    keep = [i for i, t in enumerate(ts) if (t0 is None or t >= t0 - 1e-6) and (t1 is None or t <= t1 + 1e-6)]
-    return arr[keep], [ts[i] for i in keep]
+    n = w * h * ch; pr = subprocess.Popen(args, stdout=subprocess.PIPE)
+    try:
+        for t in ts:
+            raw = pr.stdout.read(n)
+            if len(raw) < n: break
+            if (t0 is None or t >= t0 - 1e-6) and (t1 is None or t <= t1 + 1e-6):
+                yield t, np.frombuffer(raw, dtype=np.uint8).reshape((h, w) if gray else (h, w, 3))
+            elif t1 is not None and t > t1 + 1e-6: break
+    finally:
+        pr.stdout.close(); pr.kill(); pr.wait()
+
+def frames(path, p, t0=None, t1=None, roi=None, gray=True, scale_w=None):
+    """Усі кадри вікна одним масивом (uint8) — лише для малих вікон (шаблон)."""
+    import numpy as np
+    got = list(iter_frames(path, p, t0, t1, roi, gray, scale_w))
+    return (np.stack([f for _, f in got]) if got else np.zeros((0, 1, 1), np.uint8)), [t for t, _ in got]
 
 def ncc(img, tpl):
     """Нормована кореляція шаблону по всьому img (FFT). Повертає (y, x) піку з часткою пікселя і значення."""
@@ -111,6 +144,7 @@ def cmd_track(path, ref, roi=None, t0=None, t1=None, still=None, tol=0.5, csv=No
     p, s = cmd_probe(path, dpr, quiet)
     if not s: return 2, []
     dpr = p["dpr"]
+    ref, roi = ev(ref), ev(roi)
     T, rx, ry, rw, rh = ref
     T = min(p["ts"], key=lambda t: abs(t - T))   # ближчий справжній кадр до T
     tf, tt = frames(path, p, T, T, (int(rx), int(ry), int(rw), int(rh)))
@@ -120,9 +154,8 @@ def cmd_track(path, ref, roi=None, t0=None, t1=None, still=None, tol=0.5, csv=No
         from PIL import Image
         Image.fromarray(tpl.astype("uint8")).resize((int(rw) * 4, int(rh) * 4), Image.NEAREST).save(str(csv) + ".ref.png")
     roi = roi or (0, 0, p["w"], p["h"])
-    F, ts = frames(path, p, t0, t1, roi)
     rows = []
-    for f, t in zip(F, ts):
+    for t, f in iter_frames(path, p, t0, t1, roi):
         y, x, v = ncc(f, tpl)
         cx = (roi[0] + x + rw / 2) / dpr; cy = (roi[1] + y + rh / 2) / dpr
         rows.append((t, cx, cy, v))
@@ -164,17 +197,78 @@ def cmd_track(path, ref, roi=None, t0=None, t1=None, still=None, tol=0.5, csv=No
                 print(f"✓ нерухомо після {still*1000:.0f} мс: {len(after)} кадрів ≡ кінцевому ±{tol} CSS px")
     return rc, rows
 
+def cmd_jitter(path, ref, anchor=None, t0=None, t1=None, tol=1.0, max_rev=2, csv=None, strip=None, dpr=None, quiet=False):
+    """Режим «смуга-тремтіння» (Konst S52 01.12.2026): елемент, що мусить стояти (панель, шапка), — чи не смикається.
+    Слідкує за елементом (і якорем — шапкою; тоді рахує ВІДНОСНО якоря: тремтіння сторінки під пальцем не рахується).
+    Число — розвороти: скільки разів значущий рух (> tol CSS px за кадр) змінив напрям. Плавний виїзд в один бік — 0 розворотів;
+    «конвульсії» — багато. --strip — фотофініш: стовпчик пікселів крізь елемент з кожного кадру поруч (час — вправо), очі бачать хвилю."""
+    import numpy as np
+    ref, anchor = ev(ref), ev(anchor)
+    p, s = cmd_probe(path, dpr, quiet)
+    if not s: return 2, []
+    dpr = p["dpr"]
+    def tpl_of(r):
+        T = min(p["ts"], key=lambda t: abs(t - r[0])); f, _ = frames(path, p, T, T, tuple(int(v) for v in r[1:]))
+        return f[0] if len(f) else None
+    tpl = tpl_of(ref); atpl = tpl_of(anchor) if anchor else None
+    if tpl is None or (anchor and atpl is None): print("✗ шаблон: кадру нема"); return 2, []
+    # смуга пошуку: колона шаблону ± 1 ширина (елемент «стрибає» вертикально; повний кадр — у 4 рази повільніше)
+    def band(r): x0 = max(0, int(r[1] - r[3])); return (x0, 0, min(p["w"] - x0, int(r[3] * 3)), p["h"])
+    eb, ab = band(ref), (band(anchor) if anchor else None)
+    cx = int(ref[1] + ref[3] / 2); cols = []
+    rows = []
+    for t, f in iter_frames(path, p, t0, t1):
+        y, x, v = ncc(f[:, eb[0]:eb[0] + eb[2]], tpl); ey = (y + ref[4] / 2) / dpr
+        ay, av = 0.0, 1.0
+        if anchor: y2, _, av = ncc(f[:, ab[0]:ab[0] + ab[2]], atpl); ay = (y2 + anchor[4] / 2) / dpr
+        rows.append((t, ey, ay, min(v, av)))
+        if strip: cols.append(f[:, max(0, cx - 1):cx + 2].mean(1).astype(np.uint8))
+    if len(rows) < 3: print("✗ кадрів < 3"); return 2, rows
+    good = [r for r in rows if r[3] >= 0.9]
+    weak = len(rows) - len(good)
+    rel = [(t, e - a) for t, e, a, _ in good]
+    moves = [(rel[i][0], rel[i][1] - rel[i-1][1]) for i in range(1, len(rel)) if abs(rel[i][1] - rel[i-1][1]) > tol]
+    rev = [moves[i][0] for i in range(1, len(moves)) if (moves[i][1] > 0) != (moves[i-1][1] > 0)]
+    span = rel[-1][0] - rel[0][0] if len(rel) > 1 else 0
+    ys = [y for _, y in rel]
+    if csv:
+        with open(csv, "w") as fh:
+            fh.write("t_ms,el_y_css,anchor_y_css,rel_y_css,score\n")
+            for t, e, a, v in rows: fh.write(f"{t*1000:.1f},{e:.2f},{a:.2f},{e-a:.2f},{v:.4f}\n")
+    if strip and cols:
+        from PIL import Image
+        im = np.stack(cols, 1); h = im.shape[0]; sc = 600 / h
+        img = Image.fromarray(im).resize((max(1, int(im.shape[1] * 2)), 600), Image.BILINEAR).convert("RGB")
+        from PIL import ImageDraw; d = ImageDraw.Draw(img); ts = [r[0] for r in rows]
+        for k in range(1, int(ts[-1]) + 1):   # риска щосекунди
+            i = min(range(len(ts)), key=lambda j: abs(ts[j] - k)); d.line(((i * 2, 0), (i * 2, 10)), fill=(255, 80, 80)); d.text((i * 2 + 2, 0), f"{k}s", fill=(255, 80, 80))
+        img.save(strip, quality=88)
+    rc = 1 if len(rev) >= max_rev else 0
+    rel_txt = "відносно якоря" if anchor else "у кадрі"
+    if not quiet:
+        print(f"ⓘ jitter: кадрів {len(rows)} ({weak} зі збігом < 0,9 відкинуто) · {rel_txt}: y {min(ys):.1f}…{max(ys):.1f} CSS px (розмах {max(ys)-min(ys):.1f})"
+              f" · значущих рухів > {tol} px: {len(moves)} · розворотів {len(rev)}" + (f" ({len(rev)/span:.1f}/с)" if span > 0 else ""))
+        if rc:
+            print(f"✗ тремтіння: {len(rev)} розворотів ≥ {max_rev} — елемент смикається туди-сюди (перші: " + ", ".join(f"{t*1000:.0f}" for t in rev[:8]) + " мс)")
+            big = sorted(moves, key=lambda m: -abs(m[1]))[:6]
+            for t, dy in sorted(big): print(f"   {t*1000:7.0f} мс  стрибок {dy:+.1f} CSS px за кадр")
+        else: print(f"✓ без тремтіння: розворотів {len(rev)} < {max_rev}")
+        if strip: print(f"ⓘ фотофініш {strip}: стовпчик x = {cx/dpr:.0f} CSS px з кожного кадру, час — вправо")
+    return rc, rows
+
 def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12):
     from PIL import Image, ImageDraw
     import numpy as np
     p, s = cmd_probe(path, quiet=True)
-    F, ts = frames(path, p, t0, t1, roi, gray=False)
-    if not len(F): print("✗ кадрів у вікні нема"); return 2
-    # кадри, що змінюються (як mpdecimate): середня різниця з попереднім вибраним > 0,5
-    keep = [0]
-    for i in range(1, len(F)):
-        if float(np.abs(F[i] - F[keep[-1]]).mean()) > 0.5: keep.append(i)
-    if keep[-1] != len(F) - 1: keep.append(len(F) - 1)
+    # кадри, що змінюються (як mpdecimate): середня різниця з попереднім вибраним > 0,5 — потоком, у зменшеному вигляді (360 px)
+    F, ts, last, total, tail = [], [], None, 0, None
+    for t, f in iter_frames(path, p, t0, t1, roi, gray=False, scale_w=360):
+        total += 1; f16 = f.astype(np.int16)
+        if last is None or float(np.abs(f16 - last).mean()) > 0.5: F.append(f); ts.append(t); last = f16
+        else: tail = (t, f)
+    if not F: print("✗ кадрів у вікні нема"); return 2
+    if tail and tail[0] > ts[-1]: F.append(tail[1]); ts.append(tail[0])
+    keep = list(range(len(F)))
     if len(keep) > n: keep = sorted(set([keep[round(k * (len(keep) - 1) / (n - 1))] for k in range(n)]))
     global FONT
     try: from PIL import ImageFont; FONT = ImageFont.load_default(size=14)
@@ -187,7 +281,7 @@ def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12):
         x = 4 + (k % cols) * (tw + 4); y = 4 + (k // cols) * (th + 22)
         sheet.paste(im, (x, y + 18)); d.text((x + 2, y + 2), f"{ts[i]*1000:.0f} ms", fill=(235, 235, 235), font=FONT)
     sheet.save(out, quality=88)
-    print(f"✓ плитка {out}: {len(keep)} кадрів із {len(F)} ({'усі змінюються' if len(keep) == len(F) else 'кадри, що змінюються'}), {sheet.size[0]}×{sheet.size[1]} px")
+    print(f"✓ плитка {out}: {len(keep)} кадрів із {total} ({'усі змінюються' if len(keep) == total else 'кадри, що змінюються'}), {sheet.size[0]}×{sheet.size[1]} px")
     return 0
 
 # ---------- selftest ----------
@@ -218,6 +312,24 @@ def synth(out, drop=None, shift_after=None, hevc=True):
                     "-fps_mode", "passthrough", "-video_track_timescale", "600", "-pix_fmt", "yuv420p", "-crf", "23", *codec, out], check=True)
     shutil.rmtree(d, ignore_errors=True)
     return truth
+
+def synth_jitter(out, osc=False, slide=False):
+    """Запис 600×900 (DPR 3 → 200×300 CSS), 60 к/с, 0,8 с: смугасте тло прокручується (як список під пальцем), шапка-якір стоїть угорі,
+    панель стоїть під нею. osc — панель смикається туди-сюди (вада «конвульсії»); slide — панель плавно з'їжджає в один бік на 40 CSS px (не вада)."""
+    from PIL import Image, ImageDraw
+    d = pathlib.Path(tempfile.mkdtemp()); W, H = 600, 900
+    wob = [0, 0, 0, 0, 0, -12, -24, -30, 10, 25, 30, 5, -15, -20, 0, 0, 0, 0, 0, 0] * 3
+    for i in range(48):
+        im = Image.new("L", (W, H), 30); dr = ImageDraw.Draw(im)
+        for k in range(-2, 40): yy = (k * 60 - i * 9) % (H + 120) - 60; dr.rectangle((40, yy, 560, yy + 22), fill=110 + (k * 37) % 90)   # тло їде 3 CSS px за кадр
+        dr.rectangle((0, 0, W, 150), fill=50); dr.ellipse((30, 40, 120, 130), fill=220); dr.rectangle((60, 75, 90, 95), fill=40)          # шапка + знак
+        py = 240 + (3 * wob[i] if osc else 0) + (min(i, 24) * 5 if slide else 0)
+        dr.rounded_rectangle((30, py, 570, py + 150), 30, fill=70); dr.ellipse((60, py + 40, 110, py + 90), outline=230, width=6)
+        dr.rectangle((140, py + 55, 420, py + 75), fill=200)
+        im.convert("RGB").save(d / f"s{i:03d}.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-video_track_timescale", "600",
+                    "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
+    shutil.rmtree(d, ignore_errors=True)
 
 def selftest():
     need(); ok = True; d = tempfile.mkdtemp()
@@ -252,6 +364,18 @@ def selftest():
     with contextlib.redirect_stdout(buf): rc4 = cmd_sheet(v, sh, roi=(0, 0, 1170, 360))
     good4 = rc4 == 0 and os.path.getsize(sh) > 1000
     print(f"{'✓' if good4 else '✗'} плитка кадрів: {buf.getvalue().strip()[:90]}"); ok &= good4
+    # 5 · «смуга-тремтіння»: панель стоїть, тло їде — ✓ (прокрутка не тремтіння); плавний виїзд в один бік — ✓; смикання — ✗
+    ref, anc = (0.0, 50, 230, 400, 120), (0.0, 20, 30, 110, 110)
+    res = {}
+    for k, kw in (("still", {}), ("slide", {"slide": True}), ("osc", {"osc": True})):
+        v5 = os.path.join(d, f"j_{k}.mp4"); synth_jitter(v5, **kw); buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rc5, _ = cmd_jitter(v5, ref, anc, dpr=3)
+        res[k] = (rc5, buf.getvalue())
+    good5 = res["still"][0] == 0 and res["slide"][0] == 0
+    print(f"{'✓' if good5 else '✗'} jitter без хибного ✗: тло прокручується — rc {res['still'][0]}, плавний виїзд 40 px — rc {res['slide'][0]}"); ok &= good5
+    caught5 = res["osc"][0] == 1 and "✗ тремтіння" in res["osc"][1]
+    print(f"{'✓' if caught5 else '✗'} зуб «панель смикається» (±30 CSS px): {'ЗЛОВИВ' if caught5 else 'ПРОПУСТИВ'}"); ok &= caught5
+    if not (good5 and caught5): print("".join(v[1] for v in res.values())[:900])
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
 
@@ -268,7 +392,13 @@ def main(a):
     f = lambda k: float(opt[k]) if k in opt else None
     roi = tuple(int(v) for v in opt["roi"].split(",")) if "roi" in opt else None
     dpr = f("dpr")
+    if "css-w" in opt and not dpr:   # ширина екрана в CSS px — DPR з файла (запис зменшено)
+        pr0 = probe(pos[0]); dpr = min(pr0["w"], pr0["h"]) / float(opt["css-w"])
     if a[0] == "probe": p, s = cmd_probe(pos[0], dpr); return 0 if s else 2
+    if a[0] == "jitter":
+        r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]]); an = None
+        if "anchor" in opt: r = opt["anchor"].split(","); an = (float(r[0]), *[int(float(v)) for v in r[1:]])
+        rc, _ = cmd_jitter(pos[0], ref, an, f("from"), f("to"), f("tol") or 1.0, int(opt.get("max-rev", 2)), opt.get("csv"), opt.get("strip"), dpr); return rc
     if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)))
     if a[0] == "track":
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
