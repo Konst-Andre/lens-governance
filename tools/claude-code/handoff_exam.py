@@ -7,7 +7,7 @@
 # Світ: I-PASS — приймальник переказує сам (UCSF, 2012; 18.11.2026); «Handoff Debt» — ціну передачі міряє наступник (arXiv 2606.02875, 06.2026).
 #   `claude -p`: --allowedTools лише схвалює, НЕ обмежує — тому ще --permission-mode dontAsk (решту відхиляє) і --disallowedTools;
 #   --max-budget-usd — стеля (оцінка клієнта, може перейти — запас); total_cost_usd у JSON (code.claude.com/docs/en/headless · best-practices, 18.11.2026).
-# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium]   → відповіді + рядок «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
+# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
 #          python3 tools/claude-code/handoff_exam.py state [<корінь>]                         → рядок стану мітки (на HEAD? незрозуміло K)
 #          python3 tools/claude-code/handoff_exam.py selftest                                 → зуби на підставній моделі (LENS_EXAM_CMD), без витрат
 # Вихід:   run — 0, якщо відповіді повні (6 блоків); 1 — модель не відповіла чи формат зламано. Оцінку «правда з репо» робить агент таблицею.
@@ -29,7 +29,14 @@
 #   на чому йшли 4 іспити). Обирає агент, не питаючи («так» Konst 21.11.2026): medium — типово (новий агент сесії працює на medium,
 #   профіль EFFORT — іспит міряє саме його); high — щоб розвести «діра у файлах» ⟂ «слабке читання», коли пункт «незрозумілого»
 #   спірний чи повторився після виправлення. Рівень — у рядку «іспит …» і в мітці.
-import json, os, re, shlex, subprocess, sys, tempfile, time
+# Знімок HEAD (💡 EquipLens S56, «так з підсиленням, делегую» Konst 02.12.2026): іспит читав РОБОЧЕ дерево — незакомічене давало хибні
+#   пункти (S56-2: 2 з 8), а агент 3–4 хв не смів правити. Тепер типово `run` кладе кожне репо кореня `git worktree add --detach` у
+#   /tmp/exam-<ts>/<репо> (теки поруч — відносні `../lens-governance` живі), іспит біжить там, прибирання — у finally (remove --force + prune;
+#   старі /tmp/exam-* від упалих прогонів — на наступному старті). `--live` — старе: робоче дерево. `--dry-run` — лише знімок і рядок, без моделі.
+#   Вирок `verdict` судить `шлях:рядок` проти коміту мітки (`git show <HEAD мітки>:шлях`), тож і після нових комітів; печатка все одно вимагає
+#   іспит на поточному HEAD (`state`). Світ: git-scm.com/docs/git-worktree «add -d … detached HEAD», «remove --force», «prune» (02.12.2026).
+#   Не взято: «повторний раунд лише по виправленому» — відкладено до заміру (як різати питання 6 «суперечності» без повного читання — не ясно).
+import glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 QFILE = os.path.join(HERE, 'handoff_exam_questions.md')
@@ -130,10 +137,53 @@ def repeats(head, items, texts):
 
 def complete(ans, qs): return all(re.search(rf'(?m)^## {n}\b', ans) for n, _ in qs)
 
-def run(root='/home/user', model='haiku', effort='medium'):
+SNAP_OLD = 1800   # с: старший знімок /tmp/exam-* — від упалого прогону (стеля прогону 900 с)
+
+def _snap_sweep(rs):
+    """Прибрати знімки упалих прогонів: зареєстровані worktree /tmp/exam-*, старші за SNAP_OLD, і теки без репо."""
+    for r in rs:
+        for ln in hc.git(r, 'worktree', 'list', '--porcelain').split('\n'):
+            w = ln[9:] if ln.startswith('worktree ') else ''
+            if w.startswith('/tmp/exam-') and (not os.path.exists(w) or time.time() - os.path.getmtime(w) > SNAP_OLD):
+                subprocess.run(['git', '-C', r, 'worktree', 'remove', '--force', w], capture_output=True)
+        subprocess.run(['git', '-C', r, 'worktree', 'prune'], capture_output=True)
+    for d in glob.glob('/tmp/exam-*'):
+        if time.time() - os.path.getmtime(d) > SNAP_OLD: shutil.rmtree(d, ignore_errors=True)
+
+def snapshot(rs):
+    """→ (тека знімка, [репо знімка], рядок «знімок: …»). Лише закомічене: worktree --detach на HEAD кожного репо, теки поруч."""
+    _snap_sweep(rs)
+    d = tempfile.mkdtemp(prefix='exam-', dir='/tmp'); out = []
+    for r in rs:
+        w = os.path.join(d, os.path.basename(r))
+        p = subprocess.run(['git', '-C', r, 'worktree', 'add', '--detach', w, 'HEAD'], capture_output=True, text=True)
+        if p.returncode: snap_drop(d, rs); raise RuntimeError(f'знімок {os.path.basename(r)}: {p.stderr.strip()[-200:]}')
+        out.append(w)
+    dirty = sum(len([x for x in hc.git(r, 'status', '--porcelain').split('\n') if x.strip()]) for r in rs)
+    line = 'знімок: ' + heads_short(out) + (f' · незакомічене поза іспитом: {dirty}' if dirty else '')
+    return d, out, line
+
+def snap_drop(d, rs):
+    for r in rs:
+        w = os.path.join(d, os.path.basename(r))
+        if os.path.exists(w): subprocess.run(['git', '-C', r, 'worktree', 'remove', '--force', w], capture_output=True)
+        subprocess.run(['git', '-C', r, 'worktree', 'prune'], capture_output=True)
+    shutil.rmtree(d, ignore_errors=True)
+
+def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False):
     if effort not in EFFORTS: return f'іспит: effort «{effort}» — не з {EFFORTS}', 2
-    rs = hc.session_repos(root); repo = subject(rs)
-    if not repo: return 'іспит: репо з самері не знайдено', 1
+    rs0 = hc.session_repos(root)
+    if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
+    if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)')
+    try: d, rs, sline = snapshot(rs0)
+    except RuntimeError as e: return f'іспит: {e}', 1
+    try:
+        if dry: return f"{sline}\n(--dry-run: тека {d} · репо {len(rs)} · модель не викликано)", 0
+        return _run(d, rs, model, effort, sline)
+    finally: snap_drop(d, rs0)
+
+def _run(root, rs, model, effort, sline):
+    repo = subject(rs)
     qs = questions(); t0 = time.time()
     ans, meta = run_model(root, prompt(root, repo, rs, qs), model, effort)
     k = unclear(ans); ok = complete(ans, qs)
@@ -142,12 +192,26 @@ def run(root='/home/user', model='haiku', effort='medium'):
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
     if meta.get('error'): tail += f" · помилка: {meta['error'][-200:]}"
-    return f"{ans}\n\n{line}{tail}\n(мітка: {mark_path()} — звір кожну відповідь з репо таблицею «питання · відповідь · правда з репо · ✓/✗»)", 0 if ok else 1
+    return f"{ans}\n\n{sline}\n{line}{tail}\n(мітка: {mark_path()} — звір кожну відповідь з репо таблицею «питання · відповідь · правда з репо · ✓/✗»)", 0 if ok else 1
 
 VLINE = re.compile(r'^\s*(\d+)\s*[|·.)]?\s*(✓|✗|\?)\s*[|·]?\s*`?([^\s`|]+:\d+)?`?\s*[|·—-]?\s*(.*)$')
 
-def _ref_ok(ref, root, rs):
+def _ref_git(path, line, rs, mark):
+    """Рядок є в коміті мітки? Шлях — абсолютний у знімку /tmp/exam-*/<репо>/… чи в корені, `<репо>/…` або від кореня репо."""
+    p = re.sub(r'^/tmp/exam-[^/]+/', '', path); p = re.sub(r'^/home/user/', '', p)
+    heads = dict(zip(rs, mark.split(' '))) if mark else {}
+    for r in rs:
+        b = os.path.basename(r) + '/'
+        rel = p[len(b):] if p.startswith(b) else p
+        if r not in heads: continue
+        q = subprocess.run(['git', '-C', r, 'show', f'{heads[r]}:{rel}'], capture_output=True, text=True, errors='replace')
+        if q.returncode == 0: return 1 <= int(line) <= len(q.stdout.splitlines())
+    return None
+
+def _ref_ok(ref, root, rs, mark=''):
     path, line = ref.rsplit(':', 1)
+    g = _ref_git(path, line, rs, mark)
+    if g: return True   # у коміті мітки є; нема — ще робоче дерево (--live читав і незакомічене)
     for base in [root] + list(rs):
         f = path if os.path.isabs(path) else os.path.join(base, path)
         if os.path.isfile(f):
@@ -161,7 +225,7 @@ def verdict(src, root='/home/user'):
     try: txt = open(mark_path(), encoding='utf-8').read().split('\n<!--VERDICT-->')[0]
     except OSError: return 'вирок: мітки іспиту нема — спершу run', 1
     ls = txt.split('\n'); k = unclear(txt.split('\n\n', 1)[-1])
-    if ls[0] != hc.heads(rs): return 'вирок: мітка іспиту — не на поточному HEAD (новий коміт після іспиту) → спершу run', 1
+    moved = ls[0] != hc.heads(rs)   # знімок: вирок судить коміт мітки й після нових комітів; печатку — state (вимагає іспит на HEAD)
     if not k: return 'вирок: у блоці 6 нема пунктів — судити нічого', 1
     items, errs = {}, []
     for l in open(src, encoding='utf-8').read().splitlines():
@@ -169,7 +233,7 @@ def verdict(src, root='/home/user'):
         if not m: continue
         n, v, ref, why = int(m.group(1)), m.group(2), m.group(3), m.group(4).strip()
         if v == '✗' and not ref: errs.append(f'{n}: ✗ без `шлях:рядок`')
-        elif ref and not _ref_ok(ref, root, rs): errs.append(f'{n}: `{ref}` — нема такого файла чи рядка')
+        elif ref and not _ref_ok(ref, root, rs, ls[0]): errs.append(f'{n}: `{ref}` — нема такого файла чи рядка')
         elif v == '✗' and len(why) < 10: errs.append(f'{n}: ✗ без «чому» (≥ 10 знаків)')
         items[n] = dict(v=v, ref=ref, why=why)
     miss = [n for n in range(1, k + 1) if n not in items]
@@ -180,7 +244,8 @@ def verdict(src, root='/home/user'):
     rep = repeats(ls[0], items, items6(txt.split('\n\n', 1)[-1]) or [])
     tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
                   f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
-    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть, новий іспит' if real else ' — печатка «іспит ✓»') + tip, 0
+    mv = ' · вирок на коміті мітки (HEAD уже новий) — печатка лише з іспитом на поточному HEAD' if moved else ''
+    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»') + mv + tip, 0
 
 JOURNAL_MAX = 3   # рядків §1 після іспиту: запис результату — 1–2; більше — це вже новий зміст, нехай його читає іспит
 
@@ -298,6 +363,26 @@ def selftest():
     os.environ['EXAM_INJECT'] = 'journal'; inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
     case('зуб: EXAM_INJECT=journal (без розбору diff) → інший файл пройшов би; без зуба — «застарів»', inj and not state(rs)[0])
     os.remove(mark_path()); os.path.exists(hist_path()) and os.remove(hist_path())
+    # знімок HEAD (S56): незакомічене не бачить; прибирання; dry-run; вирок після нового коміту — на коміті мітки
+    open(os.path.join(r, 'dirty.md'), 'w').write('НЕЗАКОМІЧЕНЕ')
+    open(stub, 'w').write(f"import sys,os,json\nopen({seen!r},'w').write(os.getcwd()+'\\n'+str(os.path.exists('Prod/dirty.md'))+'\\n'+str(os.path.exists('Prod/h')))\n"
+                          f"print(json.dumps({{'type': 'assistant', 'message': {{'content': [{{'type': 'text', 'text': {full + '- пункт · `x`\n'!r}}}]}}}}))\n")
+    out, code = run(d); cw = open(seen).read().split('\n')
+    case('знімок: модель біжить у /tmp/exam-*, закомічене є, незакомічене — ні; рядок «знімок: Prod@… · незакомічене поза іспитом: 1»',
+         cw[0].startswith('/tmp/exam-') and cw[1] == 'False' and cw[2] == 'True' and 'знімок: Prod@' in out and 'поза іспитом: 1' in out)
+    case('знімок прибрано: теки нема, worktree у репо — лише основний',
+         not os.path.exists(cw[0]) and hc.git(r, 'worktree', 'list', '--porcelain').count('worktree ') == 1)
+    o_dry, c_dry = run(d, dry=True)
+    case('--dry-run: рядок «знімок:», модель не викликано, прибрано', c_dry == 0 and 'знімок: Prod@' in o_dry and 'модель не викликано' in o_dry
+         and hc.git(r, 'worktree', 'list', '--porcelain').count('worktree ') == 1)
+    o_live, _ = run(d, live=True); cl = open(seen).read().split('\n')
+    case('--live: робоче дерево (незакомічене видно), «знімок: нема»', cl[1] == 'True' and 'знімок: нема' in o_live)
+    os.remove(os.path.join(r, 'dirty.md')); run(d)
+    L = len(open(SP).read().splitlines()); edit('| 1 | А |\n', '| 1 | А |\n| 10 | e |\n', extra='w')
+    vo, vc = verdict(W(f'1 ✗ {S}:{L} рядок історії, не стан\n'), d)
+    case('вирок після нового коміту: прийнято на коміті мітки, каже «печатка лише з іспитом на поточному HEAD»; печатка не ✓',
+         vc == 0 and 'коміті мітки' in vo and not state(rs)[0])
+    os.remove(mark_path())
     case('effort явно в команді моделі (S40: без нього рівень не видно)', exam_argv('haiku', 'medium')[3:6] == ['haiku', '--effort', 'medium'])
     case('effort не з переліку → вихід 2, моделі не кличе', run(d, 'haiku', 'ultra')[1] == 2)
     case('мітки нема → «іспит не робився»', state(rs)[2] == 'іспит не робився')
@@ -319,5 +404,5 @@ if __name__ == '__main__':
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort)]
-        out, code = run(rest[0] if rest else '/home/user', model, effort); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku] [--effort medium] | verdict <файл> [<корінь>] | state [<корінь>] | selftest'); sys.exit(2)
+        out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a); print(out); sys.exit(code)
+    print('handoff_exam.py run [<корінь>] [--model haiku] [--effort medium] [--live] [--dry-run] | verdict <файл> [<корінь>] | state [<корінь>] | selftest'); sys.exit(2)
