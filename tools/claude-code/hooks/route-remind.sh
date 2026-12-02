@@ -8,6 +8,9 @@
 #   читає й оновлює — Anthropic «Effective harnesses for long-running agents», 2025; agentpatterns.ai «Goal monitoring», 07.11.2026).
 # Еволюція: кожне спрацювання диспетчер пише в журнал сесії → handoff_check вимагає вердикт у HOOK_JOURNAL.md (справжнє · хибне · дубль · пропуск);
 #   поріг «3 звіти» — ROUTE_EVERY (змінна середовища), маркер блоку — ROUTE_MARK (типово «Маршрут»).
+# Постійні доручення (EquipLens S55, 02.12.2026 — Konst: «щоб я тобі кожного разу не нагадував і ти не забував… лише на записах та правилах тяжко триматися
+#   без хуків»): файл `.claude/duties.md` репо самері — рядки «- …» — те, що агент робить сам, без нагадування, доки Konst не зняв. Нагадування маршруту
+#   несе їх (≤ 5 рядків): рядок «попутно» блоку «Маршрут» — з них, знахідка — у 💡. Файла нема — тиша, як було.
 # Зуби: bash route-remind.sh selftest.
 mode="${1:-run}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
@@ -90,8 +93,21 @@ def run(d, rep=None, src=None):
             "Бери з самері §0 і черги репо, не з пам'яті чату; змінилось — спершу онови самері §0, тоді показуй.")
     if f: body += f" Самері: {f}."
     if rt: body += "\nЗараз (з репо):\n" + rt[:1200]
+    du = duties(f)
+    if du: body += "\n" + du
     if first: body = readback() + '\n' + body
     return body
+
+def duties(f):
+    """Постійні доручення Konst: `.claude/duties.md` у репо, де лежить самері (рядки «- …», ≤ 5, кожен ≤ 240 знаків)."""
+    if not f: return None
+    repo = next((p for p in pathlib.Path(f).parents if (p / '.git').exists()), None)
+    df = repo / '.claude' / 'duties.md' if repo else None
+    try: ls = [ln[2:].strip()[:240] for ln in df.read_text(encoding='utf-8').splitlines() if ln.startswith('- ')][:5]
+    except (OSError, AttributeError): return None
+    if not ls: return None
+    return (f"Постійні доручення Konst ({df}; роби сам, без нагадування, доки Konst не зняв): " + ' · '.join(ls) +
+            ". Рядок «попутно» в «Маршруті» — з них; що знайшов чи зробив — у 💡 або в звіті.")
 
 def readback():
     """REV-5 Л2-б (💡 AE S155, оцінена агентом за словом Konst «оціни сам… підсиль»): переказ прийому — I-PASS «synthesis by receiver»: новий агент
@@ -150,7 +166,13 @@ def selftest():
     o9 = sn / 'sessions/P_session_summary_S9_OLD.md'; o9.write_text('**0.2 · МАРШРУТ:** старе\n'); os.utime(o9, (4e9, 4e9))
     f6, rt6 = route_text(str(sn)); ok6 = bool(f6) and 'S10_NEW' in f6; bad += not ok6
     print(('✓ ' if ok6 else '✗ ') + 'EquipLens S51: самері за номером сесії, не за mtime (S10 новіше за S9 з новішим mtime)')
-    print(f'─── route-remind selftest: {len(cases) + 6 - bad}/{len(cases) + 6} ───'); return 1 if bad else 0
+    # постійні доручення (EquipLens S55): .claude/duties.md у репо самері → у нагадуванні; нема файла → без рядка
+    dr = pathlib.Path(tempfile.mkdtemp()) / 'P'; (dr / 'sessions').mkdir(parents=True); (dr / '.git').mkdir(); (dr / '.claude').mkdir()
+    (dr / 'sessions/P_session_summary_S2_X.md').write_text('**0.2 · МАРШРУТ:** далі\n'); (dr / '.claude/duties.md').write_text('# доручення\n\n- Рентген: пропонуй покращення сам\n')
+    b7 = run({'prompt': 'роби далі', 'cwd': str(dr)}, [], None) or ''; b8 = run({'prompt': 'роби далі', 'cwd': str(sn)}, [], None) or ''
+    ok7 = 'Постійні доручення' in b7 and 'Рентген: пропонуй' in b7 and 'Постійні доручення' not in b8; bad += not ok7
+    print(('✓ ' if ok7 else '✗ ') + 'доручення: .claude/duties.md репо самері — у нагадуванні; нема файла — нема рядка')
+    print(f'─── route-remind selftest: {len(cases) + 7 - bad}/{len(cases) + 7} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try: out = run(json.loads(os.environ.get('HOOK_IN') or '{}'))
