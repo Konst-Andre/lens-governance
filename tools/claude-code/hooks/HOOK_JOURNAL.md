@@ -81,3 +81,4 @@
 | 02.12 | EquipLens S55 `session_014fR6Wo` (до стиснення 2) | `konst-word` `konst-miss` — хибні · `plan-web` `konst-yes` `konst-yes-stop` `route-remind` `commit-gate` `ui-review-gate` `ui-guard` `handoff-remind` `memory-guard` `promise-guard` — справжні | **пропуск агента:** `anchor-name` «iOS 26+» хибна на XS 18.7 | `EquipLens@0454d60` · `f784c6c` |
 
 <!-- ratchet-ok: EquipLens S47 26.11 — рядки вердиктів сесії, закритих рядків для ротації нема (journal_rotate.py: 0) -->
+| 02.12 | EquipLens S56 `session_014fR6Ws` | `commit-gate` (самері +36 Б, неоголошений `pn_head.js`) · `ui-review-gate` · `ui-guard` (кукбук, примірки, звірка зі світом) · `brief-guard` · `handoff-remind` · `route-remind` · `rules-guard` — справжні · `konst-word` — хибне | **пропуск агента:** іспит читає робоче дерево — S56-2 дав 2 хибні з незакоміченого ряду (пропозиція «знімок HEAD» — S56 §0 п.2) | `EquipLens@f9bf2c9` · `3cb7291` |
