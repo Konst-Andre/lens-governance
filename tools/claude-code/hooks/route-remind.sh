@@ -10,7 +10,9 @@
 #   поріг «3 звіти» — ROUTE_EVERY (змінна середовища), маркер блоку — ROUTE_MARK (типово «Маршрут»).
 # Постійні доручення (EquipLens S55, 02.12.2026 — Konst: «щоб я тобі кожного разу не нагадував і ти не забував… лише на записах та правилах тяжко триматися
 #   без хуків»): файл `.claude/duties.md` репо самері — рядки «- …» — те, що агент робить сам, без нагадування, доки Konst не зняв. Нагадування маршруту
-#   несе їх (≤ 5 рядків): рядок «попутно» блоку «Маршрут» — з них, знахідка — у 💡. Файла нема — тиша, як було.
+#   несе їх (≤ 5 рядків по ≤ 240 знаків; більше — несе з позначкою «обрізано»): рядок «попутно» блоку «Маршрут» — з них; ідея — у 💡, зроблене — у звіті.
+#   Хто веде: агент додає рядок словами Konst з датою тим самим ходом, коли Konst доручив; знімає — лише Konst. Файла нема — тиша, як було.
+#   Аудит класу 1 (EquipLens S55, 02.12, sonnet · high; «так» Konst з підсиленням): репо — той самий запас, що в route_text; selftest гілки «файла нема».
 # Зуби: bash route-remind.sh selftest.
 mode="${1:-run}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
@@ -101,13 +103,16 @@ def run(d, rep=None, src=None):
 def duties(f):
     """Постійні доручення Konst: `.claude/duties.md` у репо, де лежить самері (рядки «- …», ≤ 5, кожен ≤ 240 знаків)."""
     if not f: return None
-    repo = next((p for p in pathlib.Path(f).parents if (p / '.git').exists()), None)
+    pf = pathlib.Path(f)   # репо — як у route_text: за .git, інакше тека над sessions/ чи docs/ (аудит S55 №4)
+    repo = next((p for p in pf.parents if (p / '.git').exists()), None) or next((p.parent for p in pf.parents if p.name in ('sessions', 'docs')), None)
     df = repo / '.claude' / 'duties.md' if repo else None
-    try: ls = [ln[2:].strip()[:240] for ln in df.read_text(encoding='utf-8').splitlines() if ln.startswith('- ')][:5]
+    try: raw = [ln[2:].strip() for ln in df.read_text(encoding='utf-8').splitlines() if ln.startswith('- ')]
     except (OSError, AttributeError): return None
-    if not ls: return None
-    return (f"Постійні доручення Konst ({df}; роби сам, без нагадування, доки Konst не зняв): " + ' · '.join(ls) +
-            ". Рядок «попутно» в «Маршруті» — з них; що знайшов чи зробив — у 💡 або в звіті.")
+    if not raw: return None
+    cut = len(raw) > 5 or any(len(x) > 240 for x in raw)   # аудит S55 №5: обрізання не мовчки
+    return (f"Постійні доручення Konst ({df}; роби сам, без нагадування, доки Konst не зняв): " + ' · '.join(x[:240] for x in raw[:5]) +
+            ". Рядок «попутно» в «Маршруті» — з них; ідея — у 💡, зроблене — у звіті." +
+            (f" ⚠ обрізано (рядків {len(raw)}, межа 5 по 240 знаків) — скороти файл, решта не доходить." if cut else ''))
 
 def readback():
     """REV-5 Л2-б (💡 AE S155, оцінена агентом за словом Konst «оціни сам… підсиль»): переказ прийому — I-PASS «synthesis by receiver»: новий агент
@@ -172,7 +177,12 @@ def selftest():
     b7 = run({'prompt': 'роби далі', 'cwd': str(dr)}, [], None) or ''; b8 = run({'prompt': 'роби далі', 'cwd': str(sn)}, [], None) or ''
     ok7 = 'Постійні доручення' in b7 and 'Рентген: пропонуй' in b7 and 'Постійні доручення' not in b8; bad += not ok7
     print(('✓ ' if ok7 else '✗ ') + 'доручення: .claude/duties.md репо самері — у нагадуванні; нема файла — нема рядка')
-    print(f'─── route-remind selftest: {len(cases) + 7 - bad}/{len(cases) + 7} ───'); return 1 if bad else 0
+    # аудит S55 №3: репо з .git, але без duties.md → без рядка (гілка «файла нема»); №5: шостий рядок → «обрізано»
+    (dr / '.claude/duties.md').unlink(); b9 = run({'prompt': 'роби далі', 'cwd': str(dr)}, [], None) or ''
+    (dr / '.claude/duties.md').write_text('\n'.join(f'- д{i}' for i in range(6)) + '\n'); b10 = run({'prompt': 'роби далі', 'cwd': str(dr)}, [], None) or ''
+    ok8 = 'МАРШРУТ' in b9 or 'Маршрут' in b9; ok8 = ok8 and 'Постійні доручення' not in b9 and 'обрізано' in b10 and 'д5' not in b10; bad += not ok8
+    print(('✓ ' if ok8 else '✗ ') + 'доручення: репо з .git без файла — без рядка; шостий рядок — «обрізано», не мовчки')
+    print(f'─── route-remind selftest: {len(cases) + 8 - bad}/{len(cases) + 8} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try: out = run(json.loads(os.environ.get('HOOK_IN') or '{}'))
