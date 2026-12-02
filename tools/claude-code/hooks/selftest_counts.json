@@ -17,7 +17,7 @@
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 31,
  "handoff_check.py selftest": 97,
- "handoff_exam.py selftest": 26,
+ "handoff_exam.py selftest": 31,
  "journal_rotate.py selftest": 7,
  "konst-miss.sh selftest": 38,
  "lens-hooks.sh profile-test": 12,
