@@ -39,7 +39,7 @@ Konst 22.11.2026 (EquipLens S40, на 💡 «щоб маршрут не трим
 
 ## §4 Що вже є
 
-- **Постійні доручення** (EquipLens S55, 02.12.2026, `lens-governance@fcff290`): `tools/claude-code/hooks/route-remind.sh` разом з маршрутом несе рядки `.claude/duties.md` репо самері — рядок «попутно» блоку «Маршрут» береться з них (Konst: «щоб я тобі кожного разу не нагадував»). Перше — EquipLens: Рентген.
+- **Постійні доручення** (EquipLens S55, 02.12.2026, `lens-governance@fcff290`): `tools/claude-code/hooks/route-remind.sh` разом з маршрутом несе рядки `EquipLens:.claude/duties.md` (і такого ж файла в інших репо) самері — рядок «попутно» блоку «Маршрут» береться з них (Konst: «щоб я тобі кожного разу не нагадував»). Перше — EquipLens: Рентген.
 - `tools/claude-code/hooks/route-remind.sh` — нагадує блок «Маршрут» (перша відповідь · кожен 3-й звіт без нього · питання Konst про план); маршрут брав з «МАРШРУТ» самері §0 (у EquipLens — нема) — до 22.11; з кроку 2-а бере `route_check line`. Посилається на ту саму практику: Anthropic «Effective harnesses for long-running agents» (2025; у шапці гачка — з датою звернення 07.11.2026) — файл-карта, яку агент читає й оновлює.
 - `tools/claude-code/handoff_check.py revision` — (1)–(18), серед них «Свідомо лишено» (17); маршрут не судить.
 - `konst-miss` (журнал гачків) — ловить пропуск лише після того, як Konst його побачив.
