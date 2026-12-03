@@ -71,6 +71,7 @@ PY
 python3 tools/claude-code/doc_health.py .
 python3 tools/claude-code/cookbook_check.py --quiet . | grep -E '^(⚠|✗)' | sed 's/^/кукбук: /'   # мапа §3 ≡ томи, номери wsd (FAB-1 K6); ✓ мовчить
 python3 tools/claude-code/shots_check.py .   # примірка: ядро публічне — тека shots/ тут ✗ (знімки з реальними даними лише в приватному репо продукту)
+python3 tools/claude-code/fx_state.py --quiet . | grep -vE '^fx_state:' ; python3 tools/claude-code/fx_state.py --quiet . | tail -1   # реєстр зовнішніх ефектів ⟂ продукти поруч: хто взяв FX-<N> (💡 EquipLens S57); ✗ мертвий Репо:шлях · ⚠ реєстр відстає / пора в кукбук
 
 # журнал гачків і перевірок — ріст (≤ 30 дн. у §1, ≤ 24 КБ, рядок ≤ 700 знаків; ротація — шапка журналу)
 python3 tools/claude-code/handoff_check.py journal
