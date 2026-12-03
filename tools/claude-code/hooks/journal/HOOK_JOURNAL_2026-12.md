@@ -34,3 +34,5 @@
 |---|---|---|---|---|
 | 02.12 | EquipLens S55 `session_014fR6Wo` (стиснення 2) | `brief-guard` `ui-review-gate` `route-remind` — справжні | **пропуск судді Рентгена:** вірив `el.hidden` → міряє намальоване | `EquipLens@c3c44fb` |
 | 02.12 | EquipLens S55 `session_014fR6Wo` (до стиснення 2) | `konst-word` `konst-miss` — хибні · `plan-web` `konst-yes` `konst-yes-stop` `route-remind` `commit-gate` `ui-review-gate` `ui-guard` `handoff-remind` `memory-guard` `promise-guard` — справжні | **пропуск агента:** `anchor-name` «iOS 26+» хибна на XS 18.7 | `EquipLens@0454d60` · `f784c6c` |
+| 03.12 | EquipLens S56 (запис XS) | `konst-miss` 1 | **пропуск Konst:** «Поява» надто швидка, без краю — `pv_head` міряв лише кінці кліпу → виправлено `7252f10` (EquipLens): зуби темпу й краю, --inject старої пружини ✗ 8 · ✗ 6 |
+| 03.12 | EquipLens S56 (запис XS, день) | `konst-miss` 1 | **пропуск Konst:** рамка руху «живе своїм життям» окремо від тіла — `pv_head` вимагав шар краю `.ph-pve`, тобто судив саме ваду як норму → виправлено `04495ce` (EquipLens): одне скляне тіло; зуб `--inject-pve` ✗ 16 («тіло без скла + окрема рамка») |
