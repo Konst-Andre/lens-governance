@@ -5,7 +5,7 @@
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 56,
  "ctx_watch.py selftest": 45,
- "device_frames.py selftest": 7,
+ "device_frames.py selftest": 9,
  "doc_drift.py selftest": 7,
  "doc_health.py selftest": 73,
  "doc_prune.py selftest": 16,
