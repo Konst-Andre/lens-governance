@@ -18,11 +18,18 @@
 #        режим «смуга-тремтіння» (Konst S52): елемент, що мусить стояти, — чи смикається. --anchor (шапка) → рахує ВІДНОСНО неї: прокрутка під пальцем
 #        не тремтіння. Число — розвороти значущого руху (> tol CSS px за кадр); ≥ max-rev → ✗ з моментами й стрибками. --strip — фотофініш: стовпчик крізь елемент
 #        з кожного кадру, час — вправо. Перший запис (XS, вада К10): поле 130 → 25 → 440 → 310 → 130 CSS px за 0,7 с, 33 розвороти — ✗
+#   python3 device_frames.py tone <відео> --roi x,y,w,h [--from S] [--to S] [--rest MS] [--tol-l 6] [--tol-bg 4] [--csv файл]
+#        «вирок кольору пристроєм» (EquipLens S58, «блік» скла, кукбук A130): середній колір квадрата в КОЖНОМУ кадрі → яскравість і синява B − G
+#        (насиченість скла на темному тлі). Спокої — відтинки ≥ --rest мс (типово 400), де колір стоїть (±1,5); між двома спокоями — перехід. Вирок «без
+#        спалаху»: кожен кадр переходу — між кольором спокою «до» і «після» ± допуск; викид (зміна туди й назад) → ✗ з моментами. Квадрат — посеред скла,
+#        без тексту й канта. Практика: середня яскравість кадру (Apple «Universal Flicker Metric», developer.apple.com Video-Flashing-Reduction, 04.12.2026)
+#        і «пара протилежних змін» (WCAG general flash, w3.org, 04.12.2026); пороги WCAG (10 % максимуму — безпека здоров'я) не беремо: «бам» скла дрібніший.
+#        Перший запис: v3.14 Сф4 — спалах відкриття ✗; v3.15 Сф5 ×4 і звичайне — ✓
 #   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
 #        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
 #        ✓ точність зміщення ≤ 0,1 CSS px (заміряно 0,02 на HEVC crf 23, 01.12.2026) · ✗ на підкинутому зсуві 1 px після зупинки · ⚠ на вирізаному кадрі (пауза) ·
-#        jitter: прокрутка тла й плавний виїзд — ✓, смикання ±30 px — ✗
+#        jitter: прокрутка тла й плавний виїзд — ✓, смикання ±30 px — ✗ · tone: плавний перехід (і ×4) — ✓, спалах 4 кадри і він же ×4 — ✗
 # Пам'ять: кадри йдуть потоком з труби ffmpeg (≈ один кадр у пам'яті); рамки — парні (yuv420: непарну ffmpeg округлює, потік з'їжджає) — обидва — S52, перший справжній запис.
 # Вихід: рядки ✓ / ⚠ / ✗ і стислий підсумок — у контекст іде таблиця аномалій, повний ряд — у --csv. Координати — у CSS px (пікселі запису / DPR);
 #   точне — ЗМІЩЕННЯ між кадрами (selftest), абсолютний нуль — ±0,5 px запису (правило «центр пікселя»).
@@ -284,6 +291,50 @@ def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12):
     print(f"✓ плитка {out}: {len(keep)} кадрів із {total} ({'усі змінюються' if len(keep) == total else 'кадри, що змінюються'}), {sheet.size[0]}×{sheet.size[1]} px")
     return 0
 
+def cmd_tone(path, roi, t0=None, t1=None, rest=400, tol_l=6.0, tol_bg=4.0, csv=None, quiet=False):
+    """Колір квадрата в кожному кадрі → спокої й переходи → вирок «без спалаху» (кукбук A130)."""
+    p, s = cmd_probe(path, quiet=True)
+    if roi is None: print("✗ потрібен --roi x,y,w,h — квадрат посеред скла"); return 2, []
+    rows = []
+    for t, f in iter_frames(path, p, t0, t1, ev(roi), gray=False):
+        r, g, b = (float(v) for v in f.reshape(-1, 3).mean(0))
+        rows.append((t, r, g, b, .2126 * r + .7152 * g + .0722 * b, b - g))
+    if len(rows) < 3: print("✗ кадрів у вікні нема"); return 2, rows
+    if csv:
+        with open(csv, "w") as fh:
+            fh.write("t,R,G,B,L,BG\n")
+            for r in rows: fh.write(",".join(f"{v:.3f}" if i == 0 else f"{v:.2f}" for i, v in enumerate(r)) + "\n")
+    # спокої: відтинки, де L і B − G стоять у смузі 3 (±1,5; шум HEVC ±1), тривалістю ≥ rest мс — жадібно
+    pl, i = [], 0
+    while i < len(rows):
+        j, lo_l, hi_l, lo_b, hi_b = i, rows[i][4], rows[i][4], rows[i][5], rows[i][5]
+        while j + 1 < len(rows):
+            L, B = rows[j + 1][4], rows[j + 1][5]
+            if max(hi_l, L) - min(lo_l, L) > 3 or max(hi_b, B) - min(lo_b, B) > 3: break
+            j += 1; lo_l, hi_l, lo_b, hi_b = min(lo_l, L), max(hi_l, L), min(lo_b, B), max(hi_b, B)
+        if (rows[j][0] - rows[i][0]) * 1000 >= rest:
+            seg = rows[i:j + 1]; pl.append((i, j, sum(r[4] for r in seg) / len(seg), sum(r[5] for r in seg) / len(seg))); i = j + 1
+        else: i += 1
+    if not quiet:
+        print(f"кадрів {len(rows)} · спокоїв {len(pl)}: " + " · ".join(f"{rows[a][0]:.2f}–{rows[b][0]:.2f} с L {L:.0f} B−G {B:.0f}" for a, b, L, B in pl))
+    if len(pl) < 2: print(f"⚠ спокоїв {len(pl)} — переходу між двома спокоями нема (вікно --from/--to, --rest)"); return 2, rows
+    bad = 0
+    for (a0, a1, La, Ba), (b0, b1, Lb, Bb) in zip(pl, pl[1:]):
+        tr = rows[a1 + 1:b0]
+        if not tr: continue
+        lo_l, hi_l, lo_b, hi_b = min(La, Lb), max(La, Lb), min(Ba, Bb), max(Ba, Bb)
+        over = lambda r: max(r[4] - hi_l, lo_l - r[4], (r[5] - hi_b) * tol_l / tol_bg, (lo_b - r[5]) * tol_l / tol_bg)
+        out = [r for r in tr if r[4] < lo_l - tol_l or r[4] > hi_l + tol_l or r[5] < lo_b - tol_bg or r[5] > hi_b + tol_bg]
+        span, pk = f"{tr[0][0]:.3f}–{tr[-1][0]:.3f} с ({len(tr)} кадрів)", max(tr, key=over)
+        if out:
+            bad += 1
+            print(f"✗ спалах у переході {span}: L {La:.0f} → {Lb:.0f}, B−G {Ba:.0f} → {Bb:.0f}; поза коридором {len(out)} кадрів "
+                  f"{out[0][0]:.3f}–{out[-1][0]:.3f} с, пік L {pk[4]:.0f} B−G {pk[5]:.0f} (допуск ±{tol_l:g} / ±{tol_bg:g})")
+        elif not quiet:
+            print(f"✓ перехід {span}: L {La:.0f} → {Lb:.0f}, B−G {Ba:.0f} → {Bb:.0f} — у коридорі (найближче до межі: L {pk[4]:.0f} B−G {pk[5]:.0f})")
+    print(f"─── tone: {'✗ спалахів ' + str(bad) if bad else '✓ без спалаху'} · переходів {len(pl) - 1} ───")
+    return (1 if bad else 0), rows
+
 # ---------- selftest ----------
 def synth(out, drop=None, shift_after=None, hevc=True):
     """Синтетичний запис 1170×600 (DPR 3; ширина парна — yuv420), 60 к/с, 0,6 с: значок-коло їде 0 → 60 CSS px кривою ease-out за 300 мс, далі стоїть.
@@ -327,6 +378,18 @@ def synth_jitter(out, osc=False, slide=False):
         dr.rounded_rectangle((30, py, 570, py + 150), 30, fill=70); dr.ellipse((60, py + 40, 110, py + 90), outline=230, width=6)
         dr.rectangle((140, py + 55, 420, py + 75), fill=200)
         im.convert("RGB").save(d / f"s{i:03d}.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-video_track_timescale", "600",
+                    "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
+    shutil.rmtree(d, ignore_errors=True)
+
+def synth_tone(out, flash=0, slow=1):
+    """Запис 200×200, 60 к/с: спокій темний (L ≈ 30) → перехід 10 кадрів до скла (L 42, синява) → спокій → назад за 8. slow — сповільнення
+    (переходи × slow кадрів, як «Повільно ×4»); flash — кадрів спалаху наприкінці відкриття (+18 L, +13 B − G), як v3.14 Сф4 на iPhone."""
+    from PIL import Image
+    d = pathlib.Path(tempfile.mkdtemp()); A, B, F = (30, 29, 33), (42, 43, 56), (60, 60, 82)
+    ramp = lambda P, Q, n: [tuple(round(a + (b - a) * (k + 1) / n) for a, b in zip(P, Q)) for k in range(n)]
+    seq = [A] * 40 + ramp(A, B, 10 * slow) + [F] * (flash * slow) + [B] * 40 + ramp(B, A, 8 * slow) + [A] * 40
+    for i, c in enumerate(seq): Image.new("RGB", (200, 200), c).save(d / f"s{i:03d}.png")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-video_track_timescale", "600",
                     "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -376,6 +439,17 @@ def selftest():
     caught5 = res["osc"][0] == 1 and "✗ тремтіння" in res["osc"][1]
     print(f"{'✓' if caught5 else '✗'} зуб «панель смикається» (±30 CSS px): {'ЗЛОВИВ' if caught5 else 'ПРОПУСТИВ'}"); ok &= caught5
     if not (good5 and caught5): print("".join(v[1] for v in res.values())[:900])
+    # 6 · «вирок кольору» (A130): плавний перехід і він же ×4 — ✓; спалах 4 кадри — ✗; він же ×4 (16 кадрів — ще не «спокій» 400 мс) — ✗
+    res = {}
+    for k, kw in (("clean", {}), ("slowclean", {"slow": 4}), ("flash", {"flash": 4}), ("slow", {"flash": 4, "slow": 4})):
+        v6 = os.path.join(d, f"t_{k}.mp4"); synth_tone(v6, **kw); buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rc6, _ = cmd_tone(v6, (40, 40, 120, 120))
+        res[k] = (rc6, buf.getvalue())
+    good6 = res["clean"][0] == 0 and res["slowclean"][0] == 0
+    print(f"{'✓' if good6 else '✗'} tone без хибного ✗: плавний перехід — rc {res['clean'][0]}, він же ×4 — rc {res['slowclean'][0]}"); ok &= good6
+    caught6 = res["flash"][0] == 1 and res["slow"][0] == 1
+    print(f"{'✓' if caught6 else '✗'} зуб «спалах скла 4 кадри» і він же ×4: {'ЗЛОВИВ' if caught6 else 'ПРОПУСТИВ'} (rc {res['flash'][0]} · {res['slow'][0]})"); ok &= caught6
+    if not (good6 and caught6): print("".join(v[1] for v in res.values())[:1500])
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
 
@@ -399,6 +473,8 @@ def main(a):
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]]); an = None
         if "anchor" in opt: r = opt["anchor"].split(","); an = (float(r[0]), *[int(float(v)) for v in r[1:]])
         rc, _ = cmd_jitter(pos[0], ref, an, f("from"), f("to"), f("tol") or 1.0, int(opt.get("max-rev", 2)), opt.get("csv"), opt.get("strip"), dpr); return rc
+    if a[0] == "tone":
+        rc, _ = cmd_tone(pos[0], roi, f("from"), f("to"), f("rest") or 400, f("tol-l") or 6.0, f("tol-bg") or 4.0, opt.get("csv")); return rc
     if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)))
     if a[0] == "track":
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
