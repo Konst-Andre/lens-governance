@@ -25,6 +25,7 @@
 #        без тексту й канта. Практика: середня яскравість кадру (Apple «Universal Flicker Metric», developer.apple.com Video-Flashing-Reduction, 04.12.2026)
 #        і «пара протилежних змін» (WCAG general flash, w3.org, 04.12.2026); пороги WCAG (10 % максимуму — безпека здоров'я) не беремо: «бам» скла дрібніший.
 #        Перший запис: v3.14 Сф4 — спалах відкриття ✗; v3.15 Сф5 ×4 і звичайне — ✓
+#        Сліпа пляма (S58): проміжок > 1,5 кроку в переході ± 3 кадри → ⚠ «спалах міг випасти з запису» (iOS губить кадри саме на дотику) — вирок тоді дає повільний запис ×4
 #   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
 #        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
@@ -318,9 +319,19 @@ def cmd_tone(path, roi, t0=None, t1=None, rest=400, tol_l=6.0, tol_bg=4.0, csv=N
     if not quiet:
         print(f"кадрів {len(rows)} · спокоїв {len(pl)}: " + " · ".join(f"{rows[a][0]:.2f}–{rows[b][0]:.2f} с L {L:.0f} B−G {B:.0f}" for a, b, L, B in pl))
     if len(pl) < 2: print(f"⚠ спокоїв {len(pl)} — переходу між двома спокоями нема (вікно --from/--to, --rest)"); return 2, rows
-    bad = 0
+    bad = blind = 0
+    dts = sorted(b[0] - a[0] for a, b in zip(rows, rows[1:])); med = dts[len(dts) // 2] if dts else 1 / 60
     for (a0, a1, La, Ba), (b0, b1, Lb, Bb) in zip(pl, pl[1:]):
         tr = rows[a1 + 1:b0]
+        # сліпа пляма (S58, «Тема» XS: провал скла шапки випав між кадрами звичайного запису — проміжок 53 мс, tone ✓, а око бачило):
+        # iOS пише кадр, лише коли екран змінився, і під навантаженням губить кадри — спалах може не потрапити в запис зовсім.
+        # Вікно — перехід ± 3 кадри: смуга спокою (±1,5) ковтає перший і останній малі кроки переходу, а з ними й проміжок.
+        # Світ радить привести VFR до сталої частоти (PlaytestCloud, Apple QuickTime VFR flag, 04.12.2026) — не беремо: дублікати не повернуть кадр, що випав
+        gaps = [(rows[k][0], rows[k + 1][0] - rows[k][0]) for k in range(max(a0, a1 - 3), min(b0 + 3, b1, len(rows) - 1)) if rows[k + 1][0] - rows[k][0] > 1.5 * med]
+        if gaps:
+            blind += 1
+            print(f"⚠ сліпа пляма в переході {rows[a1][0]:.3f}–{rows[b0][0]:.3f} с: проміжків {len(gaps)}, найдовший {max(g for _, g in gaps) * 1000:.0f} мс о "
+                  f"{max(gaps, key=lambda x: x[1])[0]:.3f} с — спалах міг випасти з запису; вирок — повільним записом ×4")
         if not tr: continue
         lo_l, hi_l, lo_b, hi_b = min(La, Lb), max(La, Lb), min(Ba, Bb), max(Ba, Bb)
         over = lambda r: max(r[4] - hi_l, lo_l - r[4], (r[5] - hi_b) * tol_l / tol_bg, (lo_b - r[5]) * tol_l / tol_bg)
@@ -332,7 +343,7 @@ def cmd_tone(path, roi, t0=None, t1=None, rest=400, tol_l=6.0, tol_bg=4.0, csv=N
                   f"{out[0][0]:.3f}–{out[-1][0]:.3f} с, пік L {pk[4]:.0f} B−G {pk[5]:.0f} (допуск ±{tol_l:g} / ±{tol_bg:g})")
         elif not quiet:
             print(f"✓ перехід {span}: L {La:.0f} → {Lb:.0f}, B−G {Ba:.0f} → {Bb:.0f} — у коридорі (найближче до межі: L {pk[4]:.0f} B−G {pk[5]:.0f})")
-    print(f"─── tone: {'✗ спалахів ' + str(bad) if bad else '✓ без спалаху'} · переходів {len(pl) - 1} ───")
+    print(f"─── tone: {'✗ спалахів ' + str(bad) if bad else '✓ без спалаху'} · переходів {len(pl) - 1}{f' · сліпих плям {blind} (⚠)' if blind else ''} ───")
     return (1 if bad else 0), rows
 
 # ---------- selftest ----------
@@ -382,16 +393,23 @@ def synth_jitter(out, osc=False, slide=False):
                     "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
     shutil.rmtree(d, ignore_errors=True)
 
-def synth_tone(out, flash=0, slow=1):
+def synth_tone(out, flash=0, slow=1, drop=False):
     """Запис 200×200, 60 к/с: спокій темний (L ≈ 30) → перехід 10 кадрів до скла (L 42, синява) → спокій → назад за 8. slow — сповільнення
-    (переходи × slow кадрів, як «Повільно ×4»); flash — кадрів спалаху наприкінці відкриття (+18 L, +13 B − G), як v3.14 Сф4 на iPhone."""
+    (переходи × slow кадрів, як «Повільно ×4»); flash — кадрів спалаху наприкінці відкриття (+18 L, +13 B − G), як v3.14 Сф4 на iPhone;
+    drop — спалах на дотику (на початку відкриття), і його кадри вирізано з запису зі збереженням міток часу (проміжок, як «Тема» XS S58: спалах між кадрами)."""
     from PIL import Image
     d = pathlib.Path(tempfile.mkdtemp()); A, B, F = (30, 29, 33), (42, 43, 56), (60, 60, 82)
     ramp = lambda P, Q, n: [tuple(round(a + (b - a) * (k + 1) / n) for a, b in zip(P, Q)) for k in range(n)]
     seq = [A] * 40 + ramp(A, B, 10 * slow) + [F] * (flash * slow) + [B] * 40 + ramp(B, A, 8 * slow) + [A] * 40
+    if drop: seq = [A] * 40 + [F] * (flash * slow) + ramp(A, B, 10 * slow) + [B] * 40 + ramp(B, A, 8 * slow) + [A] * 40   # спалах на дотику — як провал скла шапки S58
     for i, c in enumerate(seq): Image.new("RGB", (200, 200), c).save(d / f"s{i:03d}.png")
+    full = str(d / "full.mp4") if drop else out
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-video_track_timescale", "600",
-                    "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
+                    "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", full], check=True)
+    if drop:
+        a = 40; b = a + flash * slow - 1
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", full, "-vf", f"select='not(between(n,{a},{b}))'", "-fps_mode", "passthrough",
+                        "-video_track_timescale", "600", "-pix_fmt", "yuv420p", "-crf", "20", "-c:v", "libx264", out], check=True)
     shutil.rmtree(d, ignore_errors=True)
 
 def selftest():
@@ -450,6 +468,12 @@ def selftest():
     caught6 = res["flash"][0] == 1 and res["slow"][0] == 1
     print(f"{'✓' if caught6 else '✗'} зуб «спалах скла 4 кадри» і він же ×4: {'ЗЛОВИВ' if caught6 else 'ПРОПУСТИВ'} (rc {res['flash'][0]} · {res['slow'][0]})"); ok &= caught6
     if not (good6 and caught6): print("".join(v[1] for v in res.values())[:1500])
+    # 7 · сліпа пляма: спалах 3 кадри вирізано з запису (проміжок 67 мс) — колір ✓, але ⚠ «сліпа пляма»; чистий перехід — без неї
+    v7 = os.path.join(d, "t_blind.mp4"); synth_tone(v7, flash=3, drop=True); buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc7, _ = cmd_tone(v7, (40, 40, 120, 120))
+    b7, c7 = "сліпа пляма" in buf.getvalue(), "сліпа пляма" in res["clean"][1] or "сліпа пляма" in res["slowclean"][1]
+    print(f"{'✓' if b7 and not c7 else '✗'} сліпа пляма: спалах між кадрами — {'ПОЗНАЧИВ' if b7 else 'ПРОПУСТИВ'} (rc {rc7}) · на чистих — {'хибна' if c7 else 'нема'}"); ok &= b7 and not c7
+    if not b7 or c7: print(buf.getvalue()[:900])
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
 
