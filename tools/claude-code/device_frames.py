@@ -26,6 +26,12 @@
 #        і «пара протилежних змін» (WCAG general flash, w3.org, 04.12.2026); пороги WCAG (10 % максимуму — безпека здоров'я) не беремо: «бам» скла дрібніший.
 #        Перший запис: v3.14 Сф4 — спалах відкриття ✗; v3.15 Сф5 ×4 і звичайне — ✓
 #        Сліпа пляма (S58): проміжок > 1,5 кроку в переході ± 3 кадри → ⚠ «спалах міг випасти з запису» (iOS губить кадри саме на дотику) — вирок тоді дає повільний запис ×4
+#   python3 device_frames.py sharp <відео> --roi x,y,w,h [--from S] [--to S] [--rest MS (типово 150: запис часто стартує за мить до дотику)] [--max-share 0.3] [--csv файл]
+#        «вирок різкості» (EquipLens S59, розмиття підкладки «бац»: tone ✓, а око бачило стрибок): різкість квадрата в КОЖНОМУ кадрі — дисперсія лапласіана
+#        (pyimagesearch.com blur detection · blog.roboflow.com camera focus, 04.12.2026; абсолютні пороги там 100–600 і залежать від сцени → не беремо).
+#        Суд — відносний: у переході між двома спокоями один кадр забирає ≤ max-share усієї зміни різкості (типово 0,3). Перший запис: XS 16:54:48 Пт1 —
+#        «Тема» звичайно — 100 % за кадр, меню світле — 92 %, «Тема» ×4 — 75 % ✗; закриття ×4 — 4–7 % ✓. Суд — у дБ (10·lg дисперсії). Квадрат — на тексті сторінки ПІД підкладкою (без тексту різкості нема — ⚠ «мало текстури»).
+#        Навпаки до tone: «бац» живе на швидкості ока — вирок дає ЗВИЧАЙНИЙ запис (на ×4 той самий стрибок — 12–24 %), ×4 — форма кривої. Квадрат — поза панеллю. Третій замір кожного запису руху поруч з tone і пропусками (кукбук A130).
 #   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
 #        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
@@ -346,6 +352,68 @@ def cmd_tone(path, roi, t0=None, t1=None, rest=400, tol_l=6.0, tol_bg=4.0, csv=N
     print(f"─── tone: {'✗ спалахів ' + str(bad) if bad else '✓ без спалаху'} · переходів {len(pl) - 1}{f' · сліпих плям {blind} (⚠)' if blind else ''} ───")
     return (1 if bad else 0), rows
 
+def lap_var(g):
+    """Різкість: дисперсія лапласіана (4-сусідній) сірого кадру."""
+    import numpy as np
+    g = g.astype(np.float32); L = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    return float(L.var())
+
+def cmd_sharp(path, roi, t0=None, t1=None, rest=150, max_share=0.3, csv=None, quiet=False):
+    """Різкість квадрата в кожному кадрі → спокої й переходи → вирок «без стрибка розмиття» (EquipLens S59)."""
+    p, s = cmd_probe(path, quiet=True)
+    if roi is None: print("✗ потрібен --roi x,y,w,h — квадрат на тексті сторінки під підкладкою"); return 2, []
+    import math
+    raw = [(t, lap_var(f)) for t, f in iter_frames(path, p, t0, t1, ev(roi))]
+    rows = [(t, 10 * math.log10(v + 1)) for t, v in raw]   # дБ: дисперсія падає в рази вже від 2 px розмиття — око бачить «у рази», не в одиницях
+    if len(rows) < 3: print("✗ кадрів у вікні нема"); return 2, rows
+    if csv:
+        with open(csv, "w") as fh:
+            fh.write("t,var,dB\n"); [fh.write(f"{t:.3f},{r:.2f},{v:.2f}\n") for (t, v), (_, r) in zip(rows, raw)]
+    # спокій — відтинок ≥ rest мс, де різкість у смузі ±max(1, 8 %) (шум HEVC)
+    pl, i = [], 0
+    while i < len(rows):
+        j, lo, hi = i, rows[i][1], rows[i][1]
+        while j + 1 < len(rows):
+            v = rows[j + 1][1]; nlo, nhi = min(lo, v), max(hi, v)
+            if nhi - nlo > 1.2: break   # ±0,6 дБ — шум HEVC
+            j += 1; lo, hi = nlo, nhi
+        if (rows[j][0] - rows[i][0]) * 1000 >= rest: seg = rows[i:j + 1]; pl.append((i, j, sum(v for _, v in seg) / len(seg))); i = j + 1
+        else: i += 1
+    if not quiet: print(f"кадрів {len(rows)} · спокоїв {len(pl)}: " + " · ".join(f"{rows[a][0]:.2f}–{rows[b][0]:.2f} с різкість {v:.0f}" for a, b, v in pl))
+    if pl and max(v for *_, v in pl) < 13: print(f"⚠ мало текстури в квадраті (різкість спокою ≤ {max(v for *_, v in pl):.0f} дБ) — постав квадрат на текст сторінки під підкладкою"); return 2, rows
+    if len(pl) < 2: print(f"⚠ спокоїв {len(pl)} — переходу між двома спокоями нема (вікно --from/--to, --rest)"); return 2, rows
+    bad = blind = n = 0
+    dts = sorted(b[0] - a[0] for a, b in zip(rows, rows[1:])); med = dts[len(dts) // 2] if dts else 1 / 60
+    for (a0, a1, va), (b0, b1, vb) in zip(pl, pl[1:]):
+        tot = abs(vb - va)
+        if tot < 6: continue   # < 6 дБ (різкість змінилась менш ніж учетверо) — не перехід розмиття   # різкість майже не змінилась — не перехід розмиття
+        n += 1; seg = rows[a1:b0 + 1]
+        steps = [(seg[k + 1][0], abs(seg[k + 1][1] - seg[k][1]), seg[k + 1][0] - seg[k][0]) for k in range(len(seg) - 1)]
+        t, d, gap = max(steps, key=lambda x: x[1]); share = d / tot
+        gaps = [g for _, _, g in steps if g > 1.5 * med]
+        if gaps: blind += 1; print(f"⚠ кадри випали в переході {seg[0][0]:.3f}–{seg[-1][0]:.3f} с (найдовший проміжок {max(gaps) * 1000:.0f} мс) — стрибок око бачить ще більшим; вирок — звичайний запис, ×4 — лише форма кривої")
+        line = f"перехід {seg[0][0]:.3f}–{seg[-1][0]:.3f} с: різкість {va:.0f} → {vb:.0f} дБ, найбільший крок за кадр {share * 100:.0f} % о {t:.3f} с (межа {max_share * 100:.0f} %)"
+        if share > max_share: bad += 1; print(f"✗ стрибок розмиття — {line}")
+        elif not quiet: print(f"✓ {line}")
+    print(f"─── sharp: {'✗ стрибків ' + str(bad) if bad else '✓ без стрибка'} · переходів розмиття {n}{f' · сліпих плям {blind} (⚠)' if blind else ''} ───")
+    return (1 if bad else 0), rows
+
+def synth_sharp(out, jump=False):
+    """Запис 200×200, 60 к/с: текстура (смуги) різка → розмивається за 24 кадри до blur 2 (дно ≈ 20 дБ — як справжня підкладка 8–23 дБ) → спокій → назад. jump — перший кадр бере 85 % розмиття (як Пт1 на XS)."""
+    from PIL import Image, ImageFilter
+    import random
+    d = pathlib.Path(tempfile.mkdtemp()); random.seed(7); base = Image.new("L", (200, 200), 40)
+    px = base.load()
+    for y in range(200):
+        for x in range(200):
+            if (y // 6) % 2 and random.random() < .6: px[x, y] = 200
+    ramp = [((k + 1) / 24) for k in range(24)]
+    if jump: ramp = [.85] + [.85 + .15 * (k + 1) / 23 for k in range(23)]
+    seq = [0] * 40 + ramp + [1] * 40 + [1 - (k + 1) / 24 for k in range(24)] + [0] * 40
+    for i, a in enumerate(seq): Image.blend(base, base.filter(ImageFilter.GaussianBlur(2)), a).convert("RGB").save(d / f"s{i:03d}.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-pix_fmt", "yuv420p", "-crf", "18", "-c:v", "libx264", out], check=True)
+    shutil.rmtree(d, ignore_errors=True)
+
 # ---------- selftest ----------
 def synth(out, drop=None, shift_after=None, hevc=True):
     """Синтетичний запис 1170×600 (DPR 3; ширина парна — yuv420), 60 к/с, 0,6 с: значок-коло їде 0 → 60 CSS px кривою ease-out за 300 мс, далі стоїть.
@@ -474,6 +542,16 @@ def selftest():
     b7, c7 = "сліпа пляма" in buf.getvalue(), "сліпа пляма" in res["clean"][1] or "сліпа пляма" in res["slowclean"][1]
     print(f"{'✓' if b7 and not c7 else '✗'} сліпа пляма: спалах між кадрами — {'ПОЗНАЧИВ' if b7 else 'ПРОПУСТИВ'} (rc {rc7}) · на чистих — {'хибна' if c7 else 'нема'}"); ok &= b7 and not c7
     if not b7 or c7: print(buf.getvalue()[:900])
+    # 8 · різкість (S59): рівне розмиття за 24 кадри — ✓; перший кадр бере 85 % — ✗
+    res = {}
+    for k, kw in (("even", {}), ("jump", {"jump": True})):
+        v8 = os.path.join(d, f"s_{k}.mp4"); synth_sharp(v8, **kw); buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rc8, _ = cmd_sharp(v8, (20, 20, 160, 160))
+        res[k] = (rc8, buf.getvalue())
+    g8, c8 = res["even"][0] == 0 and "переходів розмиття 2" in res["even"][1], res["jump"][0] == 1
+    print(f"{'✓' if g8 else '✗'} sharp без хибного ✗: рівне розмиття і назад — rc {res['even'][0]}"); ok &= g8
+    print(f"{'✓' if c8 else '✗'} зуб «розмиття бац» (85 % за кадр): {'ЗЛОВИВ' if c8 else 'ПРОПУСТИВ'} (rc {res['jump'][0]})"); ok &= c8
+    if not (g8 and c8): print("".join(v[1] for v in res.values())[:1200])
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
 
@@ -499,6 +577,8 @@ def main(a):
         rc, _ = cmd_jitter(pos[0], ref, an, f("from"), f("to"), f("tol") or 1.0, int(opt.get("max-rev", 2)), opt.get("csv"), opt.get("strip"), dpr); return rc
     if a[0] == "tone":
         rc, _ = cmd_tone(pos[0], roi, f("from"), f("to"), f("rest") or 400, f("tol-l") or 6.0, f("tol-bg") or 4.0, opt.get("csv")); return rc
+    if a[0] == "sharp":
+        rc, _ = cmd_sharp(pos[0], roi, f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
     if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)))
     if a[0] == "track":
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
