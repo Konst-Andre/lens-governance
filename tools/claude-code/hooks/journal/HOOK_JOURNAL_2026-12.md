@@ -57,3 +57,9 @@
 | 03.12 | EquipLens S57 `session_014fR6Wq` (вечір, записи XS 20:09 · 20:12) | `konst-miss` 1 · `memory-guard` 1 · `ui-guard` · `ui-review-gate` | **пропуск Konst:** «Кл1 такий самий, як Кл2» (ряд пришитий до П1а) і стрибок контрасту скла на темній. Машина не бачила: суддя ЖЕТОН міряв жетон, не рух панелі; прилад кадрів — не яскравість. Рішення: EquipLens `f0ec81c` — КЛАВІАТУРА (зуб `--inject-kl`), КОНТРАСТ (зуб `--inject-tint` ✗ 4). memory-guard, ui-guard, ui-review-gate — справжні. |
 | 03.12 | EquipLens S57 `session_014fR6Wq` (перед стисненням) | `konst-yes` 1 · `konst-yes-stop` 1 | **хибне (обидва):** «виконай ревізію, іспит… згоден?» — доручення порядку роботи, не прийняття 💡. |
 | 03.12 | EquipLens S57 `session_014fR6Wq` (ніч, записи XS 23:45 · 23:46) | `konst-miss` 1 · `konst-yes` 1 · `ui-guard` 1 · `ui-review-gate` 2 | **пропуск Konst:** «Ріст — нічого не помітив» · острівець під панеллю видно · світліший кадр. Машина не бачила: ФОРМА судила кожен Рс окремо. Рішення: EquipLens `2acb6fb` — ВІДМІННІСТЬ (зуб — копія зі зсувом) · ТІНЬ (`--inject-seen` ✗ 2) · ДВА СКЛА (`--inject-stack` ✗ 2). konst-yes — справжній → `fx_state.py` (`01fc9e9`). |
+
+## Рядки з §1 — ротація 04.12.2026 (машиною, journal_rotate)
+
+| дата | сесія · репо | перевірка | вердикт | що змінено (коміт · тест) |
+|---|---|---|---|---|
+| 04.12 | EquipLens S58 `session_014fR6Wo` (блік → v3.18 · три 💡 · ревізія) | `ui-guard` 9 · `ui-review-gate` 5 · `commit-gate` 3 · `held` 17 · `konst-yes` 3 (підсилено кожне) · `konst-yes-stop` 1 (дописано «Підсилення») · `promise-guard` 1 (печатка як є) · `ctx-watch` · `handoff-remind` · `route-remind` · `plan-web` · `brief-guard` | **усі справжні**, виконано — деталі: самері EquipLens S58 §1 р.1–11 | ✓ |
