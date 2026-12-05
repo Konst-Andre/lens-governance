@@ -215,7 +215,10 @@ def hook(inp, now=None):
     if ev == 'SessionStart':
         if inp.get('source') != 'compact': return ''
         b, k = getattr(read, 'boundary', {}), lambda x: f'{x // 1000} тис.'
-        v = (f"Після стиснення № {n['comp']} ({b.get('trigger', '?')}): контекст {k(b.get('preTokens', 0))} → {k(b.get('postTokens', 0))} (лише переказ; разом із постійною базою ≈ {k(b.get('postTokens', 0) + BASE)}, точне — у рядку ctx_watch після першої відповіді) · " if b else 'Після стиснення: ') + \
+        if n['last']:   # EquipLens S61 05.12: SessionStart (compact) іде раніше, ніж Claude Code допише нову межу в журнал (гачок 21:38:28.006, межа .056) — відповідь моделі після останньої межі = нова межа ще не записана: лік +1, числа старої межі не беремо
+            n['comp'] += 1; v = f"Після стиснення № {n['comp']}: контекст ≈ {k(n['ctx'])} → лише переказ (межа ще не дописана в журнал; точне — у рядку ctx_watch після першої відповіді) · "
+        else: v = (f"Після стиснення № {n['comp']} ({b.get('trigger', '?')}): контекст {k(b.get('preTokens', 0))} → {k(b.get('postTokens', 0))} (лише переказ; разом із постійною базою ≈ {k(b.get('postTokens', 0) + BASE)}, точне — у рядку ctx_watch після першої відповіді) · " if b else 'Після стиснення: ')
+        v += \
             f"наступне стиснення на {k(n['t'])}, ревізія на {k(n['r'])} (ctx_watch). Перша відповідь — звір переказ із самері §0 і допиши в §1 рядок «стиснення N: переказ ✓ / що загубив»." + cap(n)
         try: os.remove(_hc().rev_mark())   # REV-1: мітка «ревізію зроблено» — до стиснення; після нього для ручного /compact потрібна нова
         except (OSError, ImportError): pass
@@ -267,6 +270,9 @@ def selftest():
     p = tr('m', [a(370_000), {'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 371_723, 'postTokens': 14_494}}])
     o = hook({'hook_event_name': 'SessionStart', 'source': 'compact', 'transcript_path': p})
     case('SessionStart compact: «№ 1», «371 тис. → 14 тис.», пороги, вимога рядка «стиснення N»', all(x in o for x in ('№ 1', '371 тис. → 14 тис.', 'ревізія на 315 тис.', 'стиснення N')))
+    q = tr('m2', [a(370_000), {'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 371_723, 'postTokens': 14_494}}, a(200_000), a(396_000)])
+    o = hook({'hook_event_name': 'SessionStart', 'source': 'compact', 'transcript_path': q})
+    case('SessionStart compact до запису нової межі (S61): «№ 2», «≈ 396 тис.», не числа старої межі', '№ 2' in o and '396 тис.' in o and '371 тис. → 14' not in o)
     case('SessionStart startup — тиша', hook({'hook_event_name': 'SessionStart', 'source': 'startup', 'transcript_path': p}) == '')
     h = f'{d}/home'; os.makedirs(f'{h}/.claude/projects/p1'); os.makedirs(f'{h}/.claude/projects/p2')
     open(f'{h}/.claude/projects/p1/OWN.jsonl', 'w').write('x'); time.sleep(0.01); open(f'{h}/.claude/projects/p2/CHILD.jsonl', 'w').write('x')
