@@ -475,12 +475,12 @@ def hooks_journal(repos):
     if not k: return [('⚠', msg + ' — журнал гачків не знайдено (ядра нема ні поруч, ні в /tmp/lens-governance): склонувати ядро й записати вердикти')]
     # AE S144: раніше один рядок сесії давав ✓ усім гачкам — handoff-remind ×2 після першого запису пройшов без вердикту.
     # Тепер кожен гачок, що спрацював, має бути названий у рядку цієї сесії; INFO_HOOKS — лічильники, не рішення.
-    key = 'session_' + tail[:8] if tail else None
+    key = 'session_' + tail[:16] if tail else None   # 8 знаків не унікальні: сесії одного акаунта мають спільний початок — рядки S60 давали S61 «вердикти є» (EquipLens S61, 05.12)
     mine = [l for l in open(k, encoding='utf-8').read().splitlines() if key and key in l]
     miss = [h for h in sorted(by) if h not in INFO_HOOKS and not any(h in l for l in mine)]
     if not miss: return crash + [('✓', msg + ' — вердикти в журналі гачків є')]
     if mine: return crash + [('✗', msg + f' — без вердикту: {", ".join(miss)} (рядки сесії `{key}` є, але цих гачків не названо) — дописати в tools/claude-code/hooks/HOOK_JOURNAL.md §1')]
-    return crash + [('✗', msg + f' — вердиктів нема: розібрати (справжнє · хибне · дубль · пропуск) у tools/claude-code/hooks/HOOK_JOURNAL.md §1, ідентифікатор `session_{tail[:8] if tail else "?"}`; хибне чи пропуск — виправити гачок + тест')]
+    return crash + [('✗', msg + f' — вердиктів нема: розібрати (справжнє · хибне · дубль · пропуск) у tools/claude-code/hooks/HOOK_JOURNAL.md §1, ідентифікатор `session_{tail[:16] if tail else "?"}`; хибне чи пропуск — виправити гачок + тест')]
 
 # Ріст журналу (Konst 10.10: «хто контролює, наскільки виріс файл?»): §1 — лише живі рядки (≤ 30 дн.), рядок — коротко (деталь — у коміті),
 # файл ≤ 24 КБ (читається точково, але §0 + свіжий §1 — за один погляд). Старше → ротація в теку journal/ поруч, лічильники — у §0.
@@ -915,6 +915,13 @@ def selftest():
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body)
         got = hooks_journal([prod])[0][0]; ok = got == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    sid0 = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_AAAAAAAABBBBBBBBCCCCCCCC'
+    open(log, 'w').write('2026-10-10T00:00:00Z\tprompt\thandoff-remind\tx\n')
+    for name, body, want in [('рядок чужої сесії з тим самим початком id (8 знаків) → ✗, не ✓ (S61)', '| 10.10 | `session_AAAAAAAA` | `handoff-remind` | x |\n', '✗'),
+                             ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', '✓')]:
+        open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
+        print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = sid0
     os.remove(log)
     # ріст журналу: свіжий і короткий → ✓; рядок 40 дн. → ⚠ ротація; довгий рядок → ⚠; дата «з майбутнього» = минулий рік
     import datetime as dt

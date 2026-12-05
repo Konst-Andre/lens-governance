@@ -9,13 +9,15 @@
 #   python3 journal_rotate.py selftest
 import sys, os, re, datetime, tempfile, shutil
 
-KEEP = re.compile(r'відкрит|кандидат|рішення Konst|НЕ ЗРОБЛЕНО', re.I)
+KEEP = re.compile(r'(?i:кандидат|рішення Konst)|НЕ ЗРОБЛЕНО')   # будь-де у вердикті; «НЕ ЗРОБЛЕНО» — лише великими (маркер promise-guard), «не зроблено» в прозі — ні
+KEEP_B = re.compile(r'відкрит', re.I)   # лише в жирному вердикті: у прозі «відкрит» — це слова інтерфейсу («відкриття», «відкрита панель») — тримали 4 закриті рядки (EquipLens S61, 05.12)
+KEYLEN = 16   # 8 знаків id не унікальні: сесії одного акаунта мають спільний початок (`session_014fR6Ws` — EquipLens S49 · S56 · S60 · S61) — чужі рядки вважались «живими» (S61, 05.12)
 J = 'tools/claude-code/hooks/HOOK_JOURNAL.md'
 
 
 def live_key():
     s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); tail = s.split('_', 1)[1] if '_' in s else ''
-    return f'session_{tail[:8]}' if tail else None
+    return f'session_{tail[:KEYLEN]}' if tail else None
 
 
 def rotate(root, dry=False, today=None):
@@ -27,7 +29,8 @@ def rotate(root, dry=False, today=None):
         l = ls[k]
         if not re.match(r'\|\s*\d', l): continue   # лише рядки журналу (дата першою клітинкою); шапка таблиці й текст — на місці
         c = l.split('|'); verdict = c[4] if len(c) > 4 else ''
-        (keep if KEEP.search(verdict) or (key and key in l) else move).append(k)
+        bold = ' '.join(re.findall(r'\*\*(.+?)\*\*', verdict))
+        (keep if KEEP.search(verdict) or KEEP_B.search(bold) or (key and key in l) else move).append(k)
     if not move: return f'ротація: закритих рядків нема · лишилось {len(keep)}', 0
     d = today or datetime.date.today(); mv = set(move)
     rows = [ls[k] for k in move]; was = len(t.encode()); out = '\n'.join(l for k, l in enumerate(ls) if k not in mv)
@@ -49,17 +52,19 @@ def selftest():
         rows = ['| 01.11 | AE S1 `session_aaaaaaaa` | `x` | **справжній:** виправлено | `abc` |',
                 '| 02.11 | AE S2 `session_bbbbbbbb` | `y` | **відкрите — кандидат:** ще ні | — |',
                 '| 03.11 | AE S3 `session_cccccccc` | `z` | **хибне** | — |',
-                '| 04.11 | EquipLens S41 `session_dddddddd` | `w` | **справжній** | `def` |']
+                '| 04.11 | EquipLens S41 `session_dddddddd0000` | `w` | **справжній** | `def` |',
+                '| 05.11 | EquipLens S40 `session_dddddddd` | `v` | **справжні:** відкриття панелі, не зроблено в прозі | — |']
         open(os.path.join(tmp, J), 'w').write('# Журнал\n\n## §1 Журнал\n\n| дата | сесія | перевірка | вердикт | що |\n|---|---|---|---|---|\n' + '\n'.join(rows) + '\n')
         os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_dddddddd0000'
         msg, _ = rotate(tmp, today=datetime.date(2026, 11, 22))
         live = open(os.path.join(tmp, J)).read(); arc = open(os.path.join(tmp, 'tools/claude-code/hooks/journal/HOOK_JOURNAL_2026-11.md')).read()
         cases = [('закриті «справжній» і «хибне» → в архів місяця', 'S1 ' in arc and 'S3 ' in arc and 'S1 ' not in live and 'S3 ' not in live),
+                 ('чужа сесія з тим самим початком id (8 знаків) і «відкриття» / «не зроблено» в прозі → в архів (S61)', 'S40' in arc and 'S40' not in live),
                  ('відкритий кандидат лишився', 'S2 ' in live and 'S2 ' not in arc),
                  ('рядок живої сесії лишився (його вердикти судить handoff_check тут)', 'S41' in live and 'S41' not in arc),
                  ('шапка таблиці §1 на місці', '| дата | сесія |' in live),
                  ('новий архів місяця — зі способом читання в шапці (M21)', 'читається коли' in arc),
-                 ('зведення каже, скільки перенесено й лишилось', 'перенесено 2 · лишилось 2' in msg)]
+                 ('зведення каже, скільки перенесено й лишилось', 'перенесено 3 · лишилось 2' in msg)]
         msg2, _ = rotate(tmp, today=datetime.date(2026, 11, 22))
         cases.append(('повтор — закритих нема, нічого не міняє', 'закритих рядків нема' in msg2))
         for n, ok in cases: bad += not ok; print(f'{"✓" if ok else "✗"} {n}')
