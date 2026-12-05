@@ -623,7 +623,7 @@ def exam_state(rs):
         return handoff_exam.state(rs)
     except Exception as e: return False, None, f'іспит: стан не прочитано ({type(e).__name__})'
 
-def seal(rs, n_bad, n_checks=None, n_unver=0):
+def seal(rs, n_bad, n_checks=None, n_unver=0, warns=()):
     """Печатка ревізії: агент цитує її, а не пише «ревізія ✓» сам; стара з першим новим комітом будь-якого репо сесії.
     REV-5 Л3 (Konst AE S155: «був 100 % впевнений… а тут купа дірок»): печатка каже, ЩО перевірено, — «ревізія ✓» лише коли машина ✗ 0
     І іспит нового агента на цьому HEAD без незрозумілого; інакше «ревізія ⚠ · … · іспит не робився / незрозуміло K» — звучить як є, не як «повно».
@@ -631,7 +631,13 @@ def seal(rs, n_bad, n_checks=None, n_unver=0):
     on, k, ex = exam_state(rs)
     word = '✗' if n_bad else ('✓' if on and k == 0 else '⚠')
     return (f"ревізія {word} · HEAD " + ' '.join(f'{os.path.basename(r)}@{git(r, "rev-parse", "--short=7", "HEAD")}' for r in rs) + f' · ✗ {n_bad}'
-            + (f' · машина: {n_checks} перевірок' if n_checks is not None else '') + (f' · не перевірено {n_unver}' if n_unver else '') + f' · {ex}')
+            + (f' · машина: {n_checks} перевірок' if n_checks is not None else '') + (f' · не перевірено {n_unver}' if n_unver else '') + f' · {ex}'
+            + (f" · ⚠ {len(warns)}: " + ' · '.join(warns[:6]) + (' …' if len(warns) > 6 else '') if warns and os.environ.get('HC_INJECT') != 'sealw' else ''))   # 💡 Konst EquipLens S61 05.12 «ревізія з розшифровкою» (з підсиленням): «ревізія ⚠» без предметів сховала журнал гачків 27 КБ — печатка сама каже, що за ⚠
+
+def warn_subj(l):
+    """Предмет рядка ⚠ для печатки: до « — » / «: » / « (», ≤ 48 знаків."""
+    t = l.lstrip('⚠ ').strip(); t = re.split(r' — |: | \(', t, 1)[0].strip()
+    return t[:48] + ('…' if len(t) > 48 else '')
 
 def stored_seal(rs):
     """Печатка з мітки ревізії, якщо мітка — на поточному HEAD усіх репо сесії; інакше None."""
@@ -656,6 +662,18 @@ def rev_table(rs):
     rows = [f"| {subj[:90].replace('|', '/')} | ? | {os.path.basename(r)} {ln(r, h)} |" for r in rs for h, subj, _ in reversed(session_log(r))]
     return '| що | дім | коміт |\n|---|---|---|\n' + ('\n'.join(rows) if rows else '| (комітів сесії нема) | — | — |')
 
+def env_stamp(repo):
+    """Код env_check з печатки `.git/lens-gate-stamp.json` (gate_stamp.py write у кінці env_check), якщо печатка — саме цього робочого дерева
+    і новіша за останній коміт ядра поруч (env_check продукту бере прилади ядра: хеш дерева не покриває середовище — Nx «CI caching», 05.12.2026); інакше None → прогін."""
+    if os.environ.get('HC_INJECT') == 'envstamp': return None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp
+        s = json.load(open(gate_stamp.stamp_path(repo)))
+        k = os.path.join(os.path.dirname(os.path.abspath(repo)), 'lens-governance')
+        kt = int(git(k, 'log', '-1', '--format=%ct') or 0) if os.path.isdir(k) and os.path.abspath(k) != os.path.abspath(repo) else 0
+        return int(s['code']) if s.get('tree') == gate_stamp.work_tree(repo) and s.get('time', 0) >= kt else None
+    except Exception: return None
+
 ENV_BAD = re.compile(r'^\s*✗|✗ ?[1-9]')   # ✗-частина фільтра env_all гачка старту (hooks/lens-hooks.sh): рядок з ✗ або «✗ N», N > 0; «✗ 0» — не тривога
 
 def env_lines(repos, budget=None):
@@ -667,12 +685,16 @@ def env_lines(repos, budget=None):
     Не встиг — ⓘ «не перевірено» (лічиться в печатці), не тиша."""
     if os.environ.get('HC_ENV') == '0': return []
     budget = budget or float(os.environ.get('HC_ENV_TIMEOUT', '20'))
-    ps = []
+    ps, out = [], []
     for r in repos:
         if not os.path.isfile(os.path.join(r, 'tools', 'env_check.sh')) or os.path.exists(os.path.join(r, '.git', 'lens-readonly')): continue
+        st = env_stamp(r)   # EquipLens S61 05.12 (аудит ревізії, дірка 1): env_check EquipLens іде ~95 с, бюджет 20 с (8 с на слово «ревізія») — (16) не судив його ніколи
+        if st is not None:
+            if st: out.append(('✗', f'{os.path.basename(os.path.abspath(r))}: env_check — exit {st} (печатка цього дерева, gate_stamp; деталі — bash tools/env_check.sh)'))
+            continue
         ps.append((os.path.basename(os.path.abspath(r)), subprocess.Popen(['bash', 'tools/env_check.sh'], cwd=r, stdin=subprocess.DEVNULL,
                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)))
-    out, t0 = [], time.time()
+    t0 = time.time()
     for name, p in ps:
         try: o, _ = p.communicate(timeout=max(0.5, budget - (time.time() - t0)))
         except subprocess.TimeoutExpired:
@@ -736,7 +758,8 @@ def revision(root='/home/user', once=None):
     if miss: txt += (f'\n  ✗ коміти сесії без запису в самері — {len(miss)}: ' + ' · '.join(miss[:10]) + (' …' if len(miss) > 10 else '')
                      + ' → рядком §1 самері (що · дім · коміт)')
     ls_ = [l.strip() for l in txt.splitlines()]
-    s = seal(rs, sum(1 for l in ls_ if l.startswith('✗')), sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l))
+    s = seal(rs, sum(1 for l in ls_ if l.startswith('✗')), sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l),
+             list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠'))))
     open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}')   # precompact_guard дивиться лише, чи мітка є; другий рядок — для promise-guard ④
     if once: open(once, 'w').write(h)
     return txt + '\n\n' + CHECKLIST + '\n\n' + s, bool(bad or miss)
@@ -997,6 +1020,14 @@ def selftest():
     rro = mk_nl(good_nl); os.makedirs(os.path.join(rro, 'tools'), exist_ok=True); open(os.path.join(rro, 'tools/env_check.sh'), 'w').write('echo "✗ чуже"\n'); open(os.path.join(rro, '.git/lens-readonly'), 'w').write('')
     sh(re_, 'git', 'add', '-A'); sh(re_, 'git', 'commit', '-qm', 'env\n\nClaude-Session: https://claude.ai/code/session_T')
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev16'); t16, b16 = revision(os.path.dirname(re_))
+    rst = mk_nl(good_nl); os.makedirs(os.path.join(rst, 'tools'), exist_ok=True); open(os.path.join(rst, 'tools/env_check.sh'), 'w').write('sleep 5\necho "✗ пізно"\n')
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp; gate_stamp.write(rst, 1); t_ = time.time(); e3 = env_lines([rst], 1); dt3 = time.time() - t_
+    gate_stamp.write(rst, 0); e4 = env_lines([rst], 1)
+    open(os.path.join(rst, 'new.txt'), 'w').write('x'); t_ = time.time(); e5 = env_lines([rst], 1)
+    rcases += [('(16) S61: печатка env_check цього дерева з exit 1 → ✗ без прогону (повільний продукт)', bool(e3) and e3[0][0] == '✗' and 'exit 1' in e3[0][1] and dt3 < 0.9),
+               ('(16) S61: печатка цього дерева з exit 0 → тиша без прогону', e4 == []),
+               ('(16) S61: дерево змінилось після печатки → прогін (не встиг → ⓘ), не стара печатка', bool(e5) and e5[0][0] == 'ⓘ'),
+               ('печатка S61: «ревізія ⚠» сама називає предмети ⚠', '⚠ 2: бриф X відстає · описи' in seal([re_], 0, 5, 0, ['бриф X відстає', 'описи']))]
     rcases += [('(16) S156: ✗ env_check репо → 2 рядки ✗ («✗ …» і «✗ 2»), «✗ 0» і ⚠ — ні', [g for g, _ in e1] == ['✗', '✗'] and 'SHOTS' in e1[0][1] and '✗ 2' in e1[1][1]),
                ('(16) env_check не встиг за бюджет → ⓘ «не перевірено», процес убито (< 3 с), не тиша', e2 and e2[0][0] == 'ⓘ' and 'не перевірено' in e2[0][1] and dt < 3),
                ('(16) клон лише для читання (.git/lens-readonly) не судиться', env_lines([rro]) == []),
