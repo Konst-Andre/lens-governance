@@ -732,7 +732,7 @@ iPad тику не має · iOS 17.4–17.x: switch є, тику нема (мо
 - бульбашка `position:absolute` під заголовком, **поверх** вмісту — нічого не зсуває; стрілка (`::before`, повернутий квадрат) — на «i» через `--ax`;
 - **іменований виняток з драбини A57** (вирок Konst AE S141: значення device-locked, у драбину не вписуємо): поява 220 мс `cubic-bezier(.2,.9,.25,1)`: `opacity 0→1`, `translateY(-6px) scale(.96) → none`, `transform-origin` — від стрілки; зникнення 140 мс `ease-in`;
 - `will-change: transform, opacity; contain: layout paint`; тінь — помірна (велике розмиття на DPR 3 дороге);
-- одна відкрита; дотик будь-де (`pointerdown`, capture) — закрити; повторний дотик «i» — закрити;
+- одна відкрита; дотик будь-де (`pointerdown`, capture) — **лише** закрити: клік того самого дотику не доходить до того, що під ним (нижче — «Дотик поза»); повторний дотик «i» — закрити;
 - `prefers-reduced-motion: reduce` — без анімації (показ / сховати).
 
 ```js
@@ -757,6 +757,12 @@ function toggleInfo(btn) {               // el — бульбашка #info-<id>
 *(Народилось: AirLens, сесія 9, 01.10.2026 — `AirLens:docs/DECISIONS.md` Р-66, код — `AirLens:miniapp/app/index.html` `toggleInfo`.)*
 
 *Змерджено з буфера 19.10.2026 (`CB-1`, AE S92); покажчик для тому 4 (компоненти) — рядок індексу §2.*
+
+**Дотик поза — лише закрити (QR Lens CC-21, 06.12.2026; `QR-Lens:tools/QR_Lens_zvit_template.html` `ntFlagOpen` · `ntFlagClose`).** Замір примірки: дотик поза прапорцем закривав його **і** перемикав вимикач під ним — дія, якої людина не хотіла. Світ: UIKit popover — поза ним екран не реагує, поки `passthroughViews` порожній ([Apple](https://developer.apple.com/tutorials/data/documentation/uikit/uipopoverpresentationcontroller/passthroughviews.md), 06.12.2026); нативний `popover` у браузері клік пропускає ([remysharp «popover backdrop anti-pattern»](https://remysharp.com/2026/05/08/popover-backdrop-anti-pattern), 08.05.2026) — тому своє:
+- `pointerdown` (capture) поза «i» — закрити й запам'ятати мить; `click` (capture) у межах 800 мс — `preventDefault` + `stopPropagation` (вимикач не перемкнеться, рядок не відкриється, хрест шіта не закриє); наступний `pointerdown` без прапорця — скинути мітку (гортання без кліку не з'їсть чужий клік);
+- `Escape` — закрити; шіт відкрили наново — закрити без руху.
+- Варіант «прапорець із шапки шіта»: тіло тягнеться з «i» — шийка `scaleY` 120 мс + кліп `inset()` від шийки 240 мс (A126 п.4), закриття 140 мс.
+- **Перевірка — справжні дотики:** дотик по вимикачу під прапорцем → прапорець закрито, вимикач **не** змінився; другий дотик → змінився (мітка не «залипла»). Прилад — `QR-Lens:lens/shots/QRL-14_model/fit_model.mjs --code` (зуб `--inject`: без з'їдання → ✗ «вимикач ПЕРЕМКНУВ»).
 
 **ПК-варіант на нативному `popover` (AE S137, 09.11.2026; `AE-Simulator:site/index.html` `tipPlace` · `tipAt`, В-337):**
 - **Один розміщувач на весь сайт** — слухач `toggle` на `document` (подія не спливає → `capture:true`), ставиться раз. Розміщувач на острові екрана — пастка: новий екран без свого виклику дає «i», що клацається, а підказки нема (пропуск Konst — «Розмова» AE).
