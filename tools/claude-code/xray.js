@@ -217,11 +217,11 @@ html.xr-bounds body *:not([id^="xr-"]):not([id^="xr-"] *){outline:1px solid #FF2
   function clock(){ cancelAnimationFrame(raf); if (!(lvl && on('clock'))) return; frames = 0; drops = 0; last = 0;
     const tick = t => { frames++; if (last && t - last > 25) drops++; const d = last ? t - last : 0; last = t; const c = root && root.querySelector('.xr-c');
       if (tapN > 0 && d) { tapD.push(Math.round(d)); tapN--; }
-      if (c) c.textContent = `${((t - T0) / 1000).toFixed(3)} с\nкадр ${frames} · Δ ${d.toFixed(1)} мс\nпропусків ${drops}` + (tapD && tapD.length ? `\nдотик ${tapD.join('·')}` : ''); raf = requestAnimationFrame(tick); };
+      if (c) c.textContent = `${((t - T0) / 1000).toFixed(3)} с\nкадр ${frames} · Δ ${d.toFixed(1)} мс\nпропусків ${drops}` + (tapD && tapD.length ? ` · дотик ≤${Math.max(...tapD)}` : ''); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick); }
-  /* «дотик» (EquipLens S63, 💡 «приймаю з підсиленням» Konst 06.12): Δ 8 кадрів після дотику по сторінці — вирок «гальмує на старті» одним знімком
+  /* «дотик» (EquipLens S63, 💡 «приймаю з підсиленням» Konst 06.12): Δ 8 кадрів після дотику по сторінці — вирок «гальмує на старті» одним знімком (у годиннику — найдовший, «дотик ≤N» у третьому рядку: четвертий рядок робив годинник вищим, і він накривав сторінку — xray_head «Що це?»; усі 8 — у QR)
      (записи «Теми» XS: 78·52·46·25 мс — заминка, яку око бачило, а запис екрана губив); у QR — поле tap. Дотик по Рентгену не рахується. */
-  document.addEventListener('pointerdown', e => { if (noTap || !(lvl && on('clock')) || (e.target && e.target.closest && e.target.closest('[id^="xr-"]'))) return; tapD = []; tapN = 8; }, { capture: true, passive: true });
+  document.addEventListener('pointerdown', e => { if (noTap || picking || !(lvl && on('clock')) || (e.target && e.target.closest && e.target.closest('[id^="xr-"]'))) return; tapD = []; tapN = 8; }, { capture: true, passive: true });
   function touch(e){ if (!(lvl && on('touch')) || !root || (e.target.closest && e.target.closest('[id^="xr-"]'))) return;
     const d = document.createElement('i'); d.className = 'xr-t'; d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px'; root.appendChild(d); setTimeout(() => d.remove(), 720);
     if (e.type === 'pointerdown') note('дотик', `${Math.round(e.clientX)}, ${Math.round(e.clientY)}`); }

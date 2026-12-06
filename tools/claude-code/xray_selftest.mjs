@@ -99,7 +99,7 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
     // «дотик» (EquipLens S63): дотик по сторінці → Δ 8 кадрів у годиннику й у QR (tap); th — тема сторінки
     if (inj) await p.evaluate(() => { window.__xray.injectNoTap = true; });
     await p.mouse.click(200, 420); await wait(p, 500);   // та сама точка, що «Дотики»: сторінка під пальцем
-    const tp = await p.evaluate(() => { const q = JSON.parse(window.__xray.qrData()); return { tap: q.tap, th: q.th, line: /дотик [\d·]+/.test(document.querySelector('#xr-root .xr-c').textContent) }; });
+    const tp = await p.evaluate(() => { const q = JSON.parse(window.__xray.qrData()); return { tap: q.tap, th: q.th, line: /дотик ≤\d+/.test(document.querySelector('#xr-root .xr-c').textContent) }; });
     say(Array.isArray(tp.tap) && tp.tap.length === 8 && tp.tap.every(x => x > 0) && tp.line, `${tag} Дотик: Δ 8 кадрів після дотику ${tp.tap ? tp.tap.join('·') : 'нема'} · рядок у годиннику ${tp.line ? 'є' : 'нема'}`);
     say(typeof tp.th === 'string' && tp.th.length > 0, `${tag} QR: теми сторінки th нема`);
     // «Що це?» — предмет у прокручуваній частині. Шар QR вимкнено: його полотно ловить дотик (pointer-events), а на цій сторінці
