@@ -67,10 +67,35 @@ def targets(d):
     elif tool in ('Grep', 'Glob'): c = [ti.get('path') or '', ti.get('glob') or '', ti.get('pattern', '') if tool == 'Glob' else '']
     elif tool == 'Bash':
         cmd = str(ti.get('command', ''))
-        cd = re.findall(r'(?:^|&&|;)\s*cd\s+([^\s;&|]+)', cmd); cwd = os.path.join(cwd, cd[-1]) if cd else cwd   # «cd X && …» — шляхи від X
-        c = re.findall(PATH, mention(cmd))
+        if os.environ.get('RG_INJECT') == '1':   # зуб REV-7 Г9: стара поведінка — останній «cd» на всю команду, шлях без перевірки
+            cd = re.findall(r'(?:^|&&|;)\s*cd\s+([^\s;&|]+)', cmd); cwd = os.path.join(cwd, cd[-1]) if cd else cwd
+            return [os.path.normpath(os.path.join(cwd, x)) for x in re.findall(PATH, mention(cmd)) if x], tool
+        return bash_targets(mention(cmd), cwd), tool
     else: c = []
     return [os.path.normpath(os.path.join(cwd, x)) for x in c if x], tool
+
+
+def bash_targets(cmd, cwd):
+    """REV-7 Г9 (AE S153 18.11, хибне): правило AE `paths: tools/**` спрацювало на файл ЯДРА — шлях `tools/…` рахувався від теки AE.
+    Сегменти — по черзі, кожен зі своєю текою: `cd X` (і в дужках `(cd X && …)` — до закривної), `git -C X` — шляхи свого сегмента від X.
+    Шлях рахується, лише коли файл чи тека справді є від цієї теки (або це ціль `>` — новий файл, чи ґлоб): згадка чужого відносного шляху — не робота з файлом."""
+    out, cur, stack = [], cwd, []
+    for seg in re.split(r'&&|\|\||;|\||\n', cmd):
+        s = seg.strip()
+        while s.startswith('('): stack.append(cur); s = s[1:].strip()
+        close = len(s) - len(s.rstrip(')').rstrip()) if s.endswith(')') else 0
+        m = re.match(r'cd\s+([^\s;&|()]+)', s)
+        if m: cur = os.path.normpath(os.path.join(cur, os.path.expanduser(m.group(1))))
+        else:
+            base, g = cur, re.search(r'\bgit\s+-C\s+(\S+)', s)
+            if g: base = os.path.normpath(os.path.join(cur, g.group(1))); s = s.replace(g.group(0), 'git')
+            new = set(re.findall(r'>\s*' + PATH[PATH.index(')') + 1:], s))
+            for x in re.findall(PATH, s):
+                p = os.path.normpath(os.path.join(base, x))
+                if x in new or '*' in x or os.path.exists(p): out.append(p)
+        for _ in range(s.count(')') if close else 0):
+            if stack: cur = stack.pop()
+    return out
 
 
 # Bash, що є лише `cat` / `head` ОДНОГО файла (можна з `cd X &&`): Claude Code вантажить правило сам («a Bash command that counts as a read,
@@ -147,7 +172,19 @@ def selftest():
              ('зуби (EquipLens S40): Read великого файла цілком → правило «читач haiku», раз за сесію', lambda: (open(f'{d}/big.css', 'w').write('a{b:c}\n' * 20000), 'extract_check' in run('Read', {'file_path': f'{d}/big.css'}, 'sb1'))[1] and run('Read', {'file_path': f'{d}/big.css'}, 'sb1') == ''),
              ('Read великого зображення (PNG) цілком → тиша (не текст; EquipLens S40, хибне ×2)', lambda: (open(f'{d}/big.png', 'wb').write(b'\x89PNG' + b'0' * 400000), run('Read', {'file_path': f'{d}/big.png'}, 'sb3') == '')[1]),
              ('Read великого з limit (точково) → тиша', lambda: run('Read', {'file_path': f'{d}/big.css', 'limit': 50}, 'sb2') == ''),
-             ('правило без paths — не чіпає', lambda: 'без paths' not in run('Edit', {'file_path': f'{d}/site/index.html'}, 's7'))]
+             ('правило без paths — не чіпає', lambda: 'без paths' not in run('Edit', {'file_path': f'{d}/site/index.html'}, 's7')),
+             ('REV-7 Г9: «(cd ../K && python3 tools/k.py)» з теки продукту — файл ядра → тиша (хибне AE S153)', lambda: g9('(cd ../K && python3 tools/k.py)', 'g1') == ''),
+             ('REV-7 Г9: «git -C ../K add tools/k.py» → тиша', lambda: g9('git -C ../K add tools/k.py && git -C ../K commit -m x', 'g2') == ''),
+             ('REV-7 Г9: «python3 tools/k.py», а в продукті такого файла нема → тиша', lambda: g9('python3 tools/k.py', 'g3') == ''),
+             ('REV-7 Г9: справжній файл продукту «python3 tools/p.py» → текст', lambda: 'Правило тек' in g9('python3 tools/p.py', 'g4')),
+             ('REV-7 Г9: новий файл продукту «cat > tools/new.py» → текст', lambda: 'Правило тек' in g9("cat > tools/new.py <<'EOF'\nx\nEOF", 'g5')),
+             ('REV-7 Г9: після «(cd ../K && …)» тека повертається → «python3 tools/p.py» → текст', lambda: 'Правило тек' in g9('(cd ../K && ls tools/k.py); python3 tools/p.py', 'g6'))]
+    g = tempfile.mkdtemp(prefix='rg9-'); os.makedirs(f'{g}/P/.claude/rules'); os.makedirs(f'{g}/P/tools'); os.makedirs(f'{g}/K/tools')
+    open(f'{g}/P/.claude/rules/t.md', 'w').write('---\npaths:\n  - "tools/**"\n---\n# Правило тек продукту\n'); open(f'{g}/P/tools/p.py', 'w').write('x'); open(f'{g}/K/tools/k.py', 'w').write('x')
+    def g9(cmd, sid):
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b): pre({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': f'{g}/P', 'session_id': sid})
+        return b.getvalue()
     bad = 0
     for n, f in cases:
         ok = f(); bad += not ok; print(('✓ ' if ok else '✗ ') + n)
