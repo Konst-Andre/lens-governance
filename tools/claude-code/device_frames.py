@@ -19,6 +19,8 @@
 #        не тремтіння. Число — розвороти значущого руху (> tol CSS px за кадр); ≥ max-rev → ✗ з моментами й стрибками. --strip — фотофініш: стовпчик крізь елемент
 #        з кожного кадру, час — вправо. Перший запис (XS, вада К10): поле 130 → 25 → 440 → 310 → 130 CSS px за 0,7 с, 33 розвороти — ✗
 #   python3 device_frames.py tone <відео> --roi x,y,w,h [--from S] [--to S] [--rest MS] [--tol-l 6] [--tol-bg 4] [--csv файл]
+#   python3 device_frames.py tone <відео> --anchor T,x,y,w,h --patch назва=x,y,w,h [--patch …] --ref назва [--from S] [--to S] [--tol 4] [--csv файл]
+#        запис КАМЕРОЮ з рук (екран сам не пише спалах, EquipLens PRO15-1): якір у кожному кадрі веде латки; свідок --ref гасить світло кімнати
 #        «вирок кольору пристроєм» (EquipLens S58, «блік» скла, кукбук A130): середній колір квадрата в КОЖНОМУ кадрі → яскравість і синява B − G
 #        (насиченість скла на темному тлі). Спокої — відтинки ≥ --rest мс (типово 400), де колір стоїть (±1,5); між двома спокоями — перехід. Вирок «без
 #        спалаху»: кожен кадр переходу — між кольором спокою «до» і «після» ± допуск; викид (зміна туди й назад) → ✗ з моментами. Квадрат — посеред скла,
@@ -552,8 +554,79 @@ def selftest():
     print(f"{'✓' if g8 else '✗'} sharp без хибного ✗: рівне розмиття і назад — rc {res['even'][0]}"); ok &= g8
     print(f"{'✓' if c8 else '✗'} зуб «розмиття бац» (85 % за кадр): {'ЗЛОВИВ' if c8 else 'ПРОПУСТИВ'} (rc {res['jump'][0]})"); ok &= c8
     if not (g8 and c8): print("".join(v[1] for v in res.values())[:1200])
+    # tone --anchor (EquipLens PRO15-1 → ядро, 06.12): дрейф руки ±6 px, якір веде латки; без спалаху — ✓, спалах +12 — ✗
+    ra = []
+    for fl in (0, 12):
+        v9 = os.path.join(d, f"a_{fl}.mp4"); synth_anchor(v9, fl); buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ra.append(tone_anchor_judge(tone_anchor_measure(v9, (0, 144, 30, 40, 30), {"pill": (30, 46, 30, 18), "body": (88, 46, 30, 18)}), "body", 4.0))
+    g9, c9 = ra[0] == 0, ra[1] > 0
+    print(f"{'✓' if g9 else '✗'} tone --anchor без хибного ✗: рука дрейфує ±6 px, спалаху нема — вад {ra[0]}"); ok &= g9
+    print(f"{'✓' if c9 else '✗'} зуб tone --anchor «спалах +12 під рукою»: {'ЗЛОВИВ' if c9 else 'ПРОПУСТИВ'} (DF_INJECT=anchor — суддя сліпий)"); ok &= c9
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
+
+def tone_anchor_measure(video, anchor, patches, t0=None, t1=None):
+    """tone --anchor (перенесено з EquipLens:lens/shots/PRO15-1/flash_pro15.py, REV-7 §5-б п.6, 06.12.2026 — правило «прилад двох
+    продуктів → ядро», варіант А): запис камерою з рук — якір (шаблон) шукається в КОЖНОМУ кадрі (ncc) у вікні ± розмір якоря, латки
+    їдуть за ним; у латці — середній G (яскравість) і B − G (відтінок фону крізь скло). Практика: шаблон області в кожному кадрі
+    (патент Ford US 12 114 080 «Display screen flicker detection», patents.justia.com/patent/12114080, 06.12.2026); Фур'є — ні:
+    шукаємо один викид, не частоту."""
+    p, _ = cmd_probe(video, None, True)
+    T, ax, ay, aw, ah = anchor; T = min(p['ts'], key=lambda t: abs(t - T))
+    tpl = frames(video, p, T, T, (int(ax), int(ay), int(aw), int(ah)))[0][0]
+    m = int(max(aw, ah)); R = (max(0, int(ax) - m), max(0, int(ay) - m), int(aw) + 2 * m, int(ah) + 2 * m)
+    rows = []
+    for t, f in iter_frames(video, p, t0, t1, None, gray=False):
+        g = f[R[1]:R[1] + R[3], R[0]:R[0] + R[2], 1].astype(float)
+        y, x, v = ncc(g, tpl); dx, dy = R[0] + x - ax, R[1] + y - ay
+        row = {'t': t, 'dx': dx, 'dy': dy, 'ncc': v}
+        for k, (px, py, pw, ph) in patches.items():
+            X, Y = int(round(px + dx)), int(round(py + dy))
+            c = f[Y:Y + int(ph), X:X + int(pw)].reshape(-1, 3).astype(float).mean(0)
+            row[k] = (c[1], c[2] - c[1])
+        rows.append(row)
+    return rows
+
+def tone_anchor_judge(rows, ref, tol=4.0):
+    """Вирок «спалах»: різниця «латка − свідок» злітає над рівнем і «до», і «після» (медіани перших / останніх 0,5 с) більш ніж на tol
+    і повертається → ✗ з моментом і піввисотою. Свідок у тому ж кадрі гасить світло кімнати й експозицію камери. Якір губиться
+    (збіг < 0,8) → ⚠ і лічиться: латки могли з'їхати. → кількість вад."""
+    import statistics
+    t = [r['t'] for r in rows]; bad = 0; lo = min(r['ncc'] for r in rows)
+    print(f'ⓘ кадрів {len(rows)} · якір: найменший збіг {lo:.3f} · рука: dx {min(r["dx"] for r in rows):+.1f}…{max(r["dx"] for r in rows):+.1f}, '
+          f'dy {min(r["dy"] for r in rows):+.1f}…{max(r["dy"] for r in rows):+.1f} px')
+    if lo < 0.8: print("⚠ якір губиться (збіг < 0,8) — латки могли з'їхати"); bad += 1
+    for k in rows[0]:
+        if k in ('t', 'dx', 'dy', 'ncc', ref): continue
+        d = [r[k][0] - r[ref][0] for r in rows]; bg = [r[k][1] for r in rows]
+        w = lambda a, b: [d[i] for i in range(len(d)) if a <= t[i] <= b]
+        pre = statistics.median(w(t[0], t[0] + 0.5)); post = statistics.median(w(t[-1] - 0.5, t[-1]))
+        i = max(range(len(d)), key=lambda j: d[j]); ex = d[i] - max(pre, post)
+        bg0 = statistics.median([bg[j] for j in range(len(bg)) if t[j] <= t[0] + 0.5])
+        line = (f'{k} − {ref}: до {pre:+.1f} · пік {d[i]:+.1f} у {t[i]:.3f} с · після {post:+.1f} → викид {ex:+.1f} (допуск {tol}) · '
+                f'відтінок B − G до {bg0:.1f}, у піку {bg[i]:.1f}')
+        if os.environ.get('DF_INJECT') != 'anchor' and ex > tol and d[i] - post > tol:
+            half = [t[j] for j in range(len(d)) if d[j] - max(pre, post) > ex / 2]
+            print(f'✗ {line} · спалах: на піввисоті {half[0]:.3f}–{half[-1]:.3f} с ({(half[-1] - half[0]) * 1000:.0f} мс відео)'); bad += 1
+        else: print(f'✓ {line}')
+    return bad
+
+def synth_anchor(out, flash):
+    """240×160, 30 к/с, 3 с: текстурний якір, «пігулка» і «тіло»; кадр дрейфує по колу ±6 px (рука); спалах — пігулка +flash у 1,0–1,4 с."""
+    import numpy as np
+    rng = np.random.default_rng(7); W, H = 240, 160
+    base = np.full((H + 20, W + 20, 3), (150, 140, 200), np.uint8)
+    base[40:70, 160:200] = rng.integers(0, 255, (30, 40, 1), dtype=np.uint8)
+    base[50:80, 40:90] = (180, 178, 230); base[50:80, 100:140] = (170, 168, 225)
+    pr = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', '30', '-i', '-',
+                           '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+    for n in range(90):
+        t = n / 30; f = base.copy()
+        if flash and 1.0 <= t <= 1.4: f[50:80, 40:90] = np.clip(f[50:80, 40:90].astype(int) + flash, 0, 255)
+        ox, oy = int(10 + 6 * np.cos(t * 2)), int(10 + 6 * np.sin(t * 2))
+        pr.stdin.write(np.ascontiguousarray(f[oy:oy + H, ox:ox + W]).tobytes())
+    pr.stdin.close(); pr.wait()
 
 def parse_box(s): return tuple(float(v) if i == 0 and s.count(",") == 4 else int(float(v)) for i, v in enumerate(s.split(",")))
 
@@ -575,6 +648,18 @@ def main(a):
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]]); an = None
         if "anchor" in opt: r = opt["anchor"].split(","); an = (float(r[0]), *[int(float(v)) for v in r[1:]])
         rc, _ = cmd_jitter(pos[0], ref, an, f("from"), f("to"), f("tol") or 1.0, int(opt.get("max-rev", 2)), opt.get("csv"), opt.get("strip"), dpr); return rc
+    if a[0] == "tone" and "anchor" in opt:   # tone --anchor: запис камерою з рук (EquipLens PRO15-1 → ядро 06.12)
+        pt = {}
+        for j in range(len(a) - 1):
+            if a[j] == "--patch": n, b = a[j + 1].split("=", 1); pt[n] = tuple(float(v) for v in b.split(","))
+        an = tuple(float(v) for v in opt["anchor"].split(","))
+        if opt.get("ref") not in pt or len(pt) < 2: print("tone --anchor: треба --ref і ще хоч одна --patch назва=x,y,w,h"); return 2
+        rows = tone_anchor_measure(pos[0], an, pt, f("from"), f("to"))
+        if "csv" in opt:
+            with open(opt["csv"], "w") as fh:
+                fh.write("t_ms,dx,dy,ncc," + ",".join(f"{k}_G,{k}_BG" for k in pt) + "\n")
+                for r in rows: fh.write(f'{r["t"]*1000:.1f},{r["dx"]:.2f},{r["dy"]:.2f},{r["ncc"]:.4f},' + ",".join(f"{r[k][0]:.2f},{r[k][1]:.2f}" for k in pt) + "\n")
+        return 1 if tone_anchor_judge(rows, opt["ref"], f("tol") or 4.0) else 0
     if a[0] == "tone":
         rc, _ = cmd_tone(pos[0], roi, f("from"), f("to"), f("rest") or 400, f("tol-l") or 6.0, f("tol-bg") or 4.0, opt.get("csv")); return rc
     if a[0] == "sharp":
