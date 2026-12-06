@@ -169,5 +169,15 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
   await br.close();
 }
 server.close();
+// відомий відбиток (REV-7 §5-б п.8, 06.12): XS і 15 Pro — той самий fff9e; назву дає пара «відбиток + Version» — без браузера, з тексту xray.js
+{
+  const known = eval('(' + /const KNOWN = (\{[^\n]*\});/.exec(XRAY)[1] + ')');
+  const name = (fp, ua) => known[fp + '@' + ((/Version\/(\d+)/.exec(ua) || [, ''])[1])];
+  const UA = v => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${v} Mobile/15E148 Safari/604.1`;
+  const pro = inj ? known['fff9e@18'] : name('fff9e', UA('27.2'));   // --inject: стара поведінка — лише відбиток → «XS»
+  say(/15 Pro/.test(pro || ''), `відбиток fff9e + Version/27.2 → «${pro}» (мусить бути 15 Pro, не XS)`);
+  say(/XS/.test(name('fff9e', UA('18.7.7')) || ''), 'відбиток fff9e + Version/18.7.7 → XS');
+  say(!name('fff9e', UA('26.1')), 'відбиток fff9e + Version/26.1 → невідомий (не вгадувати)');
+}
 console.log(`─── xray_selftest${inj ? ' --inject' : ''}: ✓ ${ok} · ✗ ${bad}${warn ? ` · ⚠ ${warn}` : ''} ───${inj ? (bad ? ' ЗЛОВИВ' : ' НЕ ЗЛОВИВ') : ''}`);
 process.exit(inj ? (bad ? 0 : 1) : (bad ? 1 : 0));

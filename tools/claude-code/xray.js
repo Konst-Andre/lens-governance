@@ -35,7 +35,11 @@
   // відбиток: ознаки бітами по 4 → шістнадцяткові знаки; два знімки порівнюються одним словом
   const print = (() => { let s = '', b = FEAT.map(([, v]) => v ? 1 : 0); while (b.length % 4) b.push(0);
     for (let i = 0; i < b.length; i += 4) s += (b[i] * 8 + b[i + 1] * 4 + b[i + 2] * 2 + b[i + 3]).toString(16); return s; })();
-  const KNOWN = { fff9e: 'iPhone XS · iOS 18.7 (Version/18.7.7)' };   // відомі телефони Konst: відбиток → назва; лише з тексту «Копіювати» пристрою (XS — 02.12), не з голови
+  // ключ — відбиток + головний номер Safari з UA: XS і 15 Pro мають той самий набір ознак (fff9e), різнить їх лише Version 18 ⟂ 27
+  //   (Рентген 15 Pro 03.12, EquipLens PRO15-1). iOS у рядку браузера на 26+ заморожений (18_6 → 18_7, WebKit 298473), Version/(\d+) — ні
+  //   (evilmartians.com «How to detect Safari and iOS versions», nielsleenheer.com «User-Agent string of Safari on iOS 26», 06.12.2026)
+  const KNOWN = { 'fff9e@18': 'iPhone XS · iOS 18.7 (Version/18.7.7)', 'fff9e@27': 'iPhone 15 Pro · iOS 27.2 (Version/27.2)' };
+  const kname = () => KNOWN[print + '@' + ((/Version\/(\d+)/.exec(navigator.userAgent) || [, ''])[1])];   // відомі телефони Konst: відбиток → назва; лише з тексту «Копіювати» пристрою (XS — 02.12), не з голови
   const probe = side => { const e = document.createElement('i'); e.style.cssText = `position:fixed;left:0;top:0;width:1px;height:env(safe-area-inset-${side},0px);visibility:hidden;pointer-events:none`;
     document.documentElement.appendChild(e); const h = e.offsetHeight; e.remove(); return h; };
   const mm = q => { try { return matchMedia(q).matches; } catch (e) { return false; } };
@@ -61,7 +65,7 @@
         ['мета смуги', metaOf('apple-mobile-web-app-status-bar-style'), 'black-translucent — сторінка під годинником; default — система малює смугу сама'],
         ['колір смуги', metaOf('theme-color')]]],
       ['Рушій', [['виробник', navigator.vendor || '—'], ['iOS у рядку браузера', os, 'iOS 26+ тут бреше: показує 18_6 / 18_7 (WebKit 298473)'],
-        ['Version/', ver, 'версія Safari; на XS «з Додому» вона є (18.7.7) — на iOS 26+ звіримо, чи справжня'], ['відбиток', print + (KNOWN[print] ? ' = ' + KNOWN[print] : ' · новий'), 'однаковий відбиток — однаковий рушій'],
+        ['Version/', ver, 'версія Safari; на XS «з Додому» вона є (18.7.7) — на iOS 26+ звіримо, чи справжня'], ['відбиток', print + (kname() ? ' = ' + kname() : ' · новий'), 'однаковий відбиток — однаковий рушій'],
         ['ознаки', FEAT.map(([n, v]) => (v ? '✓' : '✗') + n).join(' ')]]],
       ['Прокрутка й клавіатура', [['документ', `${Math.round(scrollY)} з ${document.documentElement.scrollHeight - innerHeight}`],
         ['body', String(document.body ? document.body.scrollTop : 0), 'не 0 — гортається внутрішній скролер'],
@@ -77,7 +81,7 @@
     Object.keys(now).forEach(k => { if (S.base.v[k] !== now[k] && !/^Прокрутка/.test(k)) out.push([k, `${S.base.v[k] ?? '—'} → ${now[k]}`]); }); return out; }
   function summary(){ const sa = probe('top'), home = navigator.standalone === true || mm('(display-mode: standalone)');
     const head = `${/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : 'браузер'} · ${screen.width}×${screen.height} ×${devicePixelRatio} · ${home ? 'з «Додому»' : 'у Safari'} · ${mm('(prefers-color-scheme: dark)') ? 'темна' : 'світла'}`;
-    const c = [['safe-area', `↑${sa} ↓${probe('bottom')}`, ''], ['помилки', String(errs.length), errs.length ? 'bad' : 'ok'], ['відбиток', print, KNOWN[print] ? 'ok' : '']].concat(chips.map(f => call(f, null)).filter(Boolean));
+    const c = [['safe-area', `↑${sa} ↓${probe('bottom')}`, ''], ['помилки', String(errs.length), errs.length ? 'bad' : 'ok'], ['відбиток', print, kname() ? 'ok' : '']].concat(chips.map(f => call(f, null)).filter(Boolean));
     return { head, c }; }
   function text(){ const d = data(), s = summary(), df = diff(d);
     return [`Рентген · ${document.title || location.host} · ${new Date().toLocaleString('uk-UA')}`, s.head, s.c.map(([k, v]) => `${k} ${v}`).join(' · ')]

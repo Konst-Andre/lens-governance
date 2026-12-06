@@ -5,7 +5,7 @@
 
 ## §0 · ВІДКРИТЕ
 
-**0.0 · Де ми:** `REV-7` §5-б п.1–7 ✅. Далі — п.8 Рентген (`tools/claude-code/xray.js`: ознака iOS 26+ — номер Safari «Version» в UA ≥ 26, рядок 15 Pro у відбитках).
+**0.0 · Де ми:** `REV-7` §5-б — **усі 8 пунктів ✅** (06.12 ~23:00). Далі — обрізати бриф `REV-7` (рішення агента за словом Konst 20:10), відповіді Konst на `PRJ-1` · `MOD-2`, Г10.
 
 **0.1 · Відкрите — по порядку (`kernel/Lens_REV-7_brief.md` §5-б):**
 1. `REV-7` решта: ✅ Г5 · Г2 · Д7 · Д9 · Г3 · Г9 · Г7; ✅ Д3б · Д5б · Ш; ✅ Г8 (рецепт `A123` уже був); новий кандидат Г10 (журнал EquipLens S63) — після пакета (AE клоном для читання).
@@ -15,7 +15,7 @@
 5. ✅ `EXAM-3R` — `tools/claude-code/handoff_exam.py run --journal <Репо>:<шлях>` (журнал-бриф дитячої сесії; selftest 35/35, зуб `EXAM_INJECT=jbrief`).
 6. ✅ `tools/claude-code/device_frames.py tone --anchor` — перенесено з `EquipLens:lens/shots/PRO15-1/flash_pro15.py` (варіант А; selftest ✓ 14, зуб `DF_INJECT=anchor`).
 7. ✅ Кукбук `A1` — межа розмиття iOS 26+ (≥ 96 CSS) і заміри 15 Pro ⟂ XS (`kernel/cookbook/Lens_iOS_cookbook_1_platform.md` A1; INDEX §2 і §3).
-8. Рентген (у роботі 06.12 ~22:50): `tools/claude-code/xray.js` — XS і 15 Pro мають **той самий** відбиток ознак `fff9e` (Рентген 15 Pro 03.12, `EquipLens:lens/PRO15-1_brief.md` рядок «Рентген 15 Pro»), тож `KNOWN` назвав 15 Pro «XS». План: ключ `KNOWN` = відбиток + `@` + головний номер Safari з UA («Version» 18 ⟂ 27); рядок 15 Pro; зуб у `tools/claude-code/xray_selftest.mjs` (контекст Playwright з UA 15 Pro → назва 15 Pro, не XS).
+8. ✅ Рентген — `tools/claude-code/xray.js`: XS і 15 Pro мають той самий відбиток `fff9e` → ключ `KNOWN` = відбиток + головний номер Safari («Version» 18 ⟂ 27; iOS у UA заморожений — WebKit 298473); рядок 15 Pro; `tools/claude-code/xray_selftest.mjs` ✓ 40, `--inject` → ✗ 5 ЗЛОВИВ.
 
 **💡 чекає вироку Konst:** обрізати бриф `REV-7` після пакета — закриті рядки §5 в архів, лишається Г10 (2 КБ замість 9). · додати `kernel/Lens_validate.py selftest` у `tools/claude-code/hooks/selftest_all.py` (за назвою файла, не всю теку `kernel/`).
 
