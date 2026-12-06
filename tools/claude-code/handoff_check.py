@@ -248,6 +248,26 @@ def attachments(repos, tr=None):
     return ('✗', f'(12) вкладення Konst лише в чаті: {n} зображень, у комітах сесії — {saved} → копія в репо (docs/shots/…) або рядок «не зберігаємо — чому» в самері')
 
 
+COMPACT_ROW = re.compile(r'(?i)стиснення\s*(?:№\s*)?\d+')
+def compactions(repos, tr=None):
+    """(19) REV-7 Д3 (EquipLens S62): стиснень у журналі сесії (system · compact_boundary) ⇒ стільки ж рядків «стиснення N» у самері
+    (переказ звірено — postcompact_check; без рядка стиснення пройшло без звірки, і чат, що не встиг у git, міг загубитись). → (знак, текст) або None."""
+    if os.environ.get('HC_INJECT') == 'compact': return None   # зуб selftest
+    tr = tr or session_transcript()
+    if not tr or not os.path.isfile(tr): return ('ⓘ', '(19) стиснення: не перевірено — журналу сесії нема')
+    n = 0
+    for ln in open(tr, encoding='utf-8', errors='replace'):
+        if 'compact_boundary' not in ln: continue
+        try: r = json.loads(ln)
+        except ValueError: continue
+        n += r.get('type') == 'system' and r.get('subtype') == 'compact_boundary'
+    if not n: return None
+    rows = max((len(set(m.lower().replace('№', '').replace(' ', '') for m in COMPACT_ROW.findall(open(s, encoding='utf-8').read())))
+                for s in filter(None, (latest_summary(r) for r in repos))), default=0)
+    if rows >= n: return ('✓', f'(19) стиснень у сесії {n} · рядків «стиснення N» у самері {rows}')
+    return ('✗', f'(19) стиснень у сесії {n}, а рядків «стиснення N» у самері {rows} → рядок §1 «стиснення {rows + 1}: переказ ✓ / загубив …» з виводу postcompact_check (NIGHT_SHIFT §2-б п.3)')
+
+
 def mine_tail():
     sid = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '')
     return sid.split('_', 1)[1] if '_' in sid else ''
@@ -545,8 +565,10 @@ def report(repos):
         print(f'— {name}')
         for s, t in L:
             print(f'  {s} {t}'); bad |= s == '✗'
-    a = attachments([os.path.abspath(r) for r in repos])
-    if a: print('— сесія'); print(f'  {a[0]} {a[1]}'); bad |= a[0] == '✗'
+    a = attachments([os.path.abspath(r) for r in repos]); c = compactions([os.path.abspath(r) for r in repos])
+    if a or c: print('— сесія')
+    for x in (a, c):
+        if x: print(f'  {x[0]} {x[1]}'); bad |= x[0] == '✗'
     print('— гачки')
     for s, t in hooks_journal([os.path.abspath(r) for r in repos]):
         print(f'  {s} {t}'); bad |= s == '✗'
@@ -1022,6 +1044,14 @@ def selftest():
                ('(12) «не зберігаємо» в самері → ✓', a2 and a2[0] == '✓'),
                ('(12) зображень нема → тиша', attachments([ra], os.path.join(tf, 'tr0.jsonl')) is None),
                ('(12) журналу нема → ⓘ «не перевірено», не ✓', (attachments([ra], os.path.join(tf, 'none.jsonl')) or ('',))[0] == 'ⓘ')]
+    # (19) REV-7 Д3: межі стиснення в журналі ⇒ рядки «стиснення N» у самері
+    cb = json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto'}}) + '\n'
+    trc = os.path.join(tf, 'trc.jsonl'); open(trc, 'w').write(cb + cb)
+    rc1 = mk_nl(good_nl.replace('- далі', '- стиснення 1: переказ ✓; далі')); rc2 = mk_nl(good_nl.replace('- далі', '- Стиснення 1 · стиснення 2: переказ ✓; далі'))
+    c1, c2 = compactions([rc1], trc), compactions([rc2], trc)
+    rcases += [('(19) Д3: 2 стиснення, у самері 1 рядок → ✗ (зуб HC_INJECT=compact)', bool(c1) and c1[0] == '✗' and 'стиснення 2' in c1[1]),
+               ('(19) Д3: 2 стиснення, у самері 2 рядки → ✓', bool(c2) and c2[0] == '✓'),
+               ('(19) Д3: стиснень нема → тиша', compactions([rc1], os.path.join(tf, 'tr0.jsonl')) is None)]
     # (16) REV-5 Л5: ✗ свіжого env_check → ✗ ревізії; «✗ 0» і ⚠ — ні; не встиг → ⓘ «не перевірено»; клон лише для читання — не судиться
     re_ = mk_nl(good_nl); os.makedirs(os.path.join(re_, 'tools'), exist_ok=True)
     open(os.path.join(re_, 'tools/env_check.sh'), 'w').write('echo "база: ok"\necho "⚠ примірка: стара"\necho "гейт: ✓ 5 · ✗ 0"\necho "✗ примірка: стан поза SHOTS §5"\necho "дані: ✗ 2 у гейті"\n')
