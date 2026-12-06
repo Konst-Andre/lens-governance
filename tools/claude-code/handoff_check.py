@@ -268,6 +268,54 @@ def compactions(repos, tr=None):
     return ('✗', f'(19) стиснень у сесії {n}, а рядків «стиснення N» у самері {rows} → рядок §1 «стиснення {rows + 1}: переказ ✓ / загубив …» з виводу postcompact_check (NIGHT_SHIFT §2-б п.3)')
 
 
+IDEA_HEAD = re.compile(r'💡\s*\**\s*Пропоную', re.I)
+NO_IDEAS = re.compile(r'ідей\s+нема', re.I)
+CUE = re.compile(r"(?<![\w'’])(так|ні|згоден|згодна|дозволяю|приймаю|делегую|вирішуй|вирішив|вирішила|рішення|давай|поїхали|не треба|не потрібно|бери|роби|відхиляю)(?![\w'’])", re.I)   # як hooks/memory-guard.sh
+GITCOMMIT = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b|gh_commit|push_files|create_or_update_file")
+def _norm(s): return re.sub(r'[\W_]+', ' ', s.lower()).strip()
+
+def ideas_trace(repos, tr=None, summ=None):
+    """(21) REV-7 Д3б (аудит S61; вирок Konst 06.12 — «лічильники ⓘ», без ✗): що з чату не має сліду в репо — губиться при стисненні.
+    (а) 💡 агента (блок «💡 Пропоную» з ідеями, не «ідей нема»), на яку наступне повідомлення Konst не відповіло словом-рішенням і якої
+    (перший рядок ідеї) нема в живому самері; (б) повідомлення Konst зі словом-рішенням, після якого в тому ж ході не було коміту.
+    → ⓘ «не перевірено» (лічиться в печатці) або ✓; журналу нема — None (про це вже каже (12))."""
+    if os.environ.get('HC_INJECT') == 'ideas': return None   # зуб selftest
+    tr = tr or session_transcript()
+    if not tr or not os.path.isfile(tr): return None
+    turns = []   # [текст Konst, [тексти агента], був коміт]
+    for ln in open(tr, encoding='utf-8', errors='replace'):
+        try: r = json.loads(ln)
+        except ValueError: continue
+        c = (r.get('message') or {}).get('content')
+        if r.get('type') == 'user' and not r.get('isMeta') and not r.get('isCompactSummary'):
+            if isinstance(c, list):
+                if any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c): continue
+                c = ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text')
+            if isinstance(c, str) and c.strip() and not c.lstrip().startswith('<'): turns.append([c, [], False])
+        elif r.get('type') == 'assistant' and turns and isinstance(c, list):
+            for x in c:
+                if not isinstance(x, dict): continue
+                if x.get('type') == 'text': turns[-1][1].append(x.get('text', ''))
+                elif x.get('type') == 'tool_use' and GITCOMMIT.search(json.dumps(x.get('input') or {}, ensure_ascii=False).replace('\\n', '\n') + ' ' + str(x.get('name'))): turns[-1][2] = True
+    if summ is None: summ = ''.join(open(s, encoding='utf-8').read() for s in filter(None, (latest_summary(r) for r in repos)))
+    ns = _norm(summ); clean = lambda k: CUE.search(re.sub(r"«[^»\n]{0,40}»|[\w.-]+=\S+", ' ', k))
+    ideas = []
+    for i, (k, ag, _) in enumerate(turns):
+        body = '\n'.join(ag); ms = list(IDEA_HEAD.finditer(body))
+        if not ms: continue
+        blk = body[ms[-1].end():]; blk = re.split(r"\n\s*(?:пам'ять:|\*\*пам'ять)", blk)[0]
+        if NO_IDEAS.search(blk[:300]): continue
+        nxt = turns[i + 1][0] if i + 1 < len(turns) else ''
+        if nxt and clean(nxt): continue
+        first = next((_norm(re.sub(r'[*`]', '', l)) for l in blk.splitlines() if len(_norm(l)) > 12), '')
+        if first and first[:40] in ns: continue
+        ideas.append(first[:40] or '?')
+    words = sum(1 for n, (k, _, com) in enumerate(turns) if n and clean(k) and not com)   # n=0 — стартове (його судить memory-guard окремо)
+    if not ideas and not words: return ('✓', f'(21) 💡 і слова-рішення Konst мають слід (ходів {len(turns)})')
+    return ('ⓘ', f'(21) не перевірено — 💡 без сліду {len(ideas)}' + (f' («{ideas[0]}»…)' if ideas else '') + f' · слів-рішень Konst без коміту в тому ж ході {words} '
+                  '→ 💡 — у самері §0 «💡 чекає вироку»; слово Konst — рядком §0 / §1 з датою (або «нового нема — чому» у звіті)')
+
+
 def mine_tail():
     sid = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '')
     return sid.split('_', 1)[1] if '_' in sid else ''
@@ -607,9 +655,9 @@ def report(repos):
         print(f'— {name}')
         for s, t in L:
             print(f'  {s} {t}'); bad |= s == '✗'
-    a = attachments([os.path.abspath(r) for r in repos]); c = compactions([os.path.abspath(r) for r in repos])
-    if a or c: print('— сесія')
-    for x in (a, c):
+    a = attachments([os.path.abspath(r) for r in repos]); c = compactions([os.path.abspath(r) for r in repos]); i_ = ideas_trace([os.path.abspath(r) for r in repos])
+    if a or c or i_: print('— сесія')
+    for x in (a, c, i_):
         if x: print(f'  {x[0]} {x[1]}'); bad |= x[0] == '✗'
     print('— гачки')
     for s, t in hooks_journal([os.path.abspath(r) for r in repos]):
@@ -1159,6 +1207,20 @@ def selftest():
     mb = merged_branches(wk); bl = branch_lines([wk])
     rcases += [('(18) BR-1: влита гілка → лише вона (з власним комітом, main, поточна й свіжа ≡ main — ні)', [n for n, _ in mb] == ['old-merged']),
                ('(18) рядок ⚠ несе гілку, sha і дію конектора', bool(bl) and bl[0][0] == '⚠' and 'old-merged' in bl[0][1] and 'gh_branch delete' in bl[0][1])]
+    # REV-7 Д3б (21): 💡 без сліду й слова Konst без коміту — лічильники ⓘ «не перевірено»
+    def jl(rows):
+        f = os.path.join(tf, f'id{len(rows)}{abs(hash(str(rows))) % 9999}.jsonl'); open(f, 'w').write(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in rows)); return f
+    Uq = lambda s: {'type': 'user', 'message': {'content': s}}; At = lambda s: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': s}]}}
+    Ac = {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'git commit -qm x'}}]}}
+    rep_i = At('Зроблено X.\n\n**💡 Пропоную**\n- **Кеш шрифтів у воркері** — менше запитів.\n\nпам\'ять: abc')
+    d1 = ideas_trace([], jl([Uq('старт'), rep_i, Uq('а що з тестами?')]), '')
+    d2 = ideas_trace([], jl([Uq('старт'), rep_i, Uq('а що з тестами?')]), '💡 чекає вироку: кеш шрифтів у воркері — менше запитів')
+    d3 = ideas_trace([], jl([Uq('старт'), At('**💡 Пропоную:** ідей нема.'), Uq('а що з тестами?')]), '')
+    d4 = ideas_trace([], jl([Uq('старт'), At('ok'), Uq('так, роби'), At('зроблю')]), '')
+    d5 = ideas_trace([], jl([Uq('старт'), At('ok'), Uq('так, роби'), Ac]), '')
+    rcases += [('REV-7 Д3б: 💡 без відповіді й без сліду в самері → ⓘ «не перевірено» 1 (зуб HC_INJECT=ideas)', bool(d1) and d1[0] == 'ⓘ' and 'не перевірено' in d1[1] and '💡 без сліду 1' in d1[1]),
+               ('REV-7 Д3б: та сама 💡 є в самері → ✓; «ідей нема» → ✓', bool(d2) and d2[0] == '✓' and bool(d3) and d3[0] == '✓'),
+               ('REV-7 Д3б: «так, роби» без коміту в ході → ⓘ слів 1; з комітом → ✓', bool(d4) and 'без коміту в тому ж ході 1' in d4[1] and bool(d5) and d5[0] == '✓')]
     # REV-7 Д7 · Д9: лог гачків загинув → «не перевірено»; обрізаний клон → ⓘ «не перевірено», повний — тиша
     sw = tempfile.mkdtemp(prefix='hc-shal-'); so = os.path.join(sw, 'o'); os.makedirs(so)
     for c in (('init', '-q'), ('config', 'user.email', 't@t'), ('config', 'user.name', 't')): sh(so, 'git', *c)
