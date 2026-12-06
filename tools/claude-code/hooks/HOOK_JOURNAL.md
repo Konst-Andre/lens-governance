@@ -60,3 +60,4 @@
 
 | 05.12 | EquipLens S61 `session_014fR6WsXgtVn8zK` (слово Konst ~22:55, знімок Кс1 ⟂ Кс0 темна) | `konst-yes` 1 · `konst-yes-stop` 1 | **хибне (кандидат):** Konst дав оцінку темної, 💡 не приймав — гачок вимагав «Підсилення». Третє хибне 05.12 → `REV-7` Г4 | — |
 | 05.12 | EquipLens S61 `session_014fR6WsXgtVn8zK` (уся сесія; до `0375293` вердикти «були» лише рядками S60 — ключ 8 знаків) | `brief-guard` 3 · `commit-gate` 4 · `handoff-remind` 10 · `konst-word` 1 · `konst-yes` 4 · `route-remind` 3 · `ui-guard` 5 · `ui-review-gate` 3 | **справжні**, крім `route-remind` 22:12 — **хибне (кандидат):** спрацював на task-notification субагента як «Konst питає про маршрут» і назвав самері ядра → `REV-7` Г2 · Г5 | `0375293` · `db550da` |
+| 06.12 | EquipLens S61 `session_014fR6WsXgtVn8zK` (кінець сесії) | `promise-guard` 1 · `konst-yes-stop` 1 | **справжні:** «все записано» при печатці ⚠ — виправлено печаткою як є; блок «Підсилення» в останній відповіді — дописано | — |
