@@ -14,9 +14,11 @@
 #   stop_hook_active не пропускає (інакше друга спроба обходила б суд), але стеля — 3 зупинки поспіль, далі пропуск і рядок «⚠ обійдено» у stderr (журнал помилок диспетчера /tmp/lens-hook-errors-<сесія>.log, не журнал спрацювань).
 #   ⑤ (REV-7 Г1, EquipLens S62 06.12.2026 — рішення агента за дорученням Konst; тінь 2/2 сесій, хибних 0) судді тіні нижче — «заява дії = доказ» і рядок
 #      «пам'ять: …» — тепер і в блоці stop() (proof_gap); запобіжник — tally після першої сесії блоку: хибних > 1 на 10 ходів → назад у тінь. Зуб: PG_INJECT=6.
+#   ⑥ (пропуск Konst 06.12.2026, ядро REV-7: «чому ти не видав мені таблицю лімітів») маркер — останнім блоком: нема · не останній · неповний
+#      → block (marker_verdict); цифра «5 год» ≡ останній замір list_events у журналі — тінь (mark_numbers): Stop буває раніше за запис журналу.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
-# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено).
+# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|7 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено).
 # Подія Stop (режим shadow, В-377 «так» Konst 14.11.2026 — тінь 2 сесії, далі блок при ≤ 1 хибній на 10 ходів): «заява дії = доказ» — у звіті
 #   «записав · закомітив · запушив · виправив · додав · зробив · готово · зроблено · ✅» (не в лапках «…», не в коді, не «не …», не «у ході N» / «S1xx»)
 #   → хоч один хеш коміту, що є в git і народився після останнього справжнього повідомлення Konst (transcript_path); «запушив» → він уже в origin/*;
@@ -44,7 +46,7 @@ def repos():
     root = env('LENS_ROOT', '/home/user')
     return [os.path.join(root, n) for n in sorted(os.listdir(root)) if os.path.exists(os.path.join(root, n, '.git'))] if os.path.isdir(root) else []   # .git-файл — тека worktree (../AE-main)
 
-INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить
+INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 7 — маркер не судить
 def exists(h):
     if INJ == '1': return True
     return any(git(r, 'cat-file', '-e', h + '^{commit}') is not None for r in repos())
@@ -133,12 +135,15 @@ BLOCK_HINT = {'claim-no-hash': "заява дії — лише з хешем к�
               'unpushed': "«запушив» — лише після push і read-back (git ls-remote ≡ HEAD)",
               'no-line': "профіль «ЗВІТ»: перед маркером — рядок «пам'ять: <коміт> (самері §0 · доми)» або «пам'ять: нового нема»",
               'none-dirty': "«нового нема» — лише коли дерево чисте й HEAD на GitHub: закоміть і запуш або назви коміт",
-              'no-sha': "у рядку «пам'ять: …» — хеш коміту або «нового нема»", 'fake-sha': "хеш у «пам'ять: …» — з git, не з голови"}
+              'no-sha': "у рядку «пам'ять: …» — хеш коміту або «нового нема»", 'fake-sha': "хеш у «пам'ять: …» — з git, не з голови",
+              'no-mark': "останнім блоком — маркер: list_events (rate_limit_event) → python3 <ядро>/tools/claude-code/hooks/ctx_watch.py marker \"<причина>\", блок як є",
+              'mark-not-last': "маркер — останнім: після нього нічого (рядок «пам'ять» і 💡 — перед ним)",
+              'mark-partial': "маркер — цілим блоком з ctx_watch.py marker, не вручну"}
 CLAIM_BLOCK = False   # запобіжник Г1 спрацював (EquipLens S62, 06.12 ранок): «заява = доказ» — 2 хибні за 2 ходи (md5 прев'ю як коміт) → назад у тінь; «пам'ять» — 0 хибних, лишається в блоці
 def proof_gap(d):
     """REV-7 Г1 (рішення агента за дорученням Konst 06.12, EquipLens S62): судді тіні В-377 — у блок. → причина або None."""
     if INJ == '6': return None
-    for name, fn in (('пам\'ять', mem_verdict),) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
+    for name, fn in (('пам\'ять', mem_verdict), ('маркер', marker_verdict)) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
         v = fn(d)
         if v: return (f"Ворота «{name}» (В-377 · REV-7 Г1, з тіні в блок 06.12.2026): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}. "
                       f"Хибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`kernel/Lens_REV-7_brief.md` Г1).")
@@ -242,19 +247,52 @@ def mem_verdict(d):
     if ahead: return ('unpushed', "коміт названо, але HEAD ще не на GitHub у: " + ', '.join(ahead))
     return None
 
+MARK_ROW = re.compile(r"^\s*- `[^`\n]{1,24}`\s")
+def marker_verdict(d):
+    """Маркер — останній блок відповіді (профіль «ЗВІТ», S147; пропуск Konst 06.12.2026, ядро REV-7: звіт без маркера — гачки бачили лише
+    рядок «пам'ять»). → (вид, текст) або None. Вид: no-mark · mark-not-last · mark-partial. Цифри маркера — у тіні (mark_numbers)."""
+    if INJ == '7': return None
+    lines = [l for l in (d.get('last_assistant_message') or '').rstrip().split('\n')]
+    if not any(l.strip() for l in lines): return None
+    tail = []
+    for l in reversed(lines):
+        if MARK_ROW.match(l): tail.append(l)
+        elif tail or l.strip(): break
+    if not tail:
+        if any(MARK_ROW.match(l) and 'контекст' in l for l in lines):
+            return ('mark-not-last', "маркер є, але не останнім блоком — після нього текст")
+        return ('no-mark', "у відповіді нема маркера (контекст · 5 год · тиждень · кеш) останнім блоком")
+    t = ' '.join(tail)
+    if 'контекст' not in t or not (('5 год' in t and 'тиждень' in t) or 'зміряй' in t):
+        return ('mark-partial', "маркер неповний: потрібні рядки «контекст» і «5 год» + «тиждень» (або «ліміти — зміряй»)")
+    return None
+
+def mark_numbers(d):
+    """Тінь: відсоток «5 год» у маркері ≡ останній замір list_events у журналі сесії (рука чи старий маркер — розбіжність).
+    Лише тінь: Stop може прийти раніше, ніж журнал дописано (claudeissues #15812, #74340; 06.12.2026) — свіжий замір ще не видно."""
+    m = re.search(r"`[^`]*?(\d{1,3})%`[^\n]*5 год", d.get('last_assistant_message') or '')
+    tp = d.get('transcript_path') or ''
+    if not m or not tp or not os.path.exists(tp): return None
+    try:
+        sys.path.insert(0, HERE); import ctx_watch; rs = ctx_watch.rates(tp)
+    except Exception: return None
+    if not rs: return None
+    want = round(rs[-1][1] * 100)
+    return None if int(m.group(1)) == want else ('mark-numbers', f"5 год у маркері {m.group(1)}%, останній замір {want}%")
+
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
 def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim'):
+    for name in ('memory-line', 'claim', 'mark-numbers'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -372,11 +410,18 @@ def selftest_block():
     j = os.path.join(T, 'J.md'); open(j, 'w').write('| дата | рядок |\n|---|---|\n')
     os.environ.update(LENS_ROOT=root, LENS_JOURNAL=j, LENS_MARK_DIR=T)
     D = lambda m: {'last_assistant_message': m, 'session_id': 'blk'}
-    out = [('Г1: «записав» без хешу — суддя заяв у тіні (S62) → тиша', proof_gap(D("Записав у бриф.\nпам'ять: нового нема")) is None),
+    MK = "\n\n- `████        41%` контекст · крок\n- `█████████▎  93%` **5 год · скид 21:50**\n- `██▏         22%` тиждень · скид пн 22:00\n- `       до 21:09` кеш"
+    out = [('Г1: «записав» без хешу — суддя заяв у тіні (S62) → тиша', proof_gap(D("Записав у бриф.\nпам'ять: нового нема" + MK)) is None),
            ('Г1 блок: відповідь без рядка «пам\'ять: …» → block', proof_gap(D(f'План: наступним ходом.')) is not None),
-           ('Г1 блок: «✅» + новий хеш + рядок пам\'яті → тиша', proof_gap(D(f"✅ `{h}`\nпам'ять: {h} (самері)")) is None),
-           ('Г1 блок: план без дій + «пам\'ять: нового нема», дерево чисте → тиша', proof_gap(D("План: зроблю наступним ходом.\nпам'ять: нового нема")) is None),
-           ('Г1 блок: stop() віддає block з порадою', 'Як виправити' in (stop(D('Готово.')) or ''))]
+           ('Г1 блок: «✅» + новий хеш + рядок пам\'яті → тиша', proof_gap(D(f"✅ `{h}`\nпам'ять: {h} (самері)" + MK)) is None),
+           ('Г1 блок: план без дій + «пам\'ять: нового нема», дерево чисте → тиша', proof_gap(D("План: зроблю наступним ходом.\nпам'ять: нового нема" + MK)) is None),
+           ('Г1 блок: stop() віддає block з порадою', 'Як виправити' in (stop(D('Готово.')) or '')),
+           ('маркер (06.12): рядок пам\'яті є, маркера нема → block «маркер»', 'Ворота «маркер»' in (proof_gap(D("Звіт.\nпам'ять: нового нема")) or '')),
+           ('маркер: після маркера ще текст → block (не останнім)', 'не останнім' in (proof_gap(D("пам'ять: нового нема" + MK + "\n\nP.S. ще одне")) or '')),
+           ('маркер: лише рядок контексту → block (неповний)', 'неповний' in (proof_gap(D("пам'ять: нового нема\n\n- `████        41%` контекст · крок")) or '')),
+           ('маркер: «ліміти — зміряй» замість 5 год і тижня → тиша', proof_gap(D("пам'ять: нового нема\n\n- `████        41%` контекст · крок\n- `              ?` ліміти — зміряй")) is None),
+           ('маркер: порожні рядки в кінці не ламають «останнім» → тиша', proof_gap(D("пам'ять: нового нема" + MK + "\n\n")) is None),
+           ('маркер-тінь: без журналу сесії — тиша (не вигадує замір)', mark_numbers(D("пам'ять: нового нема" + MK)) is None)]
     for k, v in save.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
