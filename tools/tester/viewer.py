@@ -61,6 +61,18 @@ def _order(pg, v):
 WAIT = int(__import__('os').environ.get('VIEWER_WAIT_MS', '15000'))
 
 
+def _order_wait(pg, v, timeout=None):
+  # REV-7 Г7 (AE S153, 17.11): «закриття — list index out of range» лише в повному обході з 4 паралельними стартами — свіжа сторінка під
+  #   навантаженням ще не намалювала перелік, а `L[0]` брався одразу. Чекаємо першу видиму позицію до WAIT (подія, не пауза: зелений прогін не довшає);
+  #   нема й тоді — порожній список, крок судить «не встигла», а не падає. VIEWER_INJECT=nowait — стара поведінка (зуб selftest).
+  L = _order(pg, v)
+  if L or __import__('os').environ.get('VIEWER_INJECT') == 'nowait': return L
+  end = time.time() + (WAIT if timeout is None else timeout) / 1000
+  while not L and time.time() < end:
+    (getattr(pg, 'wait_real', None) or pg.wait_for_timeout)(150); L = _order(pg, v)
+  return L
+
+
 def _cur(pg, v):
   return pg.evaluate(f"() => {v['current']}")
 
@@ -135,7 +147,7 @@ def run_viewers(cfg, page, ready, add, COV):
       ctx = None
       try:
         ctx, pg, ev, sname = begin(v)
-        L = _order(pg, v); line['n'] = len(L)
+        L = _order_wait(pg, v); line['n'] = len(L)
         if len(L) < 2: line['ok'].append(f'{chan}: видимих позицій {len(L)} — гортати нічого'); break
         k = min(v['steps'], len(L) - 1)
         at = len(L) // 2 if chan == 'кнопки' else 0
@@ -211,7 +223,9 @@ def run_viewers(cfg, page, ready, add, COV):
       for how in ('Esc', '«✕»', 'клік поза'):
         ctx = None
         try:
-          ctx, pg, ev, sname = begin(v); L = _order(pg, v); _open(pg, v, L[0])
+          ctx, pg, ev, sname = begin(v); L = _order_wait(pg, v)
+          if not L: flag('⚠', 'закриття', f'{how}: перелік порожній за {WAIT} мс — сторінка не встигла (навантаження?), закриття не судимо', sname); continue
+          _open(pg, v, L[0])
           b = _cur(pg, v); pg.keyboard.press('ArrowRight'); _wait_change(pg, v, b); shown = _cur(pg, v)   # крок перед закриттям: часто саме він прибирає того, хто відкрив
           pg.wait_real(300)   # S116: людина закриває не в ту ж мить, що крок; без паузи вада «фокус лишився на кнопці закритого вікна» ховалась (AE B115 rev 1, ловилась випадково)
           if how == 'Esc': pg.keyboard.press('Escape')
@@ -275,8 +289,21 @@ SELF_CFG = {'steps': 3, 'wheel_gap_ms': 450, 'items': '#main .grid .it',   # 3 �
 SELF_BAD = {'order': 'порядок', 'focus': 'фокус', 'wheel': 'жест', 'slow': 'повільний крок', 'counter': 'лічильник', 'closefocus': 'закриття', 'leak': 'стан іншого екрана'}
 
 
+def selftest_wait():
+  # REV-7 Г7: підроблена сторінка — перелік з'являється на третьому опитуванні; з VIEWER_INJECT=nowait — порожній (зуб); вічно порожній → [] без падіння
+  class Pg:
+    def __init__(s, seq): s.seq = list(seq)
+    def evaluate(s, _): return s.seq.pop(0) if len(s.seq) > 1 else s.seq[0]
+    def wait_real(s, ms): pass
+  v = {'id': 'e => e.id', 'eligible': 'id => true', 'items': '.it'}
+  late = _order_wait(Pg([[], [], ['a', 'b']]), v, 2000); never = _order_wait(Pg([[]]), v, 300)
+  return late == ['a', 'b'] and never == []
+
+
 def selftest(run, url):
   bad = 0
+  ok_w = selftest_wait(); bad += not ok_w
+  print(('✓' if ok_w else '✗') + ' переглядач (REV-7 Г7): перелік з\'являється пізно (навантаження) → дочекано, не «list index out of range»; не з\'явився → порожній, без падіння')
   def one(q):
     cfg = {'name': 'viewer ' + (q or 'чиста'), 'url': url + 'viewer.html' + (f'?bad={q}' if q else ''), 'device': 'pc', 'viewers_only': True, 'settle_ms': 150, 'after_click_ms': 300,
            'starts': [{'name': 'екран А'}], 'viewers': [dict(SELF_CFG, name='А', start='екран А'), dict(SELF_CFG, name='Б', start='екран А', js="show('b')")],
@@ -294,4 +321,4 @@ def selftest(run, url):
   finally: os.environ.pop('VIEWER_STRETCH_MS', None)
   ok_ = any(f['kind'] == 'переглядач: жест не судимо' for f in F) and not any(f['kind'] == 'переглядач: жест' for f in F)
   bad += not ok_; print(('✓' if ok_ else '✗') + ' переглядач: серія розтяглась (+400 мс) → ⓘ «жест не судимо», ✗ «жест» нема')
-  return bad, len(SELF_BAD) + 2
+  return bad, len(SELF_BAD) + 3
