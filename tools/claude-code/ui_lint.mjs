@@ -27,7 +27,7 @@
 // 27 плашка в тон тла · 28 панелі зливаються · 29 список-таблиця · 30 чуже правило (--scope <корінь острова>) — AE S93, 19.10.2026.
 // Звідки кожна (пропуск Konst, QR CC-N, рецепт кукбуку) — коментар біля неї.
 // Вивід: ✗ (ворота не пустять) · ⚠ (подивись очима) · ⓘ (не виміряно); exit 1 на ✗.
-// Пороги: контраст 4,5:1 (великий текст 3:1) — WCAG 2.x AA · ціль тапу 24 px ✗ (WCAG 2.2 2.5.8) / 44 px ⚠ (Apple HIG) · поле вводу < 16 px — iOS Safari збільшує сторінку ·
+// Пороги: контраст 4,5:1 (великий текст 3:1) — WCAG 2.x AA · ціль тапу 24 px ✗ (WCAG 2.2 2.5.8) / 44 px ⚠ (Apple HIG) — ціль = зона дотику: ::before/::after і тонке поле батька, що ПЕРЕДАЄ дотик (перевірено кліком по периметру, label → input теж) → ⓘ замість ⚠ · поле вводу < 16 px — iOS Safari збільшує сторінку ·
 // текст < 11 px ⚠ (HIG) · прилипання < 2 px до краю картки — наш поріг (QR CC-5 «капсула», CC-6 бейдж). Джерела й дати — бриф §HOOK-2.5.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync, existsSync } from 'node:fs';
@@ -61,7 +61,7 @@ function probe() {
   const W = innerWidth;
   // 1. горизонтальний скрол
   if (document.documentElement.scrollWidth > W + 1) add('✗', 'скрол', document.body, `сторінка ширша за екран: ${document.documentElement.scrollWidth} > ${W} px — скрол убік`);
-  const all = [...document.querySelectorAll('body *')].filter(e => !e.closest('svg') || e.tagName.toLowerCase() === 'svg').filter(vis);   // нутрощі іконок SVG накладаються задумано
+  const all = [...document.querySelectorAll('body *')].filter(e => !e.closest('svg') || e.tagName.toLowerCase() === 'svg').filter(vis), fwd = [];   // нутрощі іконок SVG накладаються задумано
   for (const el of all) {
     const s = getComputedStyle(el), r = el.getBoundingClientRect();
     const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
@@ -114,8 +114,18 @@ function probe() {
       if (tw < 44 || th < 44) { const cx = r.left + r.width / 2, cy = r.top + r.height / 2, on = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && (t => t && (t === el || el.contains(t)))(document.elementFromPoint(x, y));
         if (on(cx, cy)) { const span = (dx, dy) => { let a = 0, b = 0; while (a < 40 && on(cx - dx * (a + 1), cy - dy * (a + 1))) a++; while (b < 40 && on(cx + dx * (b + 1), cy + dy * (b + 1))) b++; return a + b + 1; };
           tw = Math.max(tw, span(1, 0)); th = Math.max(th, span(0, 1)); } }
-      if (tw < 24 || th < 24) add('✗', 'тап', el, `ціль ${Math.round(tw)}×${Math.round(th)} px < 24 — важко влучити (WCAG 2.2)`);
-      else if (tw < 44 || th < 44) add('⚠', 'тап', el, `ціль ${Math.round(tw)}×${Math.round(th)} px < 44 (Apple)`);
+      if (tw < 44 || th < 44) {   // QR CC-21 (💡 прийнято Konst 06.12): поле батька, що передає дотик кнопці (обріз .pm-seg не пускає ::after → поле ±7 px навколо
+        //   сегмента + JS «дотик → кнопка під пальцем»). Довіряти полю не можна — судимо ділом: точки периметра зони 44 (qaskills «touch target size»: hit points
+        //   по периметру; Lighthouse і Alfa міряють лише коробку — web.dev «tap-targets», SIA-R113, 06.12.2026) клацаємо після всіх перевірок екрана (fwd нижче).
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2, top = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+        const pts = []; let A = null, ok = true;
+        const ax = (dx, dy, have) => { if (have >= 44) return have; for (const sg of [-1, 1]) { const x = cx + dx * sg * 21.5, y = cy + dy * sg * 21.5, t = top(x, y);
+            if (t === el || el.contains(t)) continue; if (!t || !t.contains(el) || (A && t !== A)) { ok = false; return have; } A = t; pts.push([x, y]); } return 44; };
+        const fw = ax(1, 0, tw), fh = ax(0, 1, th);
+        const thin = A && (b => b.height <= 56 && b.width <= innerWidth)(A.getBoundingClientRect()), lvl = A ? (() => { let k = 0, e = el; while (e && e !== A) { e = e.parentElement; k++; } return k; })() : 9;
+        if (ok && A && fw >= 44 && fh >= 44 && thin && lvl <= 3 && ![...A.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) fwd.push({ el, A, pts, tw, th, fw, fh });
+        else if (tw < 24 || th < 24) add('✗', 'тап', el, `ціль ${Math.round(tw)}×${Math.round(th)} px < 24 — важко влучити (WCAG 2.2)`);
+        else add('⚠', 'тап', el, `ціль ${Math.round(tw)}×${Math.round(th)} px < 44 (Apple)`); }
       if (!lbl && !el.matches('input,select,textarea')) add('⚠', 'без назви', el, 'кнопка без тексту й без aria-label — що вона робить?');
       if (el.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea') && parseFloat(s.fontSize) < 16) add('✗', 'iOS-зум', el, `поле ${s.fontSize} < 16px — iPhone збільшить сторінку при тапі й не поверне`); }
   }
@@ -428,6 +438,15 @@ function probe() {
   const txt = document.body.innerText;
   for (const bad of ['undefined', 'NaN', '[object', 'null']) if (new RegExp(`(^|[^\\w])${bad.replace('[', '\\[')}($|[^\\w])`).test(txt)) add('✗', 'текст', document.body, `на екрані «${bad}» — дані не підставились`);
   const jar = (txt.match(/(^|[^а-яіїєґ\w])(репо|репозитор\w*|хеш\w*|sha\b|API|JSON|токен\w*|коміт\w*|PR #?\d*|blob)(?=$|[^а-яіїєґ\w])/giu) || []).map(x => x.trim());
+  // поле батька (тап вище): клік у кожну точку периметра зони 44 по батьку — мусить дійти до кнопки. Кнопку ловить слухач вікна на захопленні й гасить
+  //   (її власна дія не спрацює, сторінка не міняється); ризик — дія самого батька: тому лише тонке поле (≤ 56 px, без свого тексту, ≤ 3 рівні вгору) і після всіх перевірок.
+  if (fwd.length) { let tgt = null, got = false; const L = e => { if (tgt && e.target === tgt) { got = true; e.stopImmediatePropagation(); e.preventDefault(); } };
+    addEventListener('click', L, true);
+    for (const f of fwd) { tgt = f.el; let all2 = true; for (const [x, y] of f.pts) { got = false; f.A.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window })); if (!got) { all2 = false; break; } }
+      if (all2) out.push({ lvl: 'ⓘ', kind: 'тап', where: path(f.el), msg: `ціль ${Math.round(f.tw)}×${Math.round(f.th)} px, але поле батька передає дотик (перевірено кліком по периметру) — зона ${Math.round(f.fw)}×${Math.round(f.fh)}` });
+      else if (f.tw < 24 || f.th < 24) add('✗', 'тап', f.el, `ціль ${Math.round(f.tw)}×${Math.round(f.th)} px < 24 — важко влучити (WCAG 2.2); поле батька дотик НЕ передає`);
+      else add('⚠', 'тап', f.el, `ціль ${Math.round(f.tw)}×${Math.round(f.th)} px < 44 (Apple); поле батька дотик НЕ передає`); }
+    removeEventListener('click', L, true); tgt = null; }
   if (jar.length) add('⚠', 'текст', document.body, `технічні слова в тексті для людини: ${[...new Set(jar)].slice(0, 6).join(', ')} — простіше можна?`);
   return out;
 }
@@ -746,6 +765,13 @@ if (a[0] === 'selftest') {
       R(`<button style="width:18px;height:18px;padding:0">i</button>`, 'nomodal')]);
     const tm = pm.some(x => x.kind === 'тап' && x.lvl === '✗'), tn = pn.some(x => x.kind === 'тап' && x.lvl === '✗');
     return [(!tm && tn ? '✓' : '✗') + ` мала ціль під модальним вікном → тиша; без вікна → «тап» ✗ (${tm} · ${tn})`, !(!tm && tn)]; });
+  T.push(async () => { // QR CC-21: кнопки сегмента 30 px у полі ±7 px, що передає дотик → «тап» ⓘ (не ⚠); те саме поле без передачі → ⚠ (зуби)
+    const seg = js => `<div class=card><div id=f style="padding:7px 0;display:inline-block"><span style="display:flex;gap:2px;padding:3px;border-radius:11px;overflow:hidden;background:#eee"><button style="height:30px;width:96px;border:0">Один</button><button style="height:30px;width:96px;border:0">Два</button></span></div></div>${js}`;
+    const fw = `<script>f.onclick=e=>{if(e.target.closest('button'))return;const b=[...f.querySelectorAll('button')].find(k=>{const r=k.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right});if(b)b.click()};f.querySelectorAll('button').forEach(b=>b.onclick=()=>{document.title='натиснуто'})</script>`;
+    const [pf, pn] = await Promise.all([R(seg(fw), 'fwd'), R(seg(''), 'nofwd')]);
+    const tf = pf.filter(x => x.kind === 'тап'), tn = pn.filter(x => x.kind === 'тап' && x.lvl === '⚠');
+    const ok = tf.length === 4 && tf.every(x => x.lvl === 'ⓘ') && tn.length === 4;
+    return [(ok ? '✓' : '✗') + ` поле батька передає дотик → «тап» ⓘ (${tf.map(x => x.lvl).join('')}); без передачі → ⚠ (${tn.length} з 4)`, !ok]; });
   T.push(async () => { // AE S109: білий текст на синьому градієнті кнопки з дочірнім елементом — кільце довкола тексту → тиша (було 1,00:1 — кільце довкола рамки кнопки)
     const g = (await R(`<div class=card><button style="display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:linear-gradient(180deg,#0E8CC6,#0071A3);color:#fff;font:600 15px system-ui">Усі<i style="font-style:normal;margin-left:5px">21</i></button></div>`, 'gradbtn')).filter(x => x.kind === 'контраст' && x.lvl === '✗');
     return [(!g.length ? '✓' : '✗') + ` білий на синьому градієнті кнопки → тиша (${g.map(x => x.msg).join(' | ') || '0'})`, !!g.length]; });
