@@ -70,7 +70,7 @@ Konst 05.12: «ця річ нас береже і стереже… чи є ді
 6. 💡 ядра від `PRO15-1`: `tools/claude-code/device_frames.py tone --anchor` (латка за якорем, як `EquipLens:lens/shots/PRO15-1/flash_pro15.py`) — з selftest.
 7. Кукбук `A1` — таблиця замірів 15 Pro ⟂ XS і правило «верх тексту ≥ 96 CSS» (джерело `EquipLens:lens/PRO15-1_brief.md` §6) — один рецепт, рядки INDEX §2 і §3.
 8. Рентген (`tools/claude-code/xray.js`, XRAY-K): на iPhone 15 Pro відбиток каже «iPhone XS · iOS 18.7» — хибно; ознака iOS 26+ — номер Safari `Version/` ≥ 26 (EquipLens v3.42 так і робить: `EquipLens:lens/shots/DES-1_head/fit_head.js`, дані — `EquipLens:lens/PRO15-1_brief.md` §4: XS «Додому» Version/18.7.7, 15 Pro Version/27.2), рядок 15 Pro у таблиці відбитків — з `xray_selftest` і зубом.
-**Хід пакета:** сесія ядра 06.12 — самері `sessions/Lens_gov/Lens_governance_session_summary_REV7_0612.md` (§0 — стан пунктів).
+**Хід пакета:** сесія ядра 06.12 (вирок Konst 06.12: Д3б — лічильники ⓘ; Д5б+Ш — один реєстр, без ✗; Г8 — AE клоном; аудит п.2 — opus high) — самері `sessions/Lens_gov/Lens_governance_session_summary_REV7_0612.md` (§0 — стан пунктів).
 **Межі:** без продуктів (EquipLens, QR-Lens — лише читання); без Fable; стоп і ліміти — за `tools/claude-code/CLAUDE_CODE.md` «Паралельні сесії» п.(5); кожен крок — коміт + read-back. **Звіт** — самері ядра `sessions/Lens_gov/` (нове, за профілем) і рядок тут.
 
 ## §6 Відкрите й ризики
