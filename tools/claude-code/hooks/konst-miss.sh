@@ -16,7 +16,7 @@
 #   Stop-суду не було): останнє повідомлення Konst — прийняття 💡 (той самий yes() на звіт перед ним), а у відповіді нема «Підсилення» → block один раз
 #   на одне повідомлення Konst (позначка /tmp/lens-kmstop-<сесія>; stop_hook_active не годиться — першим міг блокувати memory-guard). Слово «Підсилення» — мінімум, що судить машина; повноту ①–⑦ — ні (не виміряти).
 # Режим word (Konst 26.11, EquipLens S47): слово Konst → прилад, про який нагадати сам (таблиця WORDS; раз на сесію на слово).
-# Зуби: bash konst-miss.sh selftest — 15 випадків пропусків + 13 прийняття (один — на файлі розмови) + 5 суду Stop + 4 слова.
+# Зуби: bash konst-miss.sh selftest — 15 випадків пропусків + 13 прийняття (один — на файлі розмови) + 5 суду Stop + 6 слів.
 mode="${1:-run}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN
@@ -116,6 +116,8 @@ WORDS = [   # слово Konst → прилад, про який агент му
      "Konst говорить про іконку / значок. Нагадай сам про прилад lens-governance:tools/claude-code/pwa_icon.py і запропонуй, як робити — "
      "манеру (look: glass-1 · glass-2026) обирає Konst — покажи аркуш обох; правило й подробиці: рядок «зробимо іконку» кукбук INDEX (A75); проби — примірка в shots/ продукту."),
 ]
+ICON_UI = re.compile(r"\s+(?:\S+\s+)?(таб\w*|чіп\w*|пункт\w*|острів\w*|кнопк\w*|меню|панел\w*|капсул\w*|лінз\w*)", re.I)   # значок + (≤ 1 слово) + елемент інтерфейсу
+ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|apple-touch|фавікон|favicon|\bapp\b", re.I)
 
 def word(d):
     p = d.get('prompt') or ''
@@ -124,6 +126,7 @@ def word(d):
     out = []
     for key, rx, msg in WORDS:
         if not rx.search(p): continue
+        if key == 'icon' and not ICON_APP.search(p) and all(ICON_UI.match(p[m.end():]) for m in rx.finditer(p)): continue   # «значки табів» — елемент інтерфейсу, не іконка застосунку (хибне EquipLens S63)
         mk = os.path.join(md, f'lens-kmword-{sid}-{key}')
         if os.path.exists(mk) and os.environ.get('KM_INJECT') != 'word': continue
         open(mk, 'w').close(); out.append(msg)
@@ -191,7 +194,9 @@ def selftest():
     wc = [('слово: «давай зробимо іконку» → нагадування про pwa_icon', {'session_id': 'w1', 'prompt': 'давай зробимо іконку для маршруту'}, True),
           ('слово: те саме вдруге в сесії → тиша (раз на сесію)', {'session_id': 'w1', 'prompt': 'а іконку світлішу'}, False),
           ('слово: «значок» в іншій сесії → нагадування', {'session_id': 'w2', 'prompt': 'значок на екрані додому темний'}, True),
-          ('слово: без слова → тиша', {'session_id': 'w3', 'prompt': 'зроби капсулу теми'}, False)]
+          ('слово: без слова → тиша', {'session_id': 'w3', 'prompt': 'зроби капсулу теми'}, False),
+          ('слово: «значки табів після політу двоять» → тиша (елемент UI, хибне S63)', {'session_id': 'w4', 'prompt': 'значки табів після політу починають двоїти'}, False),
+          ('слово: «значок застосунку з табами» → нагадування (є слово застосунку)', {'session_id': 'w5', 'prompt': 'значок застосунку як у табів'}, True)]
     for name, d, want in wc:
         r = word(d); ok = (r is not None and 'pwa_icon' in r) == want if want else r is None; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
     __import__('shutil').rmtree(md2, ignore_errors=True); cases = cases + wc
