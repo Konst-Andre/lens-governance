@@ -78,8 +78,9 @@ if [ "$ev" = start-test ]; then export LENS_NO_SELFTEST=1   # AE S143: стар�
   rm -rf "$t/skills"; o="$(go s8 startup)"; case "$o" in *'"reloadSkills": true'*'Частина 1/2'*|*'Частина 1/2'*'"reloadSkills": true'*) [ -f "$t/skills/night/SKILL.md" ] && echo "✓ навички ядра: скопійовано в теку навичок, reloadSkills у тому ж JSON, що й профіль" || { echo "✗ навички: файла нема"; bad=1; };; *) echo "✗ навички: reloadSkills нема у виводі"; bad=1;; esac
   o="$(go s9 startup)"; case "$o" in *reloadSkills*) echo "✗ навички без змін → reloadSkills зайвий"; bad=1;; *'Частина 1/2'*) echo "✓ навички без змін → без reloadSkills, профіль на місці";; *) echo "✗ навички без змін: профілю нема"; bad=1;; esac
   c="$(printf '{}' | LENS_ROOT="$t/none" LENS_FLAG="$t/pcf" LENS_HELD="$t/pch" bash "${BASH_SOURCE[0]}" PreCompact)"; n=${#c}; [ "$n" -gt 200 ] && [ "$n" -le 10000 ] && echo "✓ PreCompact: інструкції для переказу ($n знаків ≤ 10 000)" || { echo "✗ PreCompact: $n знаків"; bad=1; }   # AE S146: LENS_ROOT тимчасовий — не справжні репо (коло: сторож → handoff_check → selftest start-test, 161 с)
-  s="$(printf '{"session_id":"s6","last_assistant_message":"Готово, без рядка."}' | LENS_JOURNAL="$t/none.md" LENS_SHADOW_DIR="$t" bash "${BASH_SOURCE[0]}" Stop)"
-  [ -z "$s" ] && grep -q 'memory-line	no-line' "$t/lens-shadow-s6.tsv" 2>/dev/null && echo "✓ Stop: тінь memory-line записала вирок і нічого не заблокувала" || { echo "✗ тінь: вивід «$s», файл: $(cat "$t/lens-shadow-s6.tsv" 2>/dev/null | cut -c1-120)"; bad=1; }
+  s="$(printf '{"session_id":"s6","last_assistant_message":"Готово, без рядка."}' | LENS_JOURNAL="$t/none.md" LENS_SHADOW_DIR="$t" LENS_MARK_DIR="$t" bash "${BASH_SOURCE[0]}" Stop)"
+  case "$s" in *'"decision": "block"'*"пам'ять"*) blk=1;; *) blk=0;; esac   # REV-7 Г1 (S62): судді тіні тепер у блоці — тінь лишилась лічильником ходів
+  [ "$blk" = 1 ] && grep -q 'memory-line	no-line' "$t/lens-shadow-s6.tsv" 2>/dev/null && echo "✓ Stop: тінь записала вирок memory-line, блок «пам'ять» (REV-7 Г1) зупинив відповідь без рядка" || { echo "✗ тінь / блок Г1: вивід «$(printf '%s' "$s" | python3 -c 'import sys; print(sys.stdin.read()[:120])')», файл: $(python3 -c 'import sys; print(open(sys.argv[1], errors="replace").read()[:120])' "$t/lens-shadow-s6.tsv" 2>/dev/null)"; bad=1; }
   # AE S141 (В-352): ctx_watch у трьох місцях — після коміту · повідомлення Konst · після стиснення; кожне — один чинний JSON
   python3 -c 'import json,sys
 u=lambda c:{"input_tokens":2,"cache_read_input_tokens":c-1002,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_1h_input_tokens":1000}}
@@ -132,6 +133,9 @@ if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
   [ "$ss_src" = compact ] && rm -f "${LENS_MARK_DIR:-/tmp}/lens-rules-${ss_sid:-nosession}-"* 2>/dev/null   # S142: переказ не несе правил з paths: — rules-guard дасть їх знову
   case "$ss_src" in resume|fork) exit 0 ;; esac
   case "$ss_src" in startup|"") env_all "${ss_sid:-nosession}" ;; esac
+  # REV-7 Д2 (EquipLens S62, 06.12.2026): git pre-commit у кожному репо сесії — сторож файлів коміту по ІНДЕКСУ (гачок PreToolUse бачить стан до
+  #   команди: «правка && git commit» його обходили). Чужий pre-commit не перезаписуємо (install каже ⚠). Мовчки, ≤ 1 с; вимикач LENS_NO_PRECOMMIT=1.
+  [ -z "${LENS_NO_PRECOMMIT:-}" ] && for r in "${LENS_REPOS_ROOT:-/home/user}"/*/; do [ -e "${r}.git" ] && [ ! -e "${r}.git/lens-readonly" ] && python3 "$h/commit_files.py" install "${r%/}" >/dev/null 2>&1; done
   md="${LENS_MARK_DIR:-/tmp}"
   # AE S141 (В-351, «так» Konst на /night): навички ядра (tools/claude-code/skills/*/SKILL.md) → ~/.claude/skills/; навички репо в хмарній сесії
   #   з кількома репо самі не вантажаться (тека сесії — не репо; code.claude.com/docs/en/skills «Where skills live», 12.11.2026) → копія + reloadSkills

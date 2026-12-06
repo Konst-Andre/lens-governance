@@ -3,7 +3,7 @@
  "brief-guard.sh selftest": 12,
  "clip.py selftest": 13,
  "commit-gate.sh selftest": 5,
- "commit_files.py selftest": 56,
+ "commit_files.py selftest": 60,
  "ctx_watch.py selftest": 46,
  "device_frames.py selftest": 12,
  "doc_drift.py selftest": 7,

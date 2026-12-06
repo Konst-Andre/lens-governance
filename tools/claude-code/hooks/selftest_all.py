@@ -79,7 +79,7 @@ def run_one(f, timeout=TIMEOUT):
     for m in modes:
         cmd = (['python3', f, m] if f.endswith('.py') else ['bash', f, m])
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=os.path.dirname(f), stdin=subprocess.DEVNULL,
+            r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=timeout, cwd=os.path.dirname(f), stdin=subprocess.DEVNULL,
                                env=tenv())   # start-test кличе SessionStart → без цього bg ганяв би сам себе по колу
         except subprocess.TimeoutExpired:
             return False, f'{n} {m}: не встиг за {timeout} с'

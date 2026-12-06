@@ -58,6 +58,11 @@
 submodules (їх нема).
 
   python3 commit_files.py selftest   — тимчасове репо: кожен випадок має дати свій ✗, чиста команда — тишу
+  python3 commit_files.py install <репо>    — git pre-commit (REV-7 Д2, EquipLens S62): той самий сторож по ІНДЕКСУ, після `git add` і правок
+                                             тієї ж команди («правка && git commit» обходили гачок Claude Code, що бачить стан до команди —
+                                             журнал гачків ріс 10+ комітів повз храповик п.14); ставить диспетчер на старті сесії
+  python3 commit_files.py precommit <репо>  — сам суд (кличе git); у pre-commit п.2 · п.3 «назвав явно» і п.9 «ядро: …» не судяться (індекс
+                                             уже зібрано, повідомлення не видно) — їх тримає гачок до команди
   HOOK_INJECT=1 … selftest           — сторож вимкнено → selftest червоніє (зуби)
 """
 import os, re, subprocess, sys, json
@@ -125,10 +130,13 @@ TOOL_RE = re.compile(r'^(tools|\.claude|\.github/workflows)/.+\.(py|sh|js|mjs|cj
 MAPS = ('docs/REPO_LAYOUT.md', 'REPO_LAYOUT.md', 'tools/claude-code/CLAUDE_CODE.md', 'kernel/Lens_REPO_LAYOUT.md')
 
 
+PRE = '\x00precommit'   # REV-7 Д2: git pre-commit — індекс уже зібрано, команди й повідомлення не видно
+
 def check(top, cmd):
     if os.environ.get('HOOK_INJECT') == '1':
         return []
-    every, named = add_args(cmd)
+    pre = cmd == PRE
+    every, named = add_args('' if pre else cmd)
     added = set(zlist(top, 'diff', '--cached', '--name-only', '--diff-filter=A'))
     changed = set(zlist(top, 'diff', '--cached', '--name-only', '--diff-filter=ACMR'))
     if every:
@@ -141,7 +149,7 @@ def check(top, cmd):
                 added.add(f); changed.add(f)
             for f in zlist(top, 'diff', '--name-only', '--diff-filter=ACMR', '--', n):
                 changed.add(f)
-    explicit = lambda f: f in named or any(f.startswith(n + '/') for n in named if n not in ('.', ''))
+    explicit = lambda f: pre or f in named or any(f.startswith(n + '/') for n in named if n not in ('.', ''))   # pre: файл уже в індексі — намір «назвав явно» судив гачок до команди
     bad = []
     for f in sorted(added):
         parts = f.split('/')
@@ -205,11 +213,11 @@ def check(top, cmd):
                            f'що міряє · коли брати · запуск; інакше наступна сесія про нього не дізнається')
         # «ядро: кандидат» — рядок у реєстрі ядра має вже бути (аудит S104: інакше правило «тим самим ходом» ніхто не тримає); клону ядра поруч нема — не судимо
         kd = os.environ.get('LENS_KERNEL_DIR') or next((k for k in (os.path.join(os.path.dirname(top), 'lens-governance'), '/tmp/lens-governance') if os.path.isfile(os.path.join(k, 'tools/claude-code/CLAUDE_CODE.md'))), None)
-        if re.search(r'ядро:\s*кандидат', cmd) and kd and os.path.isfile(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md')):
+        if not pre and re.search(r'ядро:\s*кандидат', cmd) and kd and os.path.isfile(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md')):
             reg = read(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md'))
             miss = [os.path.basename(f) for f in tools if os.path.splitext(os.path.basename(f))[0] not in reg]
             if miss: bad.append(f'«ядро: кандидат», а в реєстрі «Прилади продуктів» ядра ({kd}/tools/claude-code/CLAUDE_CODE.md) рядка нема: {", ".join(miss)} — спершу рядок і коміт ядра')
-        if not os.path.isfile(os.path.join(top, 'kernel/Lens_validate.py')) and not re.search(r'ядро:\s*\S', cmd):
+        if not pre and not os.path.isfile(os.path.join(top, 'kernel/Lens_validate.py')) and not re.search(r'ядро:\s*\S', cmd):
             bad.append(f'новий прилад ({", ".join(os.path.basename(f) for f in tools)}) — у повідомленні коміту бракує рядка «ядро: …»: кандидат для інших продуктів '
                        f'(→ реєстр «Прилади продуктів» у lens-governance:tools/claude-code/CLAUDE_CODE.md, тим самим ходом) чи ні — й чому')
     # 11. нова копія між щосесійними файлами (doc_health M13; S142, 💡 «так» Konst): коміт правки CLAUDE.md · профілю · шаблону · rules/*.md,
@@ -471,13 +479,50 @@ def selftest():
         os.environ.pop('LENS_SESSION_KEY'); os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None); say(S15() == [], 'SESS-1: нема ключа сесії (локально) → тиша')
         g('checkout', '--', 'sessions/')
         os.environ.pop('LENS_KERNEL', None)
+        # REV-7 Д2: git pre-commit по індексу — правка тієї ж команди, якої гачок до команди не бачив
+        say(install(d).startswith('✓') and install(d).startswith('✓'), 'Д2 install: pre-commit поставлено, повтор — той самий наш файл')
+        cm = lambda: subprocess.run(['git', '-C', d, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'x'], capture_output=True, text=True)
+        open(d + '/lens/a.md', 'a').write('<<<<<<< HEAD\n'); g('add', 'lens/a.md'); r = cm()
+        say(r.returncode != 0 and 'pre-commit' in r.stderr, 'Д2: «правка && git commit» з міткою конфлікту → git pre-commit зупинив коміт')
+        g('checkout', 'HEAD', '--', 'lens/a.md'); open(d + '/lens/a.md', 'a').write('ок\n'); g('add', 'lens/a.md')
+        say(precommit(d) == 0, 'Д2: чиста правка в індексі → тиша')
+        open(d + '/notes2.txt', 'w').write('x'); g('add', 'notes2.txt')
+        say(precommit(d) == 0, 'Д2: новий файл у корені вже в індексі → тиша (намір судить гачок до команди)')
+        g('rm', '-q', '--cached', 'notes2.txt'); os.remove(d + '/notes2.txt'); g('checkout', 'HEAD', '--', 'lens/a.md')
     finally:
         shutil.rmtree(d)
     print(f'─── commit_files selftest: {ok}/{n} ───')
     return ok == n
 
 
+HOOK = ('#!/bin/sh\n# поставив lens-governance:tools/claude-code/hooks/commit_files.py install — REV-7 Д2: сторож файлів коміту по індексу\n'
+        '# (гачок Claude Code бачить стан ДО команди: «правка && git commit» його обходили)\n'
+        'python3 "{me}" precommit "$(git rev-parse --show-toplevel)" || exit 1\n')
+
+def precommit(top):
+    """git pre-commit: те саме, що check(), але по зібраному індексу — після `git add` і правок тієї ж команди."""
+    if os.environ.get('LENS_PRECOMMIT_OFF') == '1': return 0   # свідомий обхід — лише руками, рядком у самері
+    bad = check(top, PRE)
+    if bad:
+        print('✗ коміт зупинено сторожем файлів (git pre-commit, REV-7 Д2 — індекс, не стан до команди):', file=sys.stderr)
+        for b in bad[:8]: print('  · ' + b, file=sys.stderr)
+        return 1
+    return 0
+
+def install(top):
+    hp = os.path.join(top, git(top, 'rev-parse', '--git-path', 'hooks').strip())
+    os.makedirs(hp, exist_ok=True); f = os.path.join(hp, 'pre-commit')
+    if os.path.exists(f) and 'commit_files.py' not in open(f).read():
+        return f'⚠ {f} уже є і не наш — не перезаписую'
+    open(f, 'w').write(HOOK.format(me=os.path.abspath(__file__))); os.chmod(f, 0o755)
+    return f'✓ pre-commit: {f}'
+
+
 if __name__ == '__main__':
     if sys.argv[1:] == ['selftest']:
         sys.exit(0 if selftest() else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == 'precommit':
+        sys.exit(precommit(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == 'install':
+        print(install(sys.argv[2])); sys.exit(0)
     print(__doc__)
