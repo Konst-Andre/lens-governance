@@ -459,10 +459,21 @@ def check_repo(repo, now=None):
         else:
             n_main = git(repo, 'rev-list', '--count', 'origin/main..HEAD')
             if n_main and n_main != '0': L.append(('ⓘ', f'у main нема {n_main} комітів (лише гілка сесії) — так задумано?'))
+            sg = summary_gap(repo, sm, st)
+            if sg: L.append(sg)
     if not is_kernel:
         kd_ = kernel_debt(text)
         if kd_: L.append(kd_)
     return name, L
+
+def summary_gap(repo, sm, st):
+    """REV-7 Д6 (EquipLens S62): живого самері нема в origin/main, а стартове не називає гілку, де воно лежить → ✗ (нова сесія стартує з main
+    і самері не побачить). Зуб: HC_INJECT=sgap."""
+    if os.environ.get('HC_INJECT') == 'sgap' or not git(repo, 'rev-parse', '-q', '--verify', 'origin/main'): return None
+    if subprocess.run(['git', '-C', repo, 'cat-file', '-e', f'origin/main:{sm}'], capture_output=True).returncode == 0: return None
+    br = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')
+    if br and br != 'HEAD' and br in (st or ''): return None
+    return ('✗', f'самері {os.path.basename(sm)} лише на гілці {br or "?"} — нова сесія стартує з main і його не побачить → fast-forward main (після гейтів) або назви гілку в стартовому (REV-7 Д6)')
 
 KDEBT = re.compile(r'(?i)ядр\w*[^|\n]{0,80}?кандидат|кандидат[^|\n]{0,80}?ядр\w*')
 KDEBT_OK = re.compile(r'lens-governance@[0-9a-f]{7}|`[A-ZА-ЯІЇЄ][A-ZА-ЯІЇЄ0-9]*-[A-ZА-ЯІЇЄ0-9]+`|Lens_[A-Za-z0-9-]+_brief|HOOK_JOURNAL|Lens_governance_CHERGA')
@@ -1062,6 +1073,14 @@ def selftest():
     trc = os.path.join(tf, 'trc.jsonl'); open(trc, 'w').write(cb + cb)
     rc1 = mk_nl(good_nl.replace('- далі', '- стиснення 1: переказ ✓; далі')); rc2 = mk_nl(good_nl.replace('- далі', '- Стиснення 1 · стиснення 2: переказ ✓; далі'))
     c1, c2 = compactions([rc1], trc), compactions([rc2], trc)
+    o6 = tempfile.mkdtemp(prefix='sg-'); sh(o6, 'git', 'init', '-q', '--bare'); r6 = mk_nl(good_nl); sm6 = live_summary(r6)
+    sh(r6, 'git', 'remote', 'add', 'origin', o6); sh(r6, 'git', 'push', '-q', 'origin', 'HEAD:main'); sh(r6, 'git', 'fetch', '-q', 'origin')
+    g6a = summary_gap(r6, sm6, '')
+    sh(r6, 'git', 'checkout', '-q', '-b', 'claude/x'); open(os.path.join(r6, 'docs/summary/P_SUMMARY_2026-10-20.md'), 'w').write(good_nl)
+    sh(r6, 'git', 'add', '-A'); sh(r6, 'git', 'commit', '-qm', 'нове'); sm6b = live_summary(r6)
+    rcases += [('Д6: самері в origin/main → тиша', g6a is None),
+               ('Д6: самері лише на гілці, стартове гілку не називає → ✗ (зуб HC_INJECT=sgap)', (summary_gap(r6, sm6b, 'Старт: з main') or ('',))[0] == '✗'),
+               ('Д6: стартове називає гілку claude/x → тиша', summary_gap(r6, sm6b, 'Гілка: claude/x') is None)]
     rcases += [('(20) Д4: «ядро: кандидат» без сліду в ядрі → ✗ (зуб HC_INJECT=kdebt)', (kernel_debt('| 3 | правило — кандидат у ядро, запишу потім | x |\n') or ('',))[0] == '✗'),
                ('(20) Д4: той самий рядок з `lens-governance@abc1234` → тиша', kernel_debt('| 3 | правило — кандидат у ядро | `lens-governance@abc1234` |\n') is None),
                ('(20) Д4: кандидат з id черги ядра `HOOK-FIX` → тиша', kernel_debt('| 3 | кандидат журналу ядра → `HOOK-FIX` |\n') is None),
