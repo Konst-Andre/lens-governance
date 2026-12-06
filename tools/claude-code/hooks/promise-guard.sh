@@ -12,9 +12,11 @@
 #      «ревізія ✓ · HEAD <репо>@<h7> … · ✗ 0 · …» (✓ — лише машина ✗ 0 і іспит handoff_exam «незрозуміло 0» або вирок «справжніх 0 з K» на цьому HEAD) саме на поточному HEAD, і та сама — у мітці
 #      ревізії (пише лише revision) → інакше block. Та сама заява — «все записано», «пам'ять повна / ціла», «нічого не загубили» (REV-5 Л3).
 #   stop_hook_active не пропускає (інакше друга спроба обходила б суд), але стеля — 3 зупинки поспіль, далі пропуск і рядок «⚠ обійдено» у stderr (журнал помилок диспетчера /tmp/lens-hook-errors-<сесія>.log, не журнал спрацювань).
+#   ⑤ (REV-7 Г1, EquipLens S62 06.12.2026 — рішення агента за дорученням Konst; тінь 2/2 сесій, хибних 0) судді тіні нижче — «заява дії = доказ» і рядок
+#      «пам'ять: …» — тепер і в блоці stop() (proof_gap); запобіжник — tally після першої сесії блоку: хибних > 1 на 10 ходів → назад у тінь. Зуб: PG_INJECT=6.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
-# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить).
+# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено).
 # Подія Stop (режим shadow, В-377 «так» Konst 14.11.2026 — тінь 2 сесії, далі блок при ≤ 1 хибній на 10 ходів): «заява дії = доказ» — у звіті
 #   «записав · закомітив · запушив · виправив · додав · зробив · готово · зроблено · ✅» (не в лапках «…», не в коді, не «не …», не «у ході N» / «S1xx»)
 #   → хоч один хеш коміту, що є в git і народився після останнього справжнього повідомлення Konst (transcript_path); «запушив» → він уже в origin/*;
@@ -125,8 +127,24 @@ def counter(d, blocked):
     n = n + 1 if blocked else 0
     open(f, 'w').write(str(n)); return n
 
+BLOCK_HINT = {'claim-no-hash': "заява дії — лише з хешем коміту цього ходу в тексті (`abc1234`); дії не було — не пиши дієслово, пиши «план» / «наступним ходом»",
+              'claim-old-hash': "доказ — хеш, народжений після останнього повідомлення Konst; старий коміт — історія, не доказ цього ходу",
+              'fake-hash': "хеш — лише прогоном (git log), не з голови", 'bad-ref': "`файл:рядок` — лише такий, що існує (греп / wc -l)",
+              'unpushed': "«запушив» — лише після push і read-back (git ls-remote ≡ HEAD)",
+              'no-line': "профіль «ЗВІТ»: перед маркером — рядок «пам'ять: <коміт> (самері §0 · доми)» або «пам'ять: нового нема»",
+              'none-dirty': "«нового нема» — лише коли дерево чисте й HEAD на GitHub: закоміть і запуш або назви коміт",
+              'no-sha': "у рядку «пам'ять: …» — хеш коміту або «нового нема»", 'fake-sha': "хеш у «пам'ять: …» — з git, не з голови"}
+def proof_gap(d):
+    """REV-7 Г1 (рішення агента за дорученням Konst 06.12, EquipLens S62): судді тіні В-377 — у блок. → причина або None."""
+    if INJ == '6': return None
+    for name, fn in (('пам\'ять', mem_verdict), ('заява = доказ', claim_verdict)):
+        v = fn(d)
+        if v: return (f"Ворота «{name}» (В-377 · REV-7 Г1, з тіні в блок 06.12.2026): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}. "
+                      f"Хибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`kernel/Lens_REV-7_brief.md` Г1).")
+    return None
+
 def stop(d):
-    v = verdict(d)
+    v = verdict(d) or proof_gap(d)
     if v and counter(d, True) > 3:
         counter(d, False); print("⚠ обійдено: 3 зупинки поспіль — " + v[:120].replace('\n', ' '), file=sys.stderr); return None
     if not v: counter(d, False)
@@ -336,6 +354,30 @@ def selftest_seal():
         else: os.environ[k] = x
     return out
 
+def selftest_block():
+    """REV-7 Г1: судді тіні в блоці stop() — на тимчасовому репо з віддаленим (коміт запушено, дерево чисте)."""
+    import time
+    T = tempfile.mkdtemp(); root = os.path.join(T, 'w'); os.makedirs(root); o = os.path.join(T, 'o.git'); r = os.path.join(root, 'Repo')
+    sh = lambda c: subprocess.run(c, shell=True, cwd=r, capture_output=True, text=True).stdout.strip()
+    subprocess.run(['git', 'init', '-q', '--bare', o]); subprocess.run(['git', 'clone', '-q', o, r], capture_output=True)
+    for _ in range(40):
+        sh('git config user.email a@b; git config user.name t; date +%N >> f.txt; git add f.txt; git commit -qm c'); h = sh('git rev-parse --short HEAD')
+        if ANYHASH.fullmatch(h): break
+    sh('git push -q -u origin HEAD')
+    save = {k: os.environ.get(k) for k in ('LENS_ROOT', 'LENS_JOURNAL', 'LENS_MARK_DIR')}
+    j = os.path.join(T, 'J.md'); open(j, 'w').write('| дата | рядок |\n|---|---|\n')
+    os.environ.update(LENS_ROOT=root, LENS_JOURNAL=j, LENS_MARK_DIR=T)
+    D = lambda m: {'last_assistant_message': m, 'session_id': 'blk'}
+    out = [('Г1 блок: «записав» без хешу → block', proof_gap(D("Записав у бриф.\nпам'ять: нового нема")) is not None),
+           ('Г1 блок: відповідь без рядка «пам\'ять: …» → block', proof_gap(D(f'План: наступним ходом.')) is not None),
+           ('Г1 блок: «✅» + новий хеш + рядок пам\'яті → тиша', proof_gap(D(f"✅ `{h}`\nпам'ять: {h} (самері)")) is None),
+           ('Г1 блок: план без дій + «пам\'ять: нового нема», дерево чисте → тиша', proof_gap(D("План: зроблю наступним ходом.\nпам'ять: нового нема")) is None),
+           ('Г1 блок: stop() віддає block з порадою', 'Як виправити' in (stop(D('Готово.')) or ''))]
+    for k, v in save.items():
+        if v is None: os.environ.pop(k, None)
+        else: os.environ[k] = v
+    return out
+
 def selftest():
     t = tempfile.mkdtemp(); root = os.path.join(t, 'w'); k = os.path.join(root, 'k'); os.makedirs(k)
     G = lambda *a: subprocess.run(['git', '-C', k, *a], capture_output=True, text=True, check=True).stdout.strip()
@@ -380,6 +422,7 @@ def selftest():
     row(''); cases.append(('open: відкритих нема → тиша', open_ctx() is None))
     row('| 14.11 | **пропуск Konst** — без хешу |\n'); n = [stop(D('ок')) is not None for _ in range(5)]
     cases.append(('стеля: 3 зупинки поспіль, 4-та пропускає, далі знову суд', n == [True, True, True, False, True]))
+    cases += selftest_block()
     cases += selftest_claim()
     cases += selftest_seal()
     bad = 0

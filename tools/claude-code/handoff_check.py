@@ -484,7 +484,7 @@ def hooks_journal(repos):
 
 # Ріст журналу (Konst 10.10: «хто контролює, наскільки виріс файл?»): §1 — лише живі рядки (≤ 30 дн.), рядок — коротко (деталь — у коміті),
 # файл ≤ 24 КБ (читається точково, але §0 + свіжий §1 — за один погляд). Старше → ротація в теку journal/ поруч, лічильники — у §0.
-J_AGE, J_KB, J_ROW = 30, 24, 700
+J_AGE, J_KB, J_ROW, J_CAND = 30, 24, 700, 7
 def journal_health(k, today=None):
     import datetime as dt
     today = today or dt.date.today()
@@ -500,6 +500,13 @@ def journal_health(k, today=None):
         ages.append((today - x).days)
     kb = len(txt.encode()) / 1024; old = max(ages, default=0); long = sum(len(l) > J_ROW for l in rows)
     s = f'журнал гачків: §1 {len(rows)} рядків · {kb:.0f} КБ · найстаріший {old} дн.'
+    # REV-7 Д5 (EquipLens S62, 06.12.2026): відкладене старіє — «кандидат» без виправлення (остання комірка «—») старший за J_CAND дн. → ✗
+    #   (кандидат журналу 18 дн. і тінь promise-guard з 14.11 жили без дії; ✗ ревізії ескалує, як ⚠ без власника на старті)
+    stale = [re.match(r'^\| ([\d.]+)', l).group(1) for l, a in zip(rows, ages)
+             if a > J_CAND and re.search(r'кандидат', l, re.I) and l.rstrip().rstrip('|').rsplit('|', 1)[-1].strip() in ('—', '-', '')]
+    if stale and os.environ.get('HC_INJECT') != 'cand':
+        return ('✗', s + f' — кандидатів без виправлення старших за {J_CAND} дн.: {len(stale)} (' + ' · '.join(stale[:5])
+                + ') → виправити гачок + тест або «свідомо лишено: чому» в останній комірці (REV-7 Д5)')
     why = [w for c, w in [(old > J_AGE, f'рядки старші за {J_AGE} дн. → ротація: перенести в journal/HOOK_JOURNAL_<рік-міс>.md, лічильники — у §0'),
                           (kb > J_KB, f'файл > {J_KB} КБ → ротація (те саме)'), (long, f'довгих рядків (> {J_ROW} знаків) {long} → деталь у коміт, у рядку — суть')] if c]
     return ('⚠', s + ' — ' + ' · '.join(why)) if why else ('✓', s)
@@ -545,7 +552,7 @@ def report(repos):
         print(f'  {s} {t}'); bad |= s == '✗'
     roots = [os.path.abspath(r) for r in repos]; roots += [os.path.join(os.path.dirname(r), 'lens-governance') for r in roots] + ['/tmp/lens-governance']
     k = next((os.path.join(r, JPATH) for r in roots if os.path.isfile(os.path.join(r, JPATH))), None)
-    if k: s, t = journal_health(k); print(f'  {s} {t}')   # ріст — ⚠, не ✗: переїзд не блокує, але нагадує ротацію
+    if k: s, t = journal_health(k); print(f'  {s} {t}'); bad |= s == '✗'   # ріст — ⚠, не ✗: переїзд не блокує, але нагадує ротацію; ✗ — лише прострочений кандидат (REV-7 Д5)
     dh = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doc_health.py')   # документи кожного репо — ⚠ на переїзді, щоб не висіли без господаря (DOC-1)
     for r in repos:
         if os.path.isfile(dh): out = subprocess.run([sys.executable, dh, r], capture_output=True, text=True).stdout.strip().splitlines(); out and print(f'  {os.path.basename(os.path.abspath(r))}: {out[-1]}')
@@ -953,7 +960,10 @@ def selftest():
               ('журнал: рядок старший за 30 дн. → ⚠ ротація', '## §1\n| 31.08 | s | x | y | z |\n## §2\n', '⚠', 'ротація'),
               ('журнал: рядок довший за 700 знаків → ⚠ «деталь у коміт»', '## §1\n| 10.10 | s | ' + 'x' * 800 + ' |\n## §2\n', '⚠', 'деталь у коміт'),
               ('журнал: 20.12 при 10.10 — минулий рік (294 дн.) → ⚠', '## §1\n| 20.12 | s | x |\n## §2\n', '⚠', '294 дн.'),
-              ('журнал: 11.10 при 10.10 (Київ попереду UTC) — сьогодні, не минулий рік → ✓', '## §1\n| 11.10.2026 | s | x | y | z |\n## §2\n', '✓', '0 дн.')]
+              ('журнал: 11.10 при 10.10 (Київ попереду UTC) — сьогодні, не минулий рік → ✓', '## §1\n| 11.10.2026 | s | x | y | z |\n## §2\n', '✓', '0 дн.'),
+              ('журнал: «кандидат» без виправлення 8 дн. → ✗ (REV-7 Д5; зуб HC_INJECT=cand)', '## §1\n| 02.10 | s | `x` | **хибне (кандидат):** y | — |\n## §2\n', '✗', '02.10'),
+              ('журнал: «кандидат» 3 дн. → ✓', '## §1\n| 07.10 | s | `x` | хибне (кандидат) | — |\n## §2\n', '✓', ''),
+              ('журнал: «кандидат» 8 дн., виправлено `abc1234` → ✓', '## §1\n| 02.10 | s | `x` | хибне (кандидат) | `abc1234` selftest |\n## §2\n', '✓', '')]
     for name, body, want, part in hcases:
         open(jf, 'w').write(body); g, t = journal_health(jf, T0); ok = g == want and part in t
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
