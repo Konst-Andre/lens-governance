@@ -61,6 +61,7 @@ submodules (їх нема).
   python3 commit_files.py install <репо>    — git pre-commit (REV-7 Д2, EquipLens S62): той самий сторож по ІНДЕКСУ, після `git add` і правок
                                              тієї ж команди («правка && git commit» обходили гачок Claude Code, що бачить стан до команди —
                                              журнал гачків ріс 10+ комітів повз храповик п.14); ставить диспетчер на старті сесії
+  python3 commit_files.py commitmsg <файл>  — REV-7 Д8: git commit-msg — у хмарній сесії без трейлера `Claude-Session:` → ✗ (ставить той самий install)
   python3 commit_files.py precommit <репо>  — сам суд (кличе git); у pre-commit п.2 · п.3 «назвав явно» і п.9 «ядро: …» не судяться (індекс
                                              уже зібрано, повідомлення не видно) — їх тримає гачок до команди
   HOOK_INJECT=1 … selftest           — сторож вимкнено → selftest червоніє (зуби)
@@ -489,6 +490,12 @@ def selftest():
         open(d + '/notes2.txt', 'w').write('x'); g('add', 'notes2.txt')
         say(precommit(d) == 0, 'Д2: новий файл у корені вже в індексі → тиша (намір судить гачок до команди)')
         g('rm', '-q', '--cached', 'notes2.txt'); os.remove(d + '/notes2.txt'); g('checkout', 'HEAD', '--', 'lens/a.md')
+        # REV-7 Д8: commit-msg — трейлер Claude-Session у хмарній сесії
+        mf = d + '/MSG'; old = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_X'
+        open(mf, 'w').write('правка\n\nCo-Authored-By: x\n'); say(commitmsg(mf) == 1, 'Д8: хмарна сесія, нема трейлера Claude-Session → ✗')
+        open(mf, 'w').write('правка\n\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 0, 'Д8: трейлер є → тиша')
+        os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша')
+        if old is not None: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = old
     finally:
         shutil.rmtree(d)
     print(f'─── commit_files selftest: {ok}/{n} ───')
@@ -509,13 +516,29 @@ def precommit(top):
         return 1
     return 0
 
+MSG_HOOK = ('#!/bin/sh\n# поставив lens-governance:tools/claude-code/hooks/commit_files.py install — REV-7 Д8: коміт хмарної сесії — з трейлером Claude-Session\n'
+            'python3 "{me}" commitmsg "$1" || exit 1\n')
+
+def commitmsg(path):
+    """REV-7 Д8 (EquipLens S62): хмарна сесія (є CLAUDE_CODE_REMOTE_SESSION_ID) — повідомлення коміту мусить мати трейлер `Claude-Session:`
+    (інакше коміт невидимий для `--grep` гачків і ревізії: у ядрі таких 14 з 602). Локально (змінної нема) — тиша."""
+    if os.environ.get('HOOK_INJECT') == '1' or not os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'): return 0
+    try: msg = open(path, encoding='utf-8', errors='replace').read()
+    except OSError: return 0
+    body = '\n'.join(l for l in msg.splitlines() if not l.startswith('#'))
+    if re.search(r'(?m)^Claude-Session:\s*\S', body) or re.match(r'\s*(Merge|Revert) ', body): return 0
+    print('✗ коміт зупинено (git commit-msg, REV-7 Д8): нема трейлера «Claude-Session: https://claude.ai/code/session_…» — додай рядки атрибуції в кінець повідомлення', file=sys.stderr)
+    return 1
+
 def install(top):
     hp = os.path.join(top, git(top, 'rev-parse', '--git-path', 'hooks').strip())
-    os.makedirs(hp, exist_ok=True); f = os.path.join(hp, 'pre-commit')
-    if os.path.exists(f) and 'commit_files.py' not in open(f).read():
-        return f'⚠ {f} уже є і не наш — не перезаписую'
-    open(f, 'w').write(HOOK.format(me=os.path.abspath(__file__))); os.chmod(f, 0o755)
-    return f'✓ pre-commit: {f}'
+    os.makedirs(hp, exist_ok=True); out = []
+    for name, body in (('pre-commit', HOOK), ('commit-msg', MSG_HOOK)):
+        f = os.path.join(hp, name)
+        if os.path.exists(f) and 'commit_files.py' not in open(f).read():
+            out.append(f'⚠ {f} уже є і не наш — не перезаписую'); continue
+        open(f, 'w').write(body.format(me=os.path.abspath(__file__))); os.chmod(f, 0o755); out.append(f'✓ {name}: {f}')
+    return ' · '.join(out)
 
 
 if __name__ == '__main__':
@@ -523,6 +546,8 @@ if __name__ == '__main__':
         sys.exit(0 if selftest() else 1)
     if len(sys.argv) == 3 and sys.argv[1] == 'precommit':
         sys.exit(precommit(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == 'commitmsg':
+        sys.exit(commitmsg(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == 'install':
         print(install(sys.argv[2])); sys.exit(0)
     print(__doc__)
