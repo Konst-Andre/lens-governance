@@ -5,7 +5,7 @@
 # (git commit / gh_commit / push_files / create_or_update_file) → {"decision":"block"} з причиною: агент продовжує й записує або пояснює, чому нічого.
 # Один раз на хід: stop_hook_active = true (агент уже продовжує через гачок) → тиша. Помилка розбору → тиша (гачок не ламає роботу).
 # Формат — code.claude.com/docs/en/hooks «Stop» (stop_hook_active, transcript_path; decision/reason), 08.10.2026.
-# Зуби: bash memory-guard.sh selftest — 24 випадки (QR CC-20: + вставне «Так, я…» → тиша · «Так, я згоден» → block; S151: + коміт з нового рядка після heredoc → тиша; S106: + стартове з «СТАРТ:» першим → тиша · рішення другим повідомленням → block; S105: + переказ «Konst: поки ні» у стартовому → тиша · «Ні, …» поруч → block) (рішення без коміту → block; з комітом · без рішень · повтор · «так» усередині слова · сповіщення системи → тиша;
+# Зуби: bash memory-guard.sh selftest — 27 випадків (REV-7 Г5: + хід зі сповіщення системи → тиша · план з «так?» наприкінці → тиша · без «так?» → block; QR CC-20: + вставне «Так, я…» → тиша · «Так, я згоден» → block; S151: + коміт з нового рядка після heredoc → тиша; S106: + стартове з «СТАРТ:» першим → тиша · рішення другим повідомленням → block; S105: + переказ «Konst: поки ні» у стартовому → тиша · «Ні, …» поруч → block) (рішення без коміту → block; з комітом · без рішень · повтор · «так» усередині слова · сповіщення системи → тиша;
 # примірка: варіант названо, рядок «примірка» → block · рядок уже «обрано» · «беру в роботу» · «варіант А …» описом → тиша · «Варіант Б» коротко → block).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
@@ -38,6 +38,27 @@ def pending_fittings(cwd):
     return out
 ALL_FITS = set()   # id примірок не в стані «примірка» (обрано, відкладено…) — щоб упізнати, що Konst назвав ІНШУ примірку
 
+def turn_opener(L):
+    """Текст повідомлення, яким почався поточний хід (останнє user без tool_result і не meta) — разом із системними (<task-notification>)."""
+    for x in reversed(L):
+        if x.get('type') != 'user' or x.get('isMeta') or x.get('isCompactSummary'): continue
+        c = (x.get('message') or {}).get('content')
+        if isinstance(c, list):
+            if any(isinstance(i, dict) and i.get('type') == 'tool_result' for i in c): continue
+            c = ' '.join(i.get('text', '') for i in c if isinstance(i, dict) and i.get('type') == 'text')
+        return (c or '').strip() if isinstance(c, str) else ''
+    return ''
+
+ASK_YES = re.compile(r"(?:«так»|\bтак)\s*\?\s*\**\s*$|чекаю\s+(?:на\s+)?(?:твого\s+|твоє\s+)?«так»", re.I)
+def last_text(L, start):
+    """Останній текст агента після повідомлення Konst (кінець відповіді ходу)."""
+    out = ''
+    for x in L[start + 1:]:
+        if x.get('type') != 'assistant': continue
+        for i in (x.get('message') or {}).get('content') or []:
+            if isinstance(i, dict) and i.get('type') == 'text' and i.get('text', '').strip(): out = i['text'].strip()
+    return out
+
 def real_user(x):
     if x.get('type') != 'user' or x.get('isMeta') or x.get('isCompactSummary'): return None
     c = (x.get('message') or {}).get('content')
@@ -55,6 +76,9 @@ def verdict(d):
     L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
     idx = [i for i, x in enumerate(L) if real_user(x)]
     if not idx: return None
+    # REV-7 Г5 (EquipLens S46 26.11, хибне): хід, що почався зі сповіщення системи (<task-notification> фонового завдання), — не відповідь Konst;
+    #   слова-рішення в ньому — зі старого повідомлення, вже судженого своїм ходом → тиша
+    if turn_opener(L).startswith('<task-notification'): return None
     u = real_user(L[idx[-1]])
     # AE S106 (25.10.2026, хибне втретє на стартовому — S103 · S105 · S106, щоразу інший зворот: «рішення Konst», «| ні — чому»):
     #   перше повідомлення сесії з рядком «СТАРТ:» — копія стартового з самері §6, тобто вже записане в репо → не судимо цілком
@@ -89,6 +113,9 @@ def verdict(d):
     u = re.sub(r"(?i)(?:^|(?<=[.!?\n]))(\s*)так\s*,\s*(?=(?:я|ми|ось|от|значить|отже|дивись|слухай|ну|зараз|стоп|щодо|стосовно)(?![\w'’]))", r"\1", u)
     cues = sorted({m.group(1).lower() for m in CUE.finditer(re.sub(r"«[^»\n]{0,40}»", " ", u))})
     if not cues: return None
+    # REV-7 Г5 (AE S153 18.11, хибне): хід закінчено планом із питанням «так?» (профіль: «так» перед зміною файла) — запис іде разом із кодом
+    #   після «так», не в цьому ході → тиша. Ризик: рішення попереднього «так» лишилось без запису, поки агент питає наступне — прийнято (REV-7 Г5)
+    if ASK_YES.search(last_text(L, idx[-1])[-400:]): return None
     # AE S151 (16.11.2026, хибне): у JSON перенос — два знаки «\\n», і «EOF\\ngit commit» після heredoc не давав межі слова перед git → коміт не видно;
     #   перенос повертаємо справжнім до пошуку (зуб — «коміт з нового рядка після heredoc → тиша»)
     for x in L[idx[-1] + 1:]:
@@ -108,6 +135,7 @@ def selftest():
     U = lambda t: {'type': 'user', 'message': {'content': t}}
     A = lambda cmd: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': cmd}}]}}
     R = {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'ok'}]}}
+    T = lambda s: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': s}]}}
     cases = [('рішення без коміту → block', [U('Так, згоден, прод не захищаємо'), A('ls'), R], False, True),
              ('рішення з комітом → тиша', [U('Дозволяю, поїхали'), A('cd x && git add -A && git commit -qm t'), R], False, False),
              ('коміт з нового рядка після heredoc → тиша (хибне AE S151)', [U('Пропозицію приймаю'), A("python3 - <<'EOF'\nprint(1)\nEOF\ngit commit -qam t"), R], False, False),
@@ -125,6 +153,9 @@ def selftest():
              ('стартове повідомлення (перше, з рядком СТАРТ:) → тиша (хибне AE S106)', [U('AE-Simulator, Claude Code.\nСТАРТ: bash env_check → самері.\nна старті екрана — рішення Konst; рядок «ядро: …» (кандидат | ні — чому).'), A('ls'), R], False, False),
              ('рішення в другому повідомленні після стартового → block (зуби S106)', [U('СТАРТ: bash env_check'), A('ls'), R, U('Так, приймаю, роби')], False, True),
              ('сповіщення системи не є повідомленням Konst → тиша', [U('Так'), A('git commit -m a'), R, U('<task-notification>done</task-notification>')], False, False),
+             ('REV-7 Г5: хід зі сповіщення системи без коміту, «так» Konst — зі старого повідомлення → тиша (хибне EquipLens S46)', [U('давай, так'), A('ls'), R, U('<task-notification>env_check done</task-notification>'), A('ls'), R], False, False),
+             ('REV-7 Г5: план із питанням «так?» наприкінці ходу → тиша (хибне AE S153)', [U('Так, давай план запису'), A('ls'), R, T('План: правка X, коміт. Мікроскоп: …\n\nтак?')], False, False),
+             ('REV-7 Г5 зуб: той самий план без питання «так?» → block', [U('Так, давай план запису'), A('ls'), R, T('План: правка X, коміт. Зроблю пізніше.')], False, True),
              ('примірка: Konst обрав В, рядок ще «примірка» → block', [U('Обираю В, чіпи у вставці'), A('git commit -m a'), R], False, True),
              ('примірка: рядок уже «обрано» → тиша', [U('Обираю В'), A('git commit -m a'), R], False, False),
              ('примірка: «беру в роботу» — не вибір → тиша', [U('беру в роботу, поїхали'), A('git commit -m a'), R], False, False),

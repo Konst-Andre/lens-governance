@@ -42,11 +42,42 @@ def reports(path, short=False):
     if cur: out.append('\n'.join(cur))
     return out if short else [r for r in out if len(r) >= 400]
 
-def route_text(cwd):
+def first_prompt(tp):
+    """Перше повідомлення Konst сесії (не системне, не tool_result) — з нього предмет сесії (REV-7 Г2)."""
+    try: lines = pathlib.Path(tp).read_text(encoding='utf-8', errors='ignore').splitlines()
+    except Exception: return ''
+    for ln in lines:
+        try: e = json.loads(ln)
+        except Exception: continue
+        m = e.get('message') or {}
+        if (m.get('role') or e.get('type')) != 'user' or e.get('isMeta'): continue
+        c = m.get('content')
+        if isinstance(c, list):
+            if any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c): continue
+            c = ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text')
+        if isinstance(c, str) and c.strip() and not c.lstrip().startswith('<'): return c
+    return ''
+
+def subject(c, kin, text):
+    """REV-7 Г2 (AE S157 · EquipLens S46): робоча тека — ядро, поруч продукти → предмет сесії — репо, яке перше повідомлення Konst називає
+    ПЕРШИМ (назва теки без дефісів і регістру; ядро — ще й «ядр…»). Ніхто не названий — тека, як було."""
+    if not text: return c
+    pos = {}
+    for r in [c] + kin:
+        rx = r'[\W_]*'.join(map(re.escape, re.sub(r'[\W_]+', '', r.name.lower())))   # «QR-Lens» ≡ «QR Lens» ≡ «qrlens»
+        if (r / 'kernel' / 'Lens_INDEX.md').exists(): rx += r'|(?<![\w])ядр'
+        m = re.search(rx, text, re.I)
+        if m: pos[r] = m.start()
+    return min(pos, key=pos.get) if pos else c
+
+def route_text(cwd, text=''):
     """Самері — за рівнями: сама тека · її репо (хмарна сесія: cwd = корінь сесії з репо всередині) · сусіди; перший рівень, де є самері, —
-    і в ньому репо продукту раніше за ядро (аудит AE S156 №3: max(mtime) по всіх сусідах давав самері ядра без «МАРШРУТ» сесії продукту)."""
+    і в ньому репо продукту раніше за ядро (аудит AE S156 №3: max(mtime) по всіх сусідах давав самері ядра без «МАРШРУТ» сесії продукту).
+    REV-7 Г2: тека — ядро, а перше повідомлення Konst першим називає сусіднє репо → предмет сесії — воно (text — перше повідомлення)."""
     c = pathlib.Path(cwd or '.')
     kids = lambda p: sorted(x for x in p.iterdir() if x.is_dir() and not x.name.startswith('.')) if p.exists() else []
+    if (c / 'kernel' / 'Lens_INDEX.md').exists() and os.environ.get('ROUTE_INJECT') != 'subj':
+        c = subject(c, [x for x in kids(c.parent) if x != c and (x / '.git').exists()], text)
     files = []
     for level in ([c], kids(c), [x for x in kids(c.parent) if x != c]):
         found = {}
@@ -79,6 +110,7 @@ def route_text(cwd):
 PASTE = re.compile(r'(?s)<pasted_content id="[^"]*">.*?</pasted_content id="[^"]*">')   # вставлене Konst — не його питання (аудит S156 №4; code.claude.com/docs/en/hooks, 19.11.2026)
 
 def run(d, rep=None, src=None):
+    if (d.get('prompt') or '').lstrip().startswith('<task-notification'): return None   # REV-7 Г2 (EquipLens S61): сповіщення фонового завдання — не хід Konst
     asked = bool(ASK.search(PASTE.sub(' ', d.get('prompt') or '')))
     if rep is None:
         tp = d.get('transcript_path')
@@ -91,7 +123,7 @@ def run(d, rep=None, src=None):
     shown_recent = any(MARK.search(r) for r in rep[-2:])
     if not first and not asked and (shown_recent or len(last) < EVERY or any(MARK.search(r) for r in last)): return None
     why = 'Konst питає про маршрут' if asked else ('перша відповідь сесії' if first else f'у {EVERY} останніх звітах блоку «Маршрут» нема')
-    f, rt = route_text(d.get('cwd')) if src is None else src
+    f, rt = route_text(d.get('cwd'), first_prompt(d.get('transcript_path') or '')) if src is None else src
     body = (f"Маршрут для Konst ({why}): у цій відповіді — блок «**Маршрут:**» 3–5 рядків: де ми (пункт черги й крок) · далі (1–3 кроки) · попутно · що чекає Konst. "
             "Бери з самері §0 і черги репо, не з пам'яті чату; змінилось — спершу онови самері §0, тоді показуй.")
     if f: body += f" Самері: {f}."
@@ -183,7 +215,18 @@ def selftest():
     (dr / '.claude/duties.md').write_text('\n'.join(f'- д{i}' for i in range(6)) + '\n'); b10 = run({'prompt': 'роби далі', 'cwd': str(dr)}, [], None) or ''
     ok8 = 'МАРШРУТ' in b9 or 'Маршрут' in b9; ok8 = ok8 and 'Постійні доручення' not in b9 and 'обрізано' in b10 and 'д5' not in b10; bad += not ok8
     print(('✓ ' if ok8 else '✗ ') + 'доручення: репо з .git без файла — без рядка; шостий рядок — «обрізано», не мовчки')
-    print(f'─── route-remind selftest: {len(cases) + 8 - bad}/{len(cases) + 8} ───'); return 1 if bad else 0
+    # REV-7 Г2: робоча тека — ядро, поруч продукт; перше повідомлення першим називає продукт → самері продукту; називає ядро першим → ядра
+    gs = pathlib.Path(tempfile.mkdtemp()); (gs / 'lens-governance/sessions/Lens_gov').mkdir(parents=True); (gs / 'lens-governance/kernel').mkdir(); (gs / 'lens-governance/.git').mkdir()
+    (gs / 'lens-governance/kernel/Lens_INDEX.md').write_text('x'); (gs / 'lens-governance/sessions/Lens_gov/Lens_governance_session_summary_X.md').write_text('**0.2 · МАРШРУТ:** ядро\n')
+    (gs / 'EquipLens/sessions').mkdir(parents=True); (gs / 'EquipLens/.git').mkdir(); (gs / 'EquipLens/sessions/EquipLens_session_summary_S9_X.md').write_text('**0.2 · МАРШРУТ:** продукт\n')
+    kc = str(gs / 'lens-governance')
+    fa, _ = route_text(kc, 'EquipLens S64. Старт: env_check. Ядро — клоном поруч.'); fb, _ = route_text(kc, 'Сесія ЯДРА (lens-governance). EquipLens — лише читання.')
+    fc, _ = route_text(kc, '')
+    ok9 = 'EquipLens' in (fa or '') and 'Lens_gov' in (fb or '') and 'Lens_gov' in (fc or ''); bad += not ok9
+    print(('✓ ' if ok9 else '✗ ') + 'REV-7 Г2: тека ядра, перше повідомлення першим називає продукт → самері продукту; ядро першим чи нічого → самері ядра')
+    ok10 = run({'prompt': '<task-notification>\nenv_check done\n</task-notification>'}, [], (None, None)) is None; bad += not ok10
+    print(('✓ ' if ok10 else '✗ ') + 'REV-7 Г2: сповіщення фонового завдання (<task-notification>) — не хід Konst → тиша навіть як «перша відповідь»')
+    print(f'─── route-remind selftest: {len(cases) + 10 - bad}/{len(cases) + 10} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try: out = run(json.loads(os.environ.get('HOOK_IN') or '{}'))
