@@ -39,6 +39,7 @@
   11. нова копія між щосесійними файлами (doc_health M13) у зміненому CLAUDE.md · профілі · шаблоні · rules/*.md (AE S142).
   12. нова копія в ДОДАНИХ рядках будь-якого .md репо, крім знімків і журналів (doc_health M14 — копія щосесійного шару ·
      M15 — дубль іншого документа; AE S143). Старий борг файла не блокує; свідомий виняток — <!-- copy-ok: причина --> у рядку.
+  16. документи репо (REV-7 Г3): doc_health ⚠ без власника (warn_owner filter) → ✗ — те, що env_check дасть exit 1 на старті.
   13. «храповик» розділів (AE S156, 💡 Konst «приймаю з підсиленням»): коміт, що ЗБІЛЬШУЄ розділ .md, уже більший за 16 КБ (doc_health M3 —
      та сама мірка `m3_sections`), або вносить новий такий розділ → ✗; зменшити чи не чіпати — тиша. Подія: 11 розділів > 16 КБ в AE висіли з S147 —
      M3 лише ⚠ на старті, а «Коротко» брифів дописувались далі (AE-AI §0: 16 → 19 КБ за S155). Практика — ratchet: старий борг дозволено, ріст —
@@ -318,12 +319,26 @@ def check(top, cmd):
         if not (changed & (set(MAPS) | near)):
             bad.append(f'шапку приладу «{f}» змінено (назва · «Запуск» · «Вихід» · «живе доки»), а карта репо в коміт не потрапила — онови рядок приладу '
                        f'({" / ".join(m for m in MAPS if os.path.isfile(os.path.join(top, m))) or "docs/REPO_LAYOUT.md"}): що міряє · коли брати · запуск')
+    # 16. документи репо — як env_check (REV-7 Г3, EquipLens S46 26.11: коміт `e98ad4e` пройшов, а env_check дав exit 1 — ⚠ doc_health без власника
+    #     warn_owner робить ✗, а сторож судив лише Lens_validate). doc_health ≈ 0,3 с; ⚠ — через той самий warn_owner filter; без власника → ✗.
+    #     Повний env_check (20–95 с) — ні: печатка Д1 і старт сесії.
+    try:
+        if os.environ.get('LENS_DOCH_OFF') == '1': raise StopIteration   # selftest старих випадків: їхні фікстури навмисно мають великі розділи
+        cc = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, os.path.join(cc, 'doc_health.py'), top], capture_output=True, text=True, timeout=30).stdout.strip().splitlines()
+        ln = out[-1] if out else ''
+        if ln.startswith('⚠'):
+            wo = subprocess.run([sys.executable, os.path.join(cc, 'warn_owner.py'), 'filter', os.path.basename(top), '--repo', top, '--kernel', os.path.dirname(os.path.dirname(cc))],
+                                input=ln, capture_output=True, text=True, timeout=30)
+            if wo.returncode:
+                bad.append(f'{ln[:180]} — без власника (warn_owner → ✗; env_check дасть exit 1 на старті): виправ документ або рядок власника в tools/claude-code/WARN_OWNERS.md (REV-7 Г3)')
+    except Exception: pass   # прилад ядра недоступний — сторож мовчить, env_check скаже на старті
     return bad
 
 
 def selftest():
     import tempfile, shutil
-    d = tempfile.mkdtemp(); ok = 0; n = 0
+    d = tempfile.mkdtemp(); ok = 0; n = 0; os.environ['LENS_DOCH_OFF'] = '1'   # п.16 (REV-7 Г3) — лише у своїх випадках, на чистому репо
     def say(c, m):
         nonlocal ok, n; n += 1; ok += bool(c); print(('✓ ' if c else '✗ ') + m)
     try:
@@ -496,8 +511,19 @@ def selftest():
         open(mf, 'w').write('правка\n\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 0, 'Д8: трейлер є → тиша')
         os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша')
         if old is not None: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = old
+        # REV-7 Г3: ⚠ doc_health без власника (CLAUDE.md > 200 рядків, M1) → ✗ сторожа; повернув як було → тиша (окреме чисте репо)
+        os.environ.pop('LENS_DOCH_OFF', None); d3 = tempfile.mkdtemp()
+        try:
+            g3 = lambda *a: subprocess.run(['git', '-C', d3, *a], capture_output=True, check=True)
+            g3('init', '-q'); open(d3 + '/README.md', 'w').write('x\n'); g3('add', '.'); g3('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
+            say(not any('Г3' in x for x in check(d3, 'git add -A && git commit -m x')), 'Г3: документи ✓ → тиша')
+            open(d3 + '/CLAUDE.md', 'w').write('рядок\n' * 230); g3('add', 'CLAUDE.md')   # doc_health міряє файли індексу — pre-commit бачить зібране
+            r = check(d3, 'git add CLAUDE.md && git commit -m x'); say(any('без власника' in x and 'Г3' in x for x in r), 'Г3: ⚠ doc_health без власника → ✗ (як env_check продукту)')
+        finally:
+            shutil.rmtree(d3, ignore_errors=True); os.environ['LENS_DOCH_OFF'] = '1'
     finally:
         shutil.rmtree(d)
+    os.environ.pop('LENS_DOCH_OFF', None)
     print(f'─── commit_files selftest: {ok}/{n} ───')
     return ok == n
 
