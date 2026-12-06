@@ -22,6 +22,13 @@ TOOLS = os.path.dirname(HERE)
 SKIP = {'selftest_all.py', 'audit_prompts.sh'}          # себе не ганяє; аудит — запуск моделей, не тест
 NO_TEST_OK = {'profile_parts.py'}                        # бібліотека profile-test диспетчера — тестується там
 SPECIAL = {'lens-hooks.sh': ['start-test', 'profile-test']}   # диспетчер: свої режими замість selftest
+ROOT = os.path.dirname(os.path.dirname(TOOLS))
+# 💡 ядра 06.12.2026 («так з підсиленням» Konst): тести поза hooks/ і tools/claude-code/*.sh|py теж у прогоні — гейт ядра й прилади на Node
+#   (заміри 06.12: Lens_validate 1 с · pw_quiet 1 с · ui_lint 34 с · xray_selftest --quick 13 с). tools/tester/explore.py selftest — НЕ тут:
+#   > 300 с (браузерні сценарії), фоновий прогін старту не витримає; його ганяє сесія, що правила tester (TESTER.md).
+EXTRA = [os.path.join(ROOT, 'kernel', 'Lens_validate.py')]
+MJS_ARGS = {'xray_selftest.mjs': ['--quick']}            # режим .mjs, коли він не «selftest» (Chromium світла — швидкий зріз)
+TEST_OF = {'xray.js': 'xray_selftest.mjs'}               # прилад без власного режиму → його тест (files: змінив xray.js — ганяй тест до коміту)
 TIMEOUT = 150
 COUNTS = os.environ.get('LENS_SELFTEST_COUNTS') or os.path.join(HERE, 'selftest_counts.json')   # очікувані числа ✓ — у репо, правиться тим самим комітом, що й тест
 INFO = []
@@ -46,12 +53,18 @@ def has_test(f):
     except OSError: return False
 
 
-def discover(dirs=(HERE, TOOLS)):
-    out, missing = [], []
+def argv(f, m):
+    if f.endswith('.py'): return ['python3', f, m]
+    if f.endswith('.mjs'): return ['node', f] + MJS_ARGS.get(os.path.basename(f), [m])
+    return ['bash', f, m]
+
+
+def discover(dirs=(HERE, TOOLS), extra=None):
+    out, missing = [f for f in (EXTRA if extra is None else extra) if os.path.isfile(f)], []
     for d in dirs:
         for n in sorted(os.listdir(d)):
             f = os.path.join(d, n)
-            if not os.path.isfile(f) or not n.endswith(('.sh', '.py')) or n in SKIP: continue
+            if not os.path.isfile(f) or not n.endswith(('.sh', '.py') + (('.mjs',) if d == TOOLS else ())) or n in SKIP: continue
             if n in SPECIAL or has_test(f): out.append(f)
             elif d == HERE and n not in NO_TEST_OK: missing.append(f)   # гачок без selftest — дірка (прилади поза hooks/ — не всі мають)
     return out, missing
@@ -61,7 +74,9 @@ def points(out, frac):
     """Число пунктів тесту: рядки «✓» — є; нема (тест друкує лише «N/M») — M, якщо він лічиться (💡 S147 з підсиленням: одне правило тут,
     а не правка виводу кожного тесту; зашите M з рядками «✓» лічиться за «✓», бо зашите не падає, коли пункт зник)."""
     v = sum(1 for l in out if l.strip().startswith('✓'))
-    return v if v or not frac else frac[-1][1]
+    if v or frac: return v if v or not frac else frac[-1][1]
+    m = re.search(r'✓\s*(\d+)\s*·\s*✗\s*\d+', '\n'.join(out[-3:]))   # підсумок «✓ 40 · ✗ 0» (xray_selftest, 06.12) — пункти лічить сам тест
+    return int(m.group(1)) if m else 0
 
 
 def tenv():
@@ -77,7 +92,7 @@ def run_one(f, timeout=TIMEOUT):
     n = os.path.basename(f)
     modes = SPECIAL.get(n, ['selftest'])
     for m in modes:
-        cmd = (['python3', f, m] if f.endswith('.py') else ['bash', f, m])
+        cmd = argv(f, m)
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=timeout, cwd=os.path.dirname(f), stdin=subprocess.DEVNULL,
                                env=tenv())   # start-test кличе SessionStart → без цього bg ганяв би сам себе по колу
@@ -129,7 +144,7 @@ def main(a):
         import json; files, _ = discover(); c = {}
         for f in files:
             for m in SPECIAL.get(os.path.basename(f), ['selftest']):
-                r = subprocess.run((['python3', f, m] if f.endswith('.py') else ['bash', f, m]), capture_output=True, text=True, timeout=TIMEOUT,
+                r = subprocess.run(argv(f, m), capture_output=True, text=True, timeout=TIMEOUT,
                                    cwd=os.path.dirname(f), stdin=subprocess.DEVNULL, env=tenv())
                 o = (r.stdout + r.stderr).strip().splitlines()
                 c[f'{os.path.basename(f)} {m}'] = points(o, [(int(x), int(y)) for x, y in re.findall(r'(\d+)\s*/\s*(\d+)', '\n'.join(o[-3:]))])
@@ -141,6 +156,7 @@ def main(a):
         return 0
     if a[0] == 'files':
         fs = [os.path.abspath(x) for x in a[1:] if os.path.isfile(x)]
+        fs = list(dict.fromkeys(os.path.join(os.path.dirname(f), TEST_OF.get(os.path.basename(f), os.path.basename(f))) for f in fs))
         fs = [f for f in fs if os.path.basename(f) not in SKIP and (os.path.basename(f) in SPECIAL or has_test(f))]
         fails, n, dt = run(fs)
         for x in fails: print('✗ ' + x)
@@ -152,7 +168,7 @@ def main(a):
         when = os.path.getmtime(log_path()); new, changed = [t[0]], False
         for l in t[1:]:
             if not l.startswith('✗'): new.append(l); l.startswith('⚠') and print(l); continue
-            n = l[2:].split(' ', 1)[0].rstrip(':'); f = next((os.path.join(d, n) for d in (HERE, TOOLS) if os.path.isfile(os.path.join(d, n))), None)
+            n = l[2:].split(' ', 1)[0].rstrip(':'); f = next((os.path.join(d, n) for d in (HERE, TOOLS, os.path.join(ROOT, 'kernel')) if os.path.isfile(os.path.join(d, n))), None)
             if f and has_test(f):   # старий ✗ не вірити — перепрогнати раз (AE S143: файл змінено після прогону; AE S151: held зупинив /compact ✗ зі старого логу плаваючого тесту)
                 ok, msg = run_one(f); changed = True
                 if ok and os.path.getmtime(f) > when: continue   # виправлено після прогону — тиша
@@ -176,15 +192,20 @@ def selftest():
     W(os.path.join(h, 'crash.py'), 'import sys\nif sys.argv[1:] == ["selftest"]: raise KeyError("transcript_path")\n')
     W(os.path.join(h, 'notest.sh'), 'echo гачок\n')
     W(os.path.join(h, 'flaky.sh'), 'f=$(dirname "$0")/.once; [ "$1" = selftest ] && { [ -e "$f" ] && { echo "flaky: 1/1"; exit 0; }; touch "$f"; echo "flaky: 0/1"; exit 1; }\n')
-    files, missing = discover((h,))
+    files, missing = discover((h,), extra=[])
     global HERE; old = HERE; HERE = h
-    try: files, missing = discover((h,))
+    try: files, missing = discover((h,), extra=[])
     finally: HERE = old
     res = {os.path.basename(f): run_one(f, 20) for f in files}
     cases = [('зелений тест з очікуваними «✗» у виводі → ✓ (не хибне на clip / live_refs)', res.get('green.sh', (False,))[0]),
              ('«2/3» при виході 0 → ✗ (не вірити коду виходу)', not res.get('red.sh', (True,))[0]),
              ('падіння Python (KeyError) → ✗ з назвою помилки', not res.get('crash.py', (True,))[0] and 'вихід 1' in res['crash.py'][1]),
-             ('гачок без selftest → у списку дірок', [os.path.basename(m) for m in missing] == ['notest.sh'])]
+             ('гачок без selftest → у списку дірок', [os.path.basename(m) for m in missing] == ['notest.sh']),
+             ('💡 06.12: гейт ядра й .mjs-тести — у справжньому прогоні', {'Lens_validate.py', 'ui_lint.mjs', 'xray_selftest.mjs', 'pw_quiet.mjs'}
+              <= {os.path.basename(f) for f in discover()[0]} and os.environ.get('SA_INJECT') != 'extra'),
+             ('.mjs — через node, xray_selftest — швидким зрізом', argv('/x/xray_selftest.mjs', 'selftest') == ['node', '/x/xray_selftest.mjs', '--quick']
+              and argv('/x/ui_lint.mjs', 'selftest')[2] == 'selftest'),
+             ('files: змінив xray.js → ганяє xray_selftest.mjs', TEST_OF.get('xray.js') == 'xray_selftest.mjs' and os.environ.get('SA_INJECT') != 'extra')]
     ob = os.path.join(h, '.once')
     if os.path.exists(ob): os.remove(ob)   # перший прохід discover уже «зіпсував» плаваючий — почати з червоного
     fl, _, _ = run([os.path.join(h, 'flaky.sh')])
