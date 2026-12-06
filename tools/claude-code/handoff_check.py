@@ -435,9 +435,10 @@ def check_repo(repo, now=None):
         for b in sorted(glob.glob(os.path.join(repo, '**', '*_brief.md'), recursive=True)):
             rel = os.path.relpath(b, repo).replace(os.sep, '/')
             if rel.startswith('archive/') or '/archive/' in rel or 'templates/' in rel: continue
-            bid = re.sub(r'^Lens_', '', os.path.basename(b)[:-len('_brief.md')])
-            if bid in own_open: continue
-            if any(re.match(r'^- \*{0,2}`' + re.escape(bid) + '`', l) or re.search(r'бриф\s+`[^`]*' + re.escape(os.path.basename(b)) + '`', l) for l in items): continue
+            bid = re.sub(r'^(?:[A-Za-z]+_)?Lens_', '', os.path.basename(b)[:-len('_brief.md')])   # ядро `Lens_ARCH-2` · продукт `QR_Lens_QRL11` (хибне QR CC-20, 06.12)
+            bids = {bid, re.sub(r'^([A-Za-z]+)(\d)', r'\1-\2', bid)}                              # QRL11 → QRL-11: id у черзі з дефісом
+            if bids & own_open: continue
+            if any(any(re.match(r'^- \*{0,2}`' + re.escape(x) + '`', l) for x in bids) or re.search(r'бриф\s+`[^`]*' + re.escape(os.path.basename(b)) + '`', l) for l in items): continue
             orphan.append(rel)
         if orphan: L.append(('⚠', 'бриф-сирота — живий бриф без свого пункту черги (рядок «Відкрите» з його id у першій клітинці або пункт «Відкладено»): ' + ' · '.join(orphan[:6]) + ' → рядок черги, або бриф закрито → archive/'))
         # AE S155 (Konst 18.11: «обери сам, що краще — нове чи старе»): бриф — за тригером CLAUDE.md ядра, не на кожен пункт (практика: тікета досить
@@ -870,9 +871,9 @@ def selftest():
         sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 'самері\n\nClaude-Session: https://claude.ai/code/session_T')
         return r
     Q10 = '## Відкрите\n| `AE-W` | x — бриф `docs/briefs/AE-W_brief.md` | 18.10.2026 | y |\n'
-    def mk_q(q):   # (10): не-Lens каркас + бриф AE-X за шаблоном
-        r = mk_nl(good_nl, q); os.makedirs(os.path.join(r, 'docs/briefs'))
-        open(os.path.join(r, 'docs/briefs/AE-X_brief.md'), 'w').write('# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n')
+    def mk_q(q, bf='docs/briefs/AE-X_brief.md'):   # (10): не-Lens каркас + бриф AE-X за шаблоном (bf — інша назва: QR_Lens_QRL11)
+        r = mk_nl(good_nl, q); os.makedirs(os.path.join(r, os.path.dirname(bf)), exist_ok=True)
+        open(os.path.join(r, bf), 'w').write('# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n')
         sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 'бриф\n\nClaude-Session: https://claude.ai/code/session_T'); return r
     def mk_br(named, new=False):   # AE S145 (В-370): самері — у main, код — на гілці claude/x; коміт гілки названо (чи ні) у самері main; new — у новому самері main (`_s2`, AE S146)
         r = mk_nl(good_nl); sh(r, 'git', 'branch', '-M', 'main'); sh(r, 'git', 'checkout', '-qb', 'claude/x')
@@ -939,6 +940,8 @@ def selftest():
         ('(10) id брифу в першій клітинці рядка «Відкрите» → без «сирота»', mk_q(Q10 + '| `AE-W` · `AE-X` | x | 18.10.2026 | y |\n'), '!бриф-сирота'),
         ('(10) пункт «Відкладено» з «бриф `шлях`» → без «сирота»', mk_q(Q10 + '\n## Відкладено свідомо\n- **довідник** — бриф `docs/briefs/AE-X_brief.md`\n'), '!бриф-сирота'),
         ('(10) «Відкладено» лише згадує шлях (без «бриф») → ⚠ бриф-сирота (зуб)', mk_q(Q10 + '\n## Відкладено свідомо\n- **щось** (крок 1, `docs/briefs/AE-X_brief.md`)\n'), 'бриф-сирота'),
+        ('(10) продукт: бриф `lens/QR_Lens_QRL11_brief.md`, у черзі `QRL-11` → без «сирота» (хибне QR CC-20, 06.12)', mk_q(Q10 + '| `QRL-11` | x | 18.10.2026 | y |\n', 'lens/QR_Lens_QRL11_brief.md'), '!бриф-сирота'),
+        ('(10) продукт: бриф `lens/QR_Lens_QRL11_brief.md`, у черзі лише `QRL-12` → ⚠ бриф-сирота (зуб)', mk_q(Q10 + '| `QRL-12` | x | 18.10.2026 | y |\n', 'lens/QR_Lens_QRL11_brief.md'), 'бриф-сирота'),
         ('(10) рядок «Відкрите» > 2000 знаків без шляху брифу → ⚠ «час для брифу» (зуб)', mk_nl(good_nl, '## Відкрите\n| `AE-W` | ' + 'x' * 2100 + ' | 18.10.2026 | y |\n'), 'без брифу — час для брифу'),
         ('(10) короткий рядок без брифу → тиша (AE S155: бриф за тригером, не на кожен пункт)', mk_nl(good_nl, '## Відкрите\n| `AE-W` | x | 18.10.2026 | y |\n'), '!без брифу'),
         ('(10) рядок «Відкрите» зі шляхом брифу → без «без брифу»', mk_nl(good_nl), '!без брифу'),
