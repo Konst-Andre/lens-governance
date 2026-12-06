@@ -53,13 +53,23 @@ def mark_path(): return os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc
 
 def heads_short(rs): return ' '.join(f'{os.path.basename(r)}@{hc.git(r, "rev-parse", "--short=7", "HEAD")}' for r in rs)
 
+def summ(r):
+    """Журнал сесії в репо r: живе самері (hc.latest_summary) — або журнал-бриф, названий явно `--journal <Репо>:<шлях>`
+    (EXAM-3R, REV-7 §5-б п.5: дитяча сесія веде журнал у брифі — EquipLens `PRO15-1`, 06.12 — і іспит казав «репо з самері не знайдено»).
+    Ім'я репо + відносний шлях, не абсолютний: іспит іде на знімку (worktree), де шлях до репо інший. EXAM_INJECT=jbrief — бриф не бачить."""
+    j = os.environ.get('LENS_EXAM_JOURNAL', '')
+    name, _, rel = j.partition(':')
+    if j and os.environ.get('EXAM_INJECT') != 'jbrief' and os.path.basename(r) == name and os.path.isfile(os.path.join(r, rel)):
+        return os.path.join(r, rel)
+    return hc.latest_summary(r)
+
 def subject(rs):
     """Репо, з якого новий агент стартує: продукт (не ядро) з живим самері; лише ядро — ядро."""
-    prod = [r for r in rs if not os.path.isdir(os.path.join(r, 'kernel')) and hc.latest_summary(r)]
-    return (prod or [r for r in rs if hc.latest_summary(r)] or [None])[0]
+    prod = [r for r in rs if not os.path.isdir(os.path.join(r, 'kernel')) and summ(r)]
+    return (prod or [r for r in rs if summ(r)] or [None])[0]
 
 def prompt(root, repo, rs, qs):
-    sm = hc.latest_summary(repo); st = hc.starter(open(sm, encoding='utf-8').read()) or '(стартового нема)'
+    sm = summ(repo); st = hc.starter(open(sm, encoding='utf-8').read()) or '(стартового нема)'
     q = '\n\n'.join(f'## {n}\n{t}' for n, t in qs)
     return (f"Ти — новий агент. Пам'яті попередньої сесії в тебе НЕМА: є лише репо в теці {root} (теки: {', '.join(os.path.basename(r) for r in rs)}).\n"
             f"Тобі щойно дали це стартове повідомлення:\n\n<<<\n{st.strip()}\n>>>\n\n"
@@ -258,7 +268,7 @@ def journal_only(rs, old):
         h = hc.git(r, 'rev-parse', 'HEAD')
         if h == h0: continue
         if subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', h0, h], capture_output=True).returncode: return False, 0
-        full = hc.latest_summary(r)
+        full = summ(r)
         rel = os.path.relpath(full, r) if full else ''
         if os.environ.get('EXAM_INJECT') == 'journal': n += 1; continue   # зуб: без розбору diff
         if not rel or hc.git(r, 'diff', '--name-only', h0, h).split('\n') != [rel]: return False, 0
@@ -391,6 +401,17 @@ def selftest():
     os.environ.pop('EXAM_INJECT'); os.environ.pop('LENS_EXAM_CMD'); os.environ.pop('LENS_EXAM_MARK')
     qs = questions()
     case('питання з файла: 6 блоків, останній — про суперечності', len(qs) == 6 and 'суперечить' in qs[-1][1])
+    # EXAM-3R (06.12): журнал сесії — у брифі, самері нема → `--journal <Репо>:<шлях>`
+    jd = tempfile.mkdtemp(prefix='hxj-'); jr = os.path.join(jd, 'Child'); os.makedirs(os.path.join(jr, 'lens'))
+    subprocess.run(['git', 'init', '-q', jr], check=True)
+    open(os.path.join(jr, 'lens/PRO15-1_brief.md'), 'w').write('# бриф\n## §0 ВІДКРИТЕ\n- крок 2\n')
+    case('EXAM-3R: бриф без --journal → репо не знайдено (як було)', subject([jr]) is None)
+    os.environ['LENS_EXAM_JOURNAL'] = 'Child:lens/PRO15-1_brief.md'
+    case('EXAM-3R: --journal Child:lens/PRO15-1_brief.md → журнал-бриф і є самері іспиту', subject([jr]) == jr and summ(jr).endswith('PRO15-1_brief.md'))
+    case('EXAM-3R: --journal на чуже репо → своє не підміняє', summ(r) == hc.latest_summary(r))
+    os.environ['EXAM_INJECT'] = 'jbrief'
+    case('зуб: EXAM_INJECT=jbrief → бриф не бачить (як до правки)', subject([jr]) is None)
+    os.environ.pop('EXAM_INJECT'); os.environ.pop('LENS_EXAM_JOURNAL'); shutil.rmtree(jd, ignore_errors=True)
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':
@@ -403,6 +424,7 @@ if __name__ == '__main__':
     if a[:1] == ['run']:
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
-        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort)]
+        if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
+        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku] [--effort medium] [--live] [--dry-run] | verdict <файл> [<корінь>] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py run [<корінь>] [--model haiku] [--effort medium] [--journal <Репо>:<шлях>] [--live] [--dry-run] | verdict <файл> [<корінь>] | state [<корінь>] | selftest'); sys.exit(2)
