@@ -301,6 +301,8 @@ def check_repo(repo, now=None):
         L.append(('✗', 'самері не знайдено (sessions/ або docs/summary/)')); return name, L
     text = open(os.path.join(repo, sm), encoding='utf-8').read()
     s0, st = section(text, r'^## §0'), starter(text)
+    sl = shallow_line(repo)   # REV-7 Д9
+    if sl: L.append(sl)
     L.append(('✓' if s0 else '✗', f'{sm}: §0 ' + ('є' if s0 else 'нема (заголовок «## §0 …»)')))
     L.append(('✓' if st else '✗', 'стартове повідомлення ' + ('є (блок text)' if st else 'нема — блок ```text у самері')))
     # (1-б) номер рішення двічі (AE S140: Fable і Opus паралельно в main взяли той самий В-348 — rebase злив обидва без конфлікту)
@@ -498,6 +500,21 @@ def hook_crashes(sid, path=None):
     last = [l for l in t.splitlines() if re.match(r'^\w*(Error|Exception)\b', l)][-1:] or ['?']
     return [('✗', f'гачки падали {n} раз(и) — останнє: {last[0][:160]} → {f}; виправ гачок + тест, рядок «пропуск» у журналі гачків, тоді очисти файл')]
 
+def hooklog_missing(log):
+    """REV-7 Д7 (аудит S61): лог спрацювань живе в /tmp і зникає з контейнером — «спрацювань не записано» читалось як «гачки мовчали».
+    route-remind пише рядок уже на першому ході сесії, тож порожньо = лог загинув або диспетчер не стояв → «не перевірено» (лічиться в печатці)."""
+    if os.environ.get('HC_INJECT') == 'hlog': return ('ⓘ', 'журнал гачків: спрацювань цієї сесії не записано (лог диспетчера порожній)')
+    return ('ⓘ', f'журнал гачків: не перевірено — логу спрацювань нема ({log or "/tmp/lens-hooks-<сесія>.tsv"}): контейнер скинуто чи диспетчер не стояв '
+                  '(route-remind пише рядок уже на першому ході) → вердикти гачків сесії — з журналу сесії руками')
+
+def shallow_line(repo):
+    """REV-7 Д9 (аудит S61): обрізаний клон — (9) свіжість брифу, (13б) стартове ⟂ §0 і (14) «id уже був» бачать лише вікно історії й мовчать
+    як «✓». → ⓘ «не перевірено» (лічиться в печатці). Практика — та сама, що doc_health M10–M11 (граничні коміти shallow)."""
+    if os.environ.get('HC_INJECT') == 'shallow' or git(repo, 'rev-parse', '--is-shallow-repository') != 'true': return None
+    n = git(repo, 'rev-list', '--count', 'HEAD') or '?'
+    return ('ⓘ', f'історія: не перевірено — клон обрізаний (shallow, у вікні {n} комітів): (9) свіжість брифів · (13б) стартове ⟂ §0 · (14) «id уже був» '
+                  'бачать лише вікно → git fetch --depth=1000 origin main, тоді ревізія ще раз')
+
 INFO_HOOKS = {'ctx-watch'}   # рядок лічильника контексту щоходу — інформація, вердикту не потребує (AE S144)
 
 def hooks_journal(repos):
@@ -507,7 +524,7 @@ def hooks_journal(repos):
     sta = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hooks', 'selftest_all.py')   # AE S143: фоновий прогін усіх selftest зі старту
     red = subprocess.run([sys.executable, sta, 'report'], capture_output=True, text=True).stdout.splitlines() if os.path.isfile(sta) else []
     crash = [(l[0], 'selftest: ' + l[2:]) for l in red if l[:1] in '✗⚠'] + hook_crashes(sid)   # ⚠ — плаваючий тест   # AE S143: впалий гачок мовчить — без цього рядка падіння виглядає як «нема що сказати»
-    if not log or not os.path.isfile(log): return crash + [('ⓘ', 'журнал гачків: спрацювань цієї сесії не записано (лог диспетчера порожній)')]
+    if not log or not os.path.isfile(log): return crash + [hooklog_missing(log)]
     rows = [l.split('\t') for l in open(log, encoding='utf-8', errors='replace') if l.strip()]
     by = {}
     for r in rows:
@@ -1142,6 +1159,14 @@ def selftest():
     mb = merged_branches(wk); bl = branch_lines([wk])
     rcases += [('(18) BR-1: влита гілка → лише вона (з власним комітом, main, поточна й свіжа ≡ main — ні)', [n for n, _ in mb] == ['old-merged']),
                ('(18) рядок ⚠ несе гілку, sha і дію конектора', bool(bl) and bl[0][0] == '⚠' and 'old-merged' in bl[0][1] and 'gh_branch delete' in bl[0][1])]
+    # REV-7 Д7 · Д9: лог гачків загинув → «не перевірено»; обрізаний клон → ⓘ «не перевірено», повний — тиша
+    sw = tempfile.mkdtemp(prefix='hc-shal-'); so = os.path.join(sw, 'o'); os.makedirs(so)
+    for c in (('init', '-q'), ('config', 'user.email', 't@t'), ('config', 'user.name', 't')): sh(so, 'git', *c)
+    for i in range(3): open(os.path.join(so, 'a'), 'w').write(str(i)); sh(so, 'git', 'add', '-A'); sh(so, 'git', 'commit', '-qm', f'c{i}')
+    sh(sw, 'git', 'clone', '-q', '--depth', '1', 'file://' + so, os.path.join(sw, 's'))
+    hl = hooklog_missing('/tmp/lens-hooks-none.tsv'); s_sh, s_full = shallow_line(os.path.join(sw, 's')), shallow_line(so)
+    rcases += [('REV-7 Д7: логу гачків нема → ⓘ «не перевірено» (лічиться в печатці; зуб HC_INJECT=hlog)', hl[0] == 'ⓘ' and 'не перевірено' in hl[1]),
+               ('REV-7 Д9: обрізаний клон → ⓘ «не перевірено» з вікном 1 коміт (зуб HC_INJECT=shallow); повний клон — тиша', bool(s_sh) and 'не перевірено' in s_sh[1] and 'вікні 1 ' in s_sh[1] and s_full is None)]
     os.environ.pop('LENS_REV_MARK'); os.environ.pop('LENS_EXAM_MARK', None)
     for name, ok in rcases:
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
