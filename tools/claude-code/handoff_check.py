@@ -444,6 +444,7 @@ def check_repo(repo, now=None):
     #     (і в `kernel/`: до 19.10 там був виняток ⚠ для спільного файла брифів — розпилено, AE S94); свіжість — після останньої правки брифу є коміти, що змінили
     #     не лише .md, — ⚠ «відстає на N» (світ: stale-cli, Doc Drift Detector — історія git документа ⟂ коду, 19.10.2026; нагадування на коміт —
     #     hooks/brief-guard.sh). Сліпа пляма (та сама у світі): будь-яка правка брифу робить його «свіжим», навіть не в «Коротко».
+    lag = []
     for p in sorted(glob.glob(os.path.join(repo, '**', '*.md'), recursive=True)):
         rel = os.path.relpath(p, repo).replace(os.sep, '/')
         if not re.search(r'(^|/)briefs/[^/]+\.md$|_brief\.md$|BRIEF[^/]*\.md$', rel) or rel.startswith('archive/') or '/archive/' in rel or 'templates/' in rel: continue
@@ -465,7 +466,9 @@ def check_repo(repo, now=None):
         if last:
             n = sum(1 for c in git(repo, 'log', '--format=%H', f'{last}..HEAD').split() if any(f and not f.lower().endswith(NOT_CODE) and hit(f) for f in git(repo, 'show', '--name-only', '--format=', c).split('\n'))
                     and not re.search(r'бриф\s*:', git(repo, 'log', '-1', '--format=%B', c), re.I))   # «бриф: …» у коміті — брифи розглянуто свідомо (як brief-guard); AE S94: код BRIEF-2 робив «відсталим» бриф ARCH-1
-            if n: L.append(('⚠', f'бриф {rel} відстає: {n} коміт(ів) ' + ('його предмета' if subj else 'коду (предмет не названо — додай у шапку «стежить за: `шлях`»)') + ' після його останньої правки — §0 «Коротко» і «Кроки» ще «як є»?'))
+            if n: lag.append(f'{rel} ({n} коміт(ів) ' + ('його предмета' if subj else 'коду — предмет не названо: «стежить за: `шлях`» у шапку') + ')')
+    if lag:   # REV-7 Ш (аудит S61): ⚠ на кожен бриф щоревізії — шум; один рядок з переліком
+        L.append(('⚠', f'бриф відстає — {len(lag)}: ' + ' · '.join(lag[:6]) + (f' (+{len(lag) - 6})' if len(lag) > 6 else '') + ' — коміти після останньої правки брифу; §0 «Коротко» і «Кроки» ще «як є»?'))
     # (10) черга ≡ брифи (Konst AE S151, 17.11.2026: «для кожного пункту черги вкажемо посилання на бриф… щоб такого більше не траплялося»).
     #      Урок: бриф AE-AI жив без свого пункту — шлях до нього стояв лише в чужих рядках (AE-SCN, «Відкладено»), і маршрут його не побачив.
     #      (а) бриф-сирота: id живого брифу (`<id>_brief.md`, у ядрі `Lens_<id>_brief.md`) не стоїть у першій клітинці рядка «Відкрите»
@@ -628,7 +631,11 @@ T_CHECKS = [('ui-guard', 'ui-guard'), ('commit-gate', 'commit-gate'), ('commit_f
             ('чек-лист очей', 'ui-review-gate'), ('огляд', 'ui-review-gate'), ('review-remind', 'review-remind'), ('memory-guard', 'memory-guard'),
             ('handoff-remind', 'handoff-remind'), ('plan-web', 'plan-web'), ('рецепт як закон', 'plan-web'), ('план без світу', 'plan-web'),
             ('konst-miss', 'konst-miss'), ('ui_lint', 'ui_lint'), ('handoff_check', 'handoff_check'), ('Lens_validate', 'Lens_validate'),
-            ('гейт `--', 'Lens_validate'), ('doc_health', 'doc_health'), ('env_check', 'env_check'), ('frame_check', 'frame_check')]
+            ('гейт `--', 'Lens_validate'), ('doc_health', 'doc_health'), ('env_check', 'env_check'), ('frame_check', 'frame_check'),
+            # REV-7 Ш (аудит S61: 7 гачків падали в «інше»)
+            ('route-remind', 'route-remind'), ('promise-guard', 'promise-guard'), ('konst-yes', 'konst-miss'), ('konst-word', 'konst-miss'),
+            ('rules-guard', 'rules-guard'), ('rejected-guard', 'rejected-guard'), ('brief-guard', 'brief-guard'), ('env-remind', 'env-remind'),
+            ('run-guard', 'run-guard'), ('ctx-watch', 'ctx-watch'), ('`held`', 'held'), ('held ', 'held')]
 T_COLS = [('справжніх', r'справжн\w*|влучне', False), ('хибних', r'хибн\w*', False), ('пропусків агента', r'пропуск\w*\s+(?:агента|очей\s*\(мій)', False),
           ('пропусків Konst', r'пропуск\w*(?:\s+очей)?\s+konst', False), ('еволюцій', r'еволюці\w*', True)]
 def journal_tally(paths):
@@ -648,12 +655,30 @@ def journal_tally(paths):
                     out[key][col] += int(x.group(1)) if x else 1
     return out
 
+_IDS = {}
+def warn_own(repo, t, rows=None, ids=None, today=None):
+    """REV-7 Д5б (вирок Konst 06.12 — «один реєстр, без ✗»): ⚠ ревізії — через той самий реєстр, що ⚠ старту (`tools/claude-code/WARN_OWNERS.md`,
+    warn_owner.judge): власник → «→ `ID` (до …)»; ⓘ-рядок з «до» ≤ 30 дн. → ⓘ (свідома тиша шуму, не назавжди — REV-7 Ш); без власника — лишається ⚠
+    з позначкою, не ✗ (переїзд не зупиняє). → (знак, текст)."""
+    if os.environ.get('HC_INJECT') == 'own': return '⚠', t
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import warn_owner as wo, datetime as dt
+        k = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+        if rows is None: rows = wo.registry(k, os.path.basename(repo))
+        if ids is None: ids = _IDS.setdefault(repo, wo.open_ids(k, repo))
+        st, note = wo.judge(t, rows, ids, today or dt.date.today())
+    except Exception: return '⚠', t
+    if st == 'ok': return '⚠', f'{t} → {note}'
+    if st == 'info': return 'ⓘ', f'{t} — прийнято: {note}'
+    return '⚠', t + (' · без власника (`tools/claude-code/WARN_OWNERS.md`)' if note.startswith('без власника') else f' · {note}')
+
 def report(repos):
     bad = False
     for r in repos:
         name, L = check_repo(r)
         print(f'— {name}')
         for s, t in L:
+            if s == '⚠': s, t = warn_own(os.path.abspath(r), t)   # REV-7 Д5б
             print(f'  {s} {t}'); bad |= s == '✗'
     a = attachments([os.path.abspath(r) for r in repos]); c = compactions([os.path.abspath(r) for r in repos]); i_ = ideas_trace([os.path.abspath(r) for r in repos])
     if a or c or i_: print('— сесія')
@@ -990,7 +1015,7 @@ def selftest():
         ('бриф за шаблоном, код після нього з «бриф: без змін — …» → без «відстає»', mk(good, {'lens/X_brief.md': '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'}, code_after='бриф: без змін — інший пункт'), '!відстає'),
         ('бриф за шаблоном, код після нього → ⚠ «відстає» (BRIEF-2)', mk(good, {'lens/X_brief.md': '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'}, code_after=True), 'відстає'),
         ('REV-3: «стежить за: `site/` — пояснення `tools/`», код лише в tools/ → без «відстає» (шлях після « — » — не предмет)', mk(good, {'lens/X_brief.md': '# X\n> стежить за: `site/` · `worker/*.js` — пояснення, а не предмет: `tools/`\n' + '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'[4:]}, code_after=True), '!відстає'),
-        ('REV-3: «стежить за: `tools/`», код у tools/ → ⚠ «відстає» «його предмета» (зуб)', mk(good, {'lens/X_brief.md': '# X\n> стежить за: `tools/`\n' + '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'[4:]}, code_after=True), 'відстає: 1 коміт(ів) його предмета'),
+        ('REV-3: «стежить за: `tools/`», код у tools/ → ⚠ «відстає» «його предмета» (зуб)', mk(good, {'lens/X_brief.md': '# X\n> стежить за: `tools/`\n' + '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'[4:]}, code_after=True), '(1 коміт(ів) його предмета)'),
         ('REV-3: без рядка — шлях з §0 `lens/A.md`, код у tools/ → без «відстає»', mk(good, {'lens/X_brief.md': '# X\n## §0 Коротко\n- **Стан:** a · `lens/A.md`\n- **Далі:** b\n- **Чекає Konst:** c\n'}, code_after=True), '!відстає'),
         ('REV-3: «стоїть до: 31.12.2099» → тиша до дати', mk(good, {'lens/X_brief.md': '# X\n> стоїть до: 31.12.2099\n' + '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'[4:]}, code_after=True), '!відстає'),
         ('REV-3: «стоїть до: 01.01.2020» (минуло) → ⚠ «відстає» (зуб)', mk(good, {'lens/X_brief.md': '# X\n> стоїть до: 01.01.2020\n' + '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'[4:]}, code_after=True), 'відстає'),
@@ -1207,6 +1232,18 @@ def selftest():
     mb = merged_branches(wk); bl = branch_lines([wk])
     rcases += [('(18) BR-1: влита гілка → лише вона (з власним комітом, main, поточна й свіжа ≡ main — ні)', [n for n, _ in mb] == ['old-merged']),
                ('(18) рядок ⚠ несе гілку, sha і дію конектора', bool(bl) and bl[0][0] == '⚠' and 'old-merged' in bl[0][1] and 'gh_branch delete' in bl[0][1])]
+    # REV-7 Д5б · Ш: ⚠ ревізії через реєстр власників; гачки в tally
+    import datetime as _dt
+    Rr = lambda key, own, a='01.12.2026', b='20.12.2026': {'rx': re.compile(key), 'key': key, 'owner': own, 'since': _dt.date(*map(int, reversed(a.split('.')))), 'until': _dt.date(*map(int, reversed(b.split('.'))))}
+    T6 = _dt.date(2026, 12, 6); W = 'кандидат у бриф — пункт тягнеться ≥ 2 сесії: GAL-1 (13 самері)'
+    o1 = warn_own('/x/P', W, [Rr('кандидат у бриф', 'ⓘ брифи — після GAL-1')], set(), T6)
+    o2 = warn_own('/x/P', W, [Rr('кандидат у бриф', '`ROT-1` — сесія P')], {'ROT-1'}, T6)
+    o3 = warn_own('/x/P', W, [], set(), T6)
+    rcases += [('REV-7 Д5б: ⚠ ревізії з ⓘ-рядком реєстру → ⓘ «прийнято» (зуб HC_INJECT=own)', o1[0] == 'ⓘ' and 'прийнято' in o1[1]),
+               ('REV-7 Д5б: власник `ID` відкритий → ⚠ «→ `ROT-1` (до 20.12)»; без власника → ⚠ з позначкою, не ✗', o2 == ('⚠', W + ' → `ROT-1` (до 20.12)') and o3[0] == '⚠' and 'без власника' in o3[1])]
+    tj = os.path.join(tf, 'tally.md'); open(tj, 'w').write('| 06.12 | P S1 | `route-remind` 2 · `held` 1 | **хибне 1** | x |\n')
+    tg2 = journal_tally([tj])
+    rcases += [('REV-7 Ш: tally — route-remind і held мають свій рядок, не «інше»', 'route-remind' in tg2 and 'інше' not in tg2)]
     # REV-7 Д3б (21): 💡 без сліду й слова Konst без коміту — лічильники ⓘ «не перевірено»
     def jl(rows):
         f = os.path.join(tf, f'id{len(rows)}{abs(hash(str(rows))) % 9999}.jsonl'); open(f, 'w').write(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in rows)); return f
