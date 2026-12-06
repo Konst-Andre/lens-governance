@@ -134,10 +134,11 @@ BLOCK_HINT = {'claim-no-hash': "заява дії — лише з хешем к�
               'no-line': "профіль «ЗВІТ»: перед маркером — рядок «пам'ять: <коміт> (самері §0 · доми)» або «пам'ять: нового нема»",
               'none-dirty': "«нового нема» — лише коли дерево чисте й HEAD на GitHub: закоміть і запуш або назви коміт",
               'no-sha': "у рядку «пам'ять: …» — хеш коміту або «нового нема»", 'fake-sha': "хеш у «пам'ять: …» — з git, не з голови"}
+CLAIM_BLOCK = False   # запобіжник Г1 спрацював (EquipLens S62, 06.12 ранок): «заява = доказ» — 2 хибні за 2 ходи (md5 прев'ю як коміт) → назад у тінь; «пам'ять» — 0 хибних, лишається в блоці
 def proof_gap(d):
     """REV-7 Г1 (рішення агента за дорученням Konst 06.12, EquipLens S62): судді тіні В-377 — у блок. → причина або None."""
     if INJ == '6': return None
-    for name, fn in (('пам\'ять', mem_verdict), ('заява = доказ', claim_verdict)):
+    for name, fn in (('пам\'ять', mem_verdict),) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
         v = fn(d)
         if v: return (f"Ворота «{name}» (В-377 · REV-7 Г1, з тіні в блок 06.12.2026): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}. "
                       f"Хибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`kernel/Lens_REV-7_brief.md` Г1).")
@@ -162,7 +163,7 @@ PUSHED = re.compile(r"(?<![\w-])(?<!не )запушив", re.I)
 PAST = re.compile(r"у\s+ході\s+\d+|(?<![\w-])S\d{2,3}(?![\w-])", re.I)   # «у ході 4 записав», «S145: додав» — історія, не заява цього ходу
 ANYHASH = re.compile(r"(?<![\w/#.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)([0-9a-f]{7,12}|[0-9a-f]{40})(?![\w/.-])")   # і літера, і цифра: не число, не слово
 TICKHASH = re.compile(r"`([0-9a-f]{7,12}|[0-9a-f]{40})`")   # у бектиках — будь-який (S147: ≈ 4 % коротких хешів — самі цифри, голими їх не впізнати)
-DIGEST = re.compile(r"(?i)\b(md5|sha-?1|sha-?256|crc32?)\b[^0-9a-f`\n]{0,24}`?[0-9a-f]{7,64}`?")   # EquipLens S62: md5 сторінки прев'ю (`180506db8014`) — не коміт; хибне «хеш з голови»
+DIGEST = re.compile(r"(?i)\b(md5|sha-?1|sha-?256|crc32?)\b[^0-9a-f`\n]{0,24}`?[0-9a-f]{7,64}`?|`?[0-9a-f]{7,64}`?(?=[^`\n]{0,24}\b(md5|sha-?1|sha-?256|crc32?)\b)")   # EquipLens S62: md5 сторінки прев'ю (`180506db8014`) — не коміт; хибне «хеш з голови»
 def hashes(body): body = DIGEST.sub(' ', body); return list(dict.fromkeys(TICKHASH.findall(body) + ANYHASH.findall(body)))[:10]
 REF = re.compile(r"`(?:([A-Za-z][\w.-]*):)?((?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]{1,8}):(\d+)(?:[-–]\d+)?`")
 MLINE = re.compile(r"(?mi)^[\s>*_`-]*пам['’ʼ]ять\s*[:—-]\s*(.+)$")
@@ -286,6 +287,7 @@ def selftest_claim():
         v = fn(D(msg, **k)); got = v[0] if v else None
         cases.append((name + ('' if got == want else f' (вийшло: {got})'), got == want))
     C, M = claim_verdict, mem_verdict
+    cases.append(('S62: значення, за яким слідує «md5», — не хеш коміту', hashes('`abc1234def0` — це md5 сторінки') == []))
     cases.append(('S62: md5 прев\'ю після слова «md5» — не хеш коміту', hashes('md5 `180506db8014` ≡ на обох; коміт `a6def7e`') == ['a6def7e']))
     cases.append(('фікстура: новий хеш — з літерою й цифрою (хеш із самих цифр голим не впізнати — плаваючий AE S151)', bool(ANYHASH.fullmatch(new))))
     c('claim: дії нема, хешу нема → тиша', C, 'План: зроблю наступним ходом.', None)
@@ -370,7 +372,7 @@ def selftest_block():
     j = os.path.join(T, 'J.md'); open(j, 'w').write('| дата | рядок |\n|---|---|\n')
     os.environ.update(LENS_ROOT=root, LENS_JOURNAL=j, LENS_MARK_DIR=T)
     D = lambda m: {'last_assistant_message': m, 'session_id': 'blk'}
-    out = [('Г1 блок: «записав» без хешу → block', proof_gap(D("Записав у бриф.\nпам'ять: нового нема")) is not None),
+    out = [('Г1: «записав» без хешу — суддя заяв у тіні (S62) → тиша', proof_gap(D("Записав у бриф.\nпам'ять: нового нема")) is None),
            ('Г1 блок: відповідь без рядка «пам\'ять: …» → block', proof_gap(D(f'План: наступним ходом.')) is not None),
            ('Г1 блок: «✅» + новий хеш + рядок пам\'яті → тиша', proof_gap(D(f"✅ `{h}`\nпам'ять: {h} (самері)")) is None),
            ('Г1 блок: план без дій + «пам\'ять: нового нема», дерево чисте → тиша', proof_gap(D("План: зроблю наступним ходом.\nпам'ять: нового нема")) is None),
