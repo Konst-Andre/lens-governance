@@ -340,7 +340,9 @@ def queue_behind(root):
     ids = [i for i, _ in queue_open(open(q, encoding='utf-8').read())]
     txt = open(os.path.join(root, sm), encoding='utf-8', errors='replace').read()
     return [('M6', sm, f'`{i}` закрито в самері, у черзі ({os.path.relpath(q, root)}) — відкритий') for i in ids
-            if re.search(r'`' + re.escape(i) + r'`\**\s*[·—–-]?\s*(✅|закрит)', txt)]
+            if re.search(r'`' + re.escape(i) + r'`\**\s*[·—–-]?\s*(✅|закрит(?:о|ий|а|і)(?!\w))', txt)]
+    # QR CC-21 06.12.2026: основа «закрит» ловила план («`QRL-23` — закриття: …», «закрити») — хибне ⚠ щостарту. Цілі форми, як ключові слова
+    # GitHub (close · closes · closed — docs.github.com «Linking a pull request to an issue», 06.12.2026); замір на 41 самері QR + ядра: губить лише «закриття» 1 · «закрити» 1
 
 
 def queue_ceiling(root):
@@ -587,7 +589,9 @@ def selftest():
              ('M5: шлях від теки документа → ✓', {'docs/a/b.md': 'поруч — `c/d.md`\n', 'docs/a/c/d.md': 'x'}, '✓', ''),
              ('M5: блок коду, розділ історії, Репо:шлях, гола назва, DECISIONS → ✓', {'README.md': '```\n`tools/x/y.py`\n```\n## Переїзд — старий шлях\n`old/a.md`\n## Далі\n`QR-Lens:tools/q.py` · `gone.py`\n', 'docs/DECISIONS.md': '`tools/dead/z.py`\n'}, '✓', ''),
              ('M6: `AE-X` ✅ у самері, у черзі відкритий → ⚠', {'docs/CHERGA.md': Q, 'docs/summary/P_SUMMARY_2026-10-18.md': '## §0\n- `AE-X` ✅ зроблено\n'}, '⚠', 'черга відстала від самері 1'),
-             ('M6: «`AE-X`: підкрок ✅» і закритий у черзі `AE-Y` → ✓', {'docs/CHERGA.md': Q.replace('| `AE-Y` | y | ' + D + ' | z |', '| `AE-Y` | y | закрито | z |'), 'docs/summary/P_SUMMARY_2026-10-18.md': '## §0\n- `AE-X`: знімок ✅\n- `AE-Y` ✅\n'}, '✓', '')]
+             ('M6: «`AE-X`: підкрок ✅» і закритий у черзі `AE-Y` → ✓', {'docs/CHERGA.md': Q.replace('| `AE-Y` | y | ' + D + ' | z |', '| `AE-Y` | y | закрито | z |'), 'docs/summary/P_SUMMARY_2026-10-18.md': '## §0\n- `AE-X`: знімок ✅\n- `AE-Y` ✅\n'}, '✓', ''),
+             ('M6: «`AE-X` — закриття: …» і «`AE-X` — закрити» (план, не стан) → ✓', {'docs/CHERGA.md': Q, 'docs/summary/P_SUMMARY_2026-10-18.md': '## §0\n- `AE-X` — закриття: чекаємо файл\n- `AE-X` — закрити після PR\n'}, '✓', ''),
+             ('M6: «`AE-X` — закрито» → ⚠', {'docs/CHERGA.md': Q, 'docs/summary/P_SUMMARY_2026-10-18.md': '## §0\n- `AE-X` — закрито 06.12\n'}, '⚠', 'черга відстала від самері 1')]
     QH = '## Відкрите\n| id | предмет | відкрито | умова |\n|---|---|---|---|\n'; QT = '\n-----\n## Відкладено\n| `AE-Z` | старе | 01.01.2020 | x |\n'
     cases += [('M17: злитий пункт «`AE-P` · `AE-H`» 40 дн. → ⚠ (AE S156: був невидимий)', {'docs/CHERGA.md': QH + f'| `AE-P` · `AE-H` | x | {OLD} | y |' + QT}, '⚠', 'черга: вік · стеля · довгий рядок 1'),
               ('M17: рядок 2100 знаків → ⚠', {'docs/CHERGA.md': QH + f'| `AE-L` | {"ж" * 2100} | {D} | y |' + QT}, '⚠', 'черга: вік · стеля · довгий рядок 1'),
