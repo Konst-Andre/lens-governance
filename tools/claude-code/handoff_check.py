@@ -459,7 +459,20 @@ def check_repo(repo, now=None):
         else:
             n_main = git(repo, 'rev-list', '--count', 'origin/main..HEAD')
             if n_main and n_main != '0': L.append(('ⓘ', f'у main нема {n_main} комітів (лише гілка сесії) — так задумано?'))
+    if not is_kernel:
+        kd_ = kernel_debt(text)
+        if kd_: L.append(kd_)
     return name, L
+
+KDEBT = re.compile(r'(?i)ядр\w*[^|\n]{0,80}?кандидат|кандидат[^|\n]{0,80}?ядр\w*')
+KDEBT_OK = re.compile(r'lens-governance@[0-9a-f]{7}|`[A-ZА-ЯІЇЄ][A-ZА-ЯІЇЄ0-9]*-[A-ZА-ЯІЇЄ0-9]+`|Lens_[A-Za-z0-9-]+_brief|HOOK_JOURNAL|Lens_governance_CHERGA')
+def kernel_debt(text):
+    """(20) REV-7 Д4 (EquipLens S62): рядок самері продукту «ядро … кандидат» без сліду в ядрі (`lens-governance@sha`, id черги ядра, бриф ядра,
+    журнал гачків) → ✗: борг «до ядра» зникає разом із самері, коли воно йде в архів. → (знак, текст) або None."""
+    if os.environ.get('HC_INJECT') == 'kdebt': return None   # зуб selftest
+    bad = [l.strip()[:90] for l in text.splitlines() if l.startswith('|') and KDEBT.search(l) and not KDEBT_OK.search(l)]
+    if not bad: return None
+    return ('✗', f'(20) борг «до ядра» лише в самері продукту — {len(bad)}: «{bad[0]}…» → рядок у ядрі (черга `kernel/Lens_governance_CHERGA.md`, бриф чи журнал гачків) і вказівник `lens-governance@sha` / id у рядку самері (REV-7 Д4)')
 
 
 def hook_crashes(sid, path=None):
@@ -1049,6 +1062,10 @@ def selftest():
     trc = os.path.join(tf, 'trc.jsonl'); open(trc, 'w').write(cb + cb)
     rc1 = mk_nl(good_nl.replace('- далі', '- стиснення 1: переказ ✓; далі')); rc2 = mk_nl(good_nl.replace('- далі', '- Стиснення 1 · стиснення 2: переказ ✓; далі'))
     c1, c2 = compactions([rc1], trc), compactions([rc2], trc)
+    rcases += [('(20) Д4: «ядро: кандидат» без сліду в ядрі → ✗ (зуб HC_INJECT=kdebt)', (kernel_debt('| 3 | правило — кандидат у ядро, запишу потім | x |\n') or ('',))[0] == '✗'),
+               ('(20) Д4: той самий рядок з `lens-governance@abc1234` → тиша', kernel_debt('| 3 | правило — кандидат у ядро | `lens-governance@abc1234` |\n') is None),
+               ('(20) Д4: кандидат з id черги ядра `HOOK-FIX` → тиша', kernel_debt('| 3 | кандидат журналу ядра → `HOOK-FIX` |\n') is None),
+               ('(20) Д4: «кандидат» без ядра → тиша', kernel_debt('| 3 | кандидат на вирок Konst |\n') is None)]
     rcases += [('(19) Д3: 2 стиснення, у самері 1 рядок → ✗ (зуб HC_INJECT=compact)', bool(c1) and c1[0] == '✗' and 'стиснення 2' in c1[1]),
                ('(19) Д3: 2 стиснення, у самері 2 рядки → ✓', bool(c2) and c2[0] == '✓'),
                ('(19) Д3: стиснень нема → тиша', compactions([rc1], os.path.join(tf, 'tr0.jsonl')) is None)]
