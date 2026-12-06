@@ -1196,6 +1196,26 @@ def _q_ids(txt):
     return out
 
 
+def queue_stray(txt):
+    """(д) CQ-3 (08.10.2026; виконано 06.12.2026, REV-7 §5-б п.4): рядок таблиці з `id` у 1-й чи 2-й комірці поза розділом
+    «## Відкрите» (і не «закрито») — лічильник стелі його не бачить (подія 08.10: `SUM-1`, `MOD-2`, `AUD-4` після «Склад пакетів»,
+    стеля показувала 3 замість 5). Розділ, у заголовку якого «не рахуються» чи «карта кроків», — пропуск (члени пакетів, кроки).
+    Без розділу «## Відкрите» черга цілком рахується queue_open → тиша. Готового лінтера на це нема (markdownlint — комірки, не розділи;
+    пошук 06.12.2026) → своє правило гейта. → [id]."""
+    if '## Відкрите' not in txt: return []
+    out, stack = [], []
+    for l in txt.splitlines():
+        h = re.match(r'(#{1,6})\s+(.*)', l)
+        if h:
+            n = len(h[1]); stack = [x for x in stack if x[0] < n] + [(n, h[2])]; continue
+        if not l.startswith('|') or '| закрито |' in l: continue
+        if any('Відкрите' in t or re.search(r'не рахуються|карта кроків', t, re.I) for _, t in stack): continue
+        cells = [c.strip() for c in l.strip().strip('|').split('|')]
+        m = next((re.fullmatch(Q_ID, c) for c in cells[:2] if re.fullmatch(Q_ID, c)), None)
+        if m: out.append(m.group(0).strip('`'))
+    return out
+
+
 def g17(root, qpath):
     """G17 — цілісність черги (IDX-11, GATE 06.10.2026; влито kernel/check_cherga.py).
     (а) стеля — відкриті пункти й вік (Q_MAX · Q_AGE, CQ-1) → ⚠;
@@ -1204,7 +1224,8 @@ def g17(root, qpath):
         (закритий пункт можна прибрати, але його `id` лишається в рядку, що його закрив, або в «Знято»);
         без git — ⓘ «не перевірено» (Project: tar без .git);
     (г) план із кроками `| **N** |` (черга продукту) — крок без рядка → ✗; черга без плану — не судиться;
-    (ґ) рядок відкритого пункту довший за Q_ROW → ⚠ «винести в бриф/план» (BRIEF-1) — черга ядра (G17) і продуктів (G14)."""
+    (ґ) рядок відкритого пункту довший за Q_ROW → ⚠ «винести в бриф/план» (BRIEF-1) — черга ядра (G17) і продуктів (G14);
+    (д) рядок черги з `id` поза «## Відкрите» → ⚠ (CQ-3; розділи «не рахуються» / «карта кроків» — пропуск)."""
     print('\n[G17] цілісність черги — стеля · дублі · загублені id (IDX-11)')
     if not os.path.exists(qpath):
         warn(f'черги немає: {qpath}'); return
@@ -1216,6 +1237,8 @@ def g17(root, qpath):
              f'({" ".join(old)}) — спершу виконати, розрізати або відкласти з датою (CQ-1)')
     else:
         ok(f'відкритих {len(q)} (стеля {Q_MAX}), старших за {Q_AGE} дн. нема')
+    for i in queue_stray(txt):   # (д) CQ-3
+        warn(f'`{i}` — рядок черги поза «## Відкрите»: стеля його не рахує — перенеси в «Відкрите» або закрий (CQ-3)')
     q_long(txt)   # (ґ) рядок > Q_ROW → бриф (BRIEF-1 (в); брифи ядра — kernel/Lens_<id>_brief.md, з 19.10)
     ids = _q_ids(txt)
     dup = sorted({i for i in ids if ids.count(i) > 1})
@@ -1451,6 +1474,19 @@ def html(path):
 def main():
     if len(sys.argv) < 2:
         print(__doc__); sys.exit(2)
+    if sys.argv[1] == 'selftest':   # зуби окремих правил гейта на фікстурах (CQ-3 G17 (д), 06.12.2026); LV_INJECT=stray — суддя сліпий → ✗
+        base = "# Ч\n\n## Відкрите\n\n| id | що | дата |\n|---|---|---|\n| `A-1` | а | 01.12.2026 |\n"
+        T = [('G17 (д): рядок у «Відкрите» → тиша', base, []),
+             ('G17 (д): рядок поза «Відкрите» → ⚠', base + "\n## Склад пакетів\n\n| `B-2` | б | 01.12.2026 |\n", ['B-2']),
+             ('G17 (д): розділ «не рахуються» → тиша', base + "\n## Члени пакетів (не рахуються)\n\n| `C-3` | в |\n", []),
+             ('G17 (д): «закрито» поза «Відкрите» → тиша', base + "\n## Архів\n\n| `D-4` | г | закрито |\n", []),
+             ('G17 (д): черга без «## Відкрите» → тиша', "| `E-5` | е |\n", []),
+             ('G17 (д): карта кроків усередині «Відкрите» → тиша', base + "\n### A-1 · карта кроків\n\n| `A-1` | **1** | крок |\n", [])]
+        bad = 0
+        for n, t, want in T:
+            got = [] if os.environ.get('LV_INJECT') == 'stray' else queue_stray(t); good = got == want; bad += not good
+            print(('✓ ' if good else '✗ ') + n + ('' if good else f' (вийшло {got})'))
+        print(f'─── Lens_validate selftest: {len(T) - bad}/{len(T)} ───'); sys.exit(1 if bad else 0)
     if sys.argv[1] == '--gov':
         args = sys.argv[2:]
         while '--live' in args:
