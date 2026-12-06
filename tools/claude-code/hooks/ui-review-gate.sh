@@ -2,7 +2,7 @@
 # живе доки: UI-кроки (HTML/CSS) комітить агент Claude Code. Дім — lens-governance:tools/claude-code/hooks/ (черга ядра HOOK-2 п.4).
 # «Огляд UI — ДО коміту, не після» (урок QR-Lens CC-5, 09.10.2026: review-remind нагадував після `commit && push` — зміна вже в проді;
 # агент перевірив поведінку, а не вигляд результату дії; мок тесту знав лише очікувані кінці → картка висіла двічі).
-#   gate  — PreToolUse (Bash з `git commit`): у репо коміту змінено .html/.htm/.css, файл примірки shots/**/fit_* (AE S127) або JS (.js / .mjs) поза tools/ · docs/ · test/ · tests/ · .claude/ · .github/ з НОВИМ текстом людині (AE S133, UI-VOICE: рядок у лапках, ≥ 2 слова кирилицею; проти HEAD, разом з новими файлами), а позначки
+#   gate  — PreToolUse (Bash з `git commit`): у репо коміту змінено .html/.htm/.css, файл примірки shots/**/fit_* (AE S127), JS сторінки примірки shots/**/*.js, що не тягне playwright (REV-7 Г6; суддя з playwright — тиша) або JS (.js / .mjs) поза tools/ · docs/ · test/ · tests/ · .claude/ · .github/ з НОВИМ текстом людині (AE S133, UI-VOICE: рядок у лапках, ≥ 2 слова кирилицею; проти HEAD, разом з новими файлами), а позначки
 #           огляду САМЕ ЦЬОГО диффу нема → deny з чек-листом. Будь-яка нова правка UI після позначки міняє дифф → знову deny.
 #   done  — `bash ui-review-gate.sh done "<що переглянуто>" [тека репо]` (відмова gate дає готову команду з текою репо коміту) → позначка /tmp/lens-uireview-<хеш диффу> (рядок ≥ 40 знаків:
 #           які стани, які теми, що бачить людина після дії). Самоствердження, але в потрібну мить і по конкретному диффу.
@@ -55,12 +55,15 @@ def git(top, *a, raw=False):
 # з двома й більше словами кирилицею (текст людині: повідомлення, підказка, порада). Коментарі зрізано; код без людського тексту — тиша.
 HUMAN = re.compile("['\"`][^'\"`\\n]*[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[\\s,.:;—–-]+[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[^'\"`\\n]*['\"`]")
 SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/")   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
+NODE_TOOL = re.compile(r"require\(\s*['\"]playwright|from\s+['\"]playwright")   # Node-прилад (суддя, знімальник): код сторінки playwright не тягне
 def human_js(top):
     out = []
     for f in sorted(set(git(top, "diff", "HEAD", "--name-only", "--", "*.js", "*.mjs").splitlines()) | set(git(top, "ls-files", "--others", "--exclude-standard", "--", "*.js", "*.mjs").splitlines())):
         if not f or SKIP_JS.search(f): continue
         p = os.path.join(top, f)
         if not os.path.isfile(p): continue
+        if NODE_TOOL.search(open(p, encoding="utf-8", errors="replace").read()): continue   # REV-7 Г6 (EquipLens S62): суддя примірки тягне playwright — його рядки йдуть у консоль, не людині
+        if re.search(r"(^|/)shots/", f): out.append(f); continue   # Г6 навпаки: код сторінки примірки (fx_*.js, ph_*.js — make.py вклеює в сторінку) — вигляд, навіть без тексту (S62: плита Кс2 зсунута, гачок мовчав)
         tracked = bool(git(top, "ls-files", "--", f))
         lines = [l[1:] for l in git(top, "diff", "-U0", "HEAD", "--", f).splitlines() if l.startswith("+") and not l.startswith("+++")] if tracked else open(p, encoding="utf-8", errors="replace").read().splitlines()
         if any(HUMAN.search(re.sub(r"/\*.*?(\*/|$)|//.*$", "", l)) for l in lines): out.append(f)
@@ -384,6 +387,13 @@ if mode == "selftest":
         say(gate(ev("git add -A && git commit -m x")) is None, "кирилиця лише в коментарі JS → тиша")
         open(f"{tmp}/tools/t.js", "w").write("console.log('✓ усі перевірки пройшли');\n"); open(f"{tmp}/site/r.js", "w").write("const x = 1;\n")
         say(gate(ev("git add -A && git commit -m x")) is None, "текст у приладі tools/*.js → тиша")
+        os.makedirs(f"{tmp}/site/shots", exist_ok=True); open(f"{tmp}/site/shots/x_head.js", "w").write("const { chromium } = require('playwright');\nconsole.log('✗ плита розходиться з коробкою');\n")
+        say(gate(ev("git add -A && git commit -m x")) is None, "Г6: суддя примірки (тягне playwright) з кирилицею в консолі → тиша")
+        open(f"{tmp}/site/shots/x_head.js", "w").write("const m = 'плита розходиться з коробкою';\n")
+        say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: той самий файл без playwright (код сторінки) → огляд")
+        open(f"{tmp}/site/shots/x_head.js", "w").write("lp.className = 'ph-lzp';\n")
+        say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: код сторінки примірки shots/*.js без тексту людині → огляд (S62: плита Кс2)")
+        subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", "site/shots/x_head.js"], capture_output=True); os.remove(f"{tmp}/site/shots/x_head.js")
         os.makedirs(f"{tmp}/site/tools", exist_ok=True); open(f"{tmp}/site/tools/rules.js", "w").write("const m = 'Додайте назву позиції';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби (AE S143 А1): текст людині в site/tools/*.js (не прилад кореня) → огляд")
         subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", "site/tools/rules.js"], capture_output=True); os.remove(f"{tmp}/site/tools/rules.js")
