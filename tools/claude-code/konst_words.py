@@ -42,9 +42,9 @@ def prompt(texts):
     body = '\n\n'.join(f'### Повідомлення {i}\n{t[:6000]}' for i, t in enumerate(texts, 1))
     return ("Нижче — повідомлення людини (Konst) агенту за одну робочу сесію; Konst пише голосом, тож слова можуть плавати.\n"
             "Випиши кожне РІШЕННЯ (вибрав варіант, «так» / «ні»), ДОРУЧЕННЯ (зроби, вирішимо, перевір), ПРАВИЛО («завжди / ніколи / відтепер») і "
-            "ПИТАННЯ, на яке Konst чекає відповіді. Звичайну розмову й емоції — пропусти. Для кожного: цитата — ДОСЛІВНИЙ шматок повідомлення "
+            "ПИТАННЯ, на яке Konst чекає відповіді. Звичайну розмову, емоції й голі дозволи без змісту («роби», «приступай», «делегую», «підтверди, що зрозумів») — пропусти (живий прогін 07.12: 4 з 5 хибних — такі). Для кожного: цитата — ДОСЛІВНИЙ шматок повідомлення "
             "(10–200 знаків, без переказу: її перевірять пошуком), що — одним реченням, ключі — 2–4 слова чи позначки, які мусять з'явитися в репо, "
-            "якщо це записано (id на кшталт `REV-5`, ім'я файла, рідкісний термін). Відповідь — лише JSON-масив без тексту довкола: "
+            "якщо це записано (id на кшталт `REV-5`, ім'я файла, рідкісний термін) — так, як їх запише агент у репо, а не як почуто голосом (Haiku, не «Хаука»; англійські назви приладів). Відповідь — лише JSON-масив без тексту довкола: "
             '[{"msg": <номер повідомлення>, "kind": "рішення|доручення|правило|питання", "quote": "...", "what": "...", "keys": ["...", "..."]}]\n\n' + body)
 
 
@@ -78,6 +78,10 @@ def run(repo='.', dry=False, tr=None):
         q, keys = dd.norm(a.get('quote')), [k for k in (a.get('keys') or []) if isinstance(k, str) and len(k.strip()) >= 3][:4]
         if not q or q not in joined: odd += 1; L.append(f"? «{(a.get('quote') or '')[:80]}» — цитати в словах Konst нема дослівно (модель переказала) — перевір сам"); continue
         hit = [k for k in keys if k.lower().strip('`') in tr_text]
+        if not hit:   # живий прогін 07.12: 8 з 8 ⚠ хибні (ключі з голосу) → слід — і шматок цитати: 3 слова поспіль, ≥ 15 знаків, без регістру
+            # (QUIP-Score, arxiv 2305.13252 — дослівні n-грами ≈ 25 знаків як мірка обґрунтованості; 07.12.2026). Самері «Від Konst» цитує дослівно.
+            w = re.findall(r'\w+', q.lower()); sh = [' '.join(w[i:i + 3]) for i in range(len(w) - 2)]
+            hit = [s for s in sh if len(s) >= 15 and s in tr_text][:1]
         if os.environ.get('KW_INJECT') == 'trace': hit = []
         if hit: ok += 1; continue
         L.append(f"⚠ {a.get('kind', '?')} без сліду в комітах сесії: «{q[:140]}» — {(a.get('what') or '')[:120]} (ключі: {', '.join(keys) or '—'})")
@@ -122,7 +126,8 @@ def selftest():
         {'type': 'user', 'message': {'content': 'Стосовно PRJ-1 — закрити за твоєю ставкою. А ROUTE-1 віддай сесії EquipLens, вирішимо зараз.'}},
         {'type': 'user', 'isMeta': True, 'message': {'content': 'службове — не слово Konst'}},
         {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'вивід інструмента'}]}},
-        {'type': 'user', 'message': {'content': '<system-reminder>нагадування</system-reminder> Окей, роби далі все за планом.'}}]
+        {'type': 'user', 'message': {'content': '<system-reminder>нагадування</system-reminder> Окей, роби далі все за планом. Підсиль її за можливістю.'}}]
+    open(f'{d}/s.md', 'w').write('Від Konst: «підсиль її за можливістю»\n'); g('add', '.'); g('commit', '-qm', 'самері\n\nClaude-Session: x/session_TEST')
     open(tr, 'w').write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
     ts = konst_texts(tr); c('журнал: лише слова Konst (без isMeta, tool_result, тегів)', ts and len(ts) == 2 and 'службове' not in ' '.join(ts) and 'нагадування' not in ' '.join(ts))
     fake = os.path.join(d, 'fake.sh')
@@ -132,9 +137,11 @@ def selftest():
     os.environ['LENS_DD_TAIL'] = 'TEST'
     model([{'msg': 1, 'kind': 'рішення', 'quote': 'PRJ-1 — закрити за твоєю ставкою', 'what': 'закрити PRJ-1', 'keys': ['PRJ-1']},
            {'msg': 1, 'kind': 'доручення', 'quote': 'ROUTE-1 віддай сесії EquipLens', 'what': 'власник ROUTE-1', 'keys': ['ROUTE-1']},
-           {'msg': 1, 'kind': 'правило', 'quote': 'завжди пиши вірші', 'what': 'вигадка', 'keys': ['вірші']}])
+           {'msg': 1, 'kind': 'правило', 'quote': 'завжди пиши вірші', 'what': 'вигадка', 'keys': ['вірші']},
+           {'msg': 2, 'kind': 'доручення', 'quote': 'Підсиль її за можливістю', 'what': 'підсилити роль', 'keys': ['Хаука']}])
     out, rc = run(d, tr=tr)
-    c('слід є (PRJ-1 у коміті сесії) → не тривога', 'PRJ-1 — закрити' not in out and 'зі слідом 1' in out)
+    c('слід є (PRJ-1 у коміті сесії) → не тривога', 'PRJ-1 — закрити' not in out and 'зі слідом 2' in out)
+    c('ключ із голосу хибний, але 3 слова цитати є в коміті → слід є (живий прогін 07.12)', 'Підсиль її' not in out and 'зі слідом 2' in out)
     c('сліду нема (ROUTE-1) → ⚠ з цитатою', '⚠ доручення без сліду' in out and 'ROUTE-1 віддай' in out)
     c('цитата, якої Konst не казав → «?», не ⚠', '? «завжди пиши вірші»' in out and '⚠ 1' in out)
     model('не можу'); out, rc = run(d, tr=tr); c('відповідь не JSON → ✗, вихід 1', out.startswith('✗') and rc == 1)
