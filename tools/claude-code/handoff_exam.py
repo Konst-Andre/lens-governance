@@ -72,6 +72,35 @@ def subject(rs):
     prod = [r for r in rs if not os.path.isdir(os.path.join(r, 'kernel')) and summ(r)]
     return (prod or [r for r in rs if summ(r)] or [None])[0]
 
+def pack(root, repo, sm, cap=14000):
+    """EXAM-3R (а), 07.12.2026: уже прочитані уривки з номерами рядків — §0 самері, рядки черги з id §0, §0 їхніх брифів.
+    Головна ціна раунду — ходи на пошук (замір 07.12: 24–35 ходів); іспитник цитує уривки як `файл:рядок`, решту читає сам.
+    Практика (07.12.2026): точкові уривки наперед — дешевше без втрати якості (alphaxiv 2607.04576), але інструменти лишаються (arxiv 2602.05447)."""
+    import glob
+    def num(f, a, b):
+        L = open(f, encoding='utf-8').read().split('\n'); rel = os.path.relpath(f, root)
+        return f"=== {rel} (рядки {a + 1}–{min(b, len(L))}) ===\n" + '\n'.join(f'{i + 1}: {L[i]}' for i in range(a, min(b, len(L))))
+    def sect(f, head):
+        L = open(f, encoding='utf-8').read().split('\n')
+        a = next((i for i, l in enumerate(L) if re.match(head, l)), None)
+        if a is None: return None
+        b = next((i for i in range(a + 1, len(L)) if L[i].startswith('## ')), len(L)); return a, b
+    out = []; r = sect(sm, r'^## §0')
+    if r: out.append(num(sm, *r))
+    s0 = '\n'.join(open(sm, encoding='utf-8').read().split('\n')[r[0]:r[1]]) if r else ''
+    ids = list(dict.fromkeys(re.findall(r'(?<![\w-])' + hc.ID_RE + r'(?![\w-])', s0)))
+    for q in [f for f in glob.glob(os.path.join(repo, '**', '*CHERGA*.md'), recursive=True) if '/archive/' not in f and 'templates/' not in f]:
+        L = open(q, encoding='utf-8').read().split('\n')
+        for i, l in enumerate(L):
+            if any(re.match(r'^\|\s*\*{0,2}`' + re.escape(x) + '`', l) for x in ids): out.append(num(q, i, i + 1))
+    for x in ids:
+        for b in [f for f in glob.glob(os.path.join(repo, '**', f'*{x}_brief.md'), recursive=True) if '/archive/' not in f]:
+            r2 = sect(b, r'^## §0')
+            if r2: out.append(num(b, *r2))
+    t = '\n\n'.join(out)
+    return t[:cap] + ('\n…(обрізано — решту читай сам)' if len(t) > cap else '')
+
+
 def prompt(root, repo, rs, qs):
     sm = summ(repo); st = hc.starter(open(sm, encoding='utf-8').read()) or '(стартового нема)'
     q = '\n\n'.join(f'## {n}\n{t}' for n, t in qs)
@@ -79,7 +108,9 @@ def prompt(root, repo, rs, qs):
             f"Тобі щойно дали це стартове повідомлення:\n\n<<<\n{st.strip()}\n>>>\n\n"
             "Прочитай те, на що воно посилає (самері §0, черга, брифи, журнал рішень — Read · Grep · Glob, абсолютні шляхи), і відповідай на питання нижче. "
             "Відповідай лише з файлів; на кожне твердження — `файл:рядок`. Не вгадуй: не знайшов — так і пиши. Шукай і суперечності між файлами.\n"
-            "Формат відповіді — суворо блоки «## 1» … «## 6», у тому ж порядку, без вступу.\n\n" + q)
+            "Формат відповіді — суворо блоки «## 1» … «## 6», у тому ж порядку, без вступу.\n\n"
+            + (("Уривки нижче вже прочитано за тебе (номери рядків — справжні; цитуй їх як `файл:рядок`, не перечитуй; усе інше — читай сам):\n\n"
+                + pack(root, repo, sm) + "\n\n") if os.environ.get('EXAM_PACK') == '1' else '') + q)
 
 EXAMINEE = ("Ти — екзаменований новий агент, не працівник сесії: нічого не правиш, не комітиш, не пишеш звіт, маркер чи рядок «пам'ять». "
             "Уся відповідь — ОДНИМ останнім повідомленням: блоки «## 1» … «## 6» цілком.")
