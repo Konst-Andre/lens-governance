@@ -5,7 +5,7 @@
 > дім: `kernel/Lens_SYN-1_brief.md` · оголошено: `kernel/Lens_INDEX.md` · створено: 25.11.2026, EquipLens S45 · джерела: `EquipLens:archive/summaries/EquipLens_session_summary_S45_TOOLS.md` §0 п.1, журнал гачків 25.11.
 > стежить за: `tools/claude-code/hooks/` · `tools/claude-code/doc_prune.py` · `tools/claude-code/doc_health.py` · `kernel/Lens_validate.py` · `tools/claude-code/frame_check.sh`
 
-## §0 Коротко — зараз і далі (оновлено 25.11.2026, EquipLens S45)
+## §0 Коротко — зараз і далі (оновлено 07.12.2026, ядро AUDIT_0712)
 
 - **Звірено S62 (06.12, EquipLens):** `tools/claude-code/hooks/konst-miss.sh` (REV-7 Г4), `tools/claude-code/hooks/selftest_all.py` (`errors='replace'`), `tools/claude-code/hooks/selftest_counts.json` — зміни REV-7, тертя §5 не закрито й не додано. Крок 2 (`route-remind` на системну подію) ≡ REV-7 Г2 — вести одним місцем, у REV-7.
 - **Стан:** 8 тертів у §5; ✅ 1 і 7 (25.11), 8 (27.11), 2 (06.12, `REV-7` Г2); 3–6 відкриті.
