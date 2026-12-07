@@ -9,6 +9,7 @@
  "deadlines.py selftest": 11,
  "device_frames.py selftest": 14,
  "doc_drift.py selftest": 13,
+ "core_sync.py selftest": 10,
  "doc_health.py selftest": 75,
  "doc_prune.py selftest": 16,
  "env-remind.sh selftest": 10,
