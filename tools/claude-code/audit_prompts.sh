@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Аудит інструкцій за класом правки: /doctor prompt-audit моделями, названими явно псевдонімами (завжди найновіша версія).
 # Клас 1 — opus --effort high · клас 2 — ще й sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
-# Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium).
-# Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (повний прохід — раз на 30 днів).
+# Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium; Haiku 5.5 — Claude Code ≥ 2.1.293, code.claude.com/docs/en/model-config, 07.12.2026).
+# Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (і місця видалення) та їхні суперечності з рештою файла; повний прохід — AUDIT_template.md п.4.
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
 #
@@ -54,15 +54,18 @@ for f in "$@"; do
   # писали в один /tmp/audit/CLAUDE.md.<модель>.txt, повторний прогін затирав попередній. Тепер новий файл щоразу; наявний — не перезаписується.
   repo=$(basename "$(git -C "$(dirname "$(realpath "$f")")" rev-parse --show-toplevel 2>/dev/null || pwd -P)")
   n="${repo}__$(echo "$f" | tr '/' '_')__$(date -u +%Y%m%dT%H%M%SZ)"
+  focus=""   # AUDIT_SINCE=<коміт> — лише змінене (слово Konst 07.12.2026 «аудит після аудиту»; практика: судити лише змінені рядки — dev.to «blame-aware code review»; решта файла як контекст — arxiv 2511.07017; 07.12.2026)
+  if [ -n "${AUDIT_SINCE:-}" ]; then
+    gd="$(dirname "$(realpath "$f")")"
+    git -C "$gd" rev-parse -q --verify "$AUDIT_SINCE^{commit}" >/dev/null || { echo "AUDIT_SINCE=$AUDIT_SINCE: такого коміту в репо $f нема — стоп (не «змін нема»)"; exit 2; }
+    # «+b,0» — лише видалення: подаємо місце видалення (рядок b), не пропускаємо (аудит 07.12: правка, що лише прибирає правило, давала «змін нема»)
+    rng=$(git -C "$gd" diff -U0 "$AUDIT_SINCE" -- "$(realpath "$f")" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' | awk '{s=$1; e=($2=="0"?$1:$1+($2==""?1:$2)-1); if(s<1){s=1;e=1}; printf "%s%s", (n++?", ":""), (s==e?s:s"–"e)}')
+    [ -n "$rng" ] || { echo "AUDIT_SINCE=$AUDIT_SINCE: у $f змін нема — прохід пропущено"; continue; }
+    focus=" ОБСЯГ — лише рядки $rng (змінені чи місця видалення з коміту $AUDIT_SINCE) і їхні суперечності з рештою файла; решта файла — контекст, знахідки поза цими рядками не давати."
+  fi
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис
     eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
-    focus=""   # AUDIT_SINCE=<коміт> — лише змінене (слово Konst 07.12.2026 «аудит після аудиту»; практика: діапазони змінених рядків + решта файла як контекст — dev.to «blame-aware code review», 07.12.2026)
-    if [ -n "${AUDIT_SINCE:-}" ]; then
-      rng=$(git -C "$(dirname "$(realpath "$f")")" diff -U0 "$AUDIT_SINCE" -- "$(realpath "$f")" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' | awk '$2=="0"{next} {e=$1+($2==""?1:$2)-1; printf "%s%s", (n++?", ":""), ($1==e?$1:$1"–"e)}')
-      [ -n "$rng" ] || { echo "AUDIT_SINCE=$AUDIT_SINCE: у $f змін нема — прохід пропущено"; continue; }
-      focus=" ОБСЯГ — лише рядки $rng (змінені з коміту $AUDIT_SINCE) і їхні суперечності з рештою файла; решта файла — контекст, знахідки поза цими рядками не давати (повний прохід — раз на 30 днів)."
-    fi
     timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "/doctor prompt-audit $(realpath "$f") — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг.$focus" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
     line=$(python3 - "$OUT/$n.$m.json" "$OUT/$n.$m.txt" <<'PY'
 import json, sys
