@@ -787,7 +787,7 @@ def seal(rs, n_bad, n_checks=None, n_unver=0, warns=()):
 
 def warn_subj(l):
     """Предмет рядка ⚠ для печатки: до « — » / «: » / « (», ≤ 48 знаків."""
-    t = l.lstrip('⚠ ').strip(); t = re.split(r' — |: | \(', t, 1)[0].strip()
+    t = l.lstrip('⚠ ').strip(); t = re.split(r' — |: | \(', t, maxsplit=1)[0].strip()
     return t[:48] + ('…' if len(t) > 48 else '')
 
 def stored_seal(rs):
