@@ -81,6 +81,23 @@ def ask(text, model=MODEL, effort=EFFORT):
 
 def norm(s): return re.sub(r'\s+', ' ', s or '').strip().strip('`«»"\'').strip()
 
+# Реєстр вироків (ядро 07.12.2026, самері AUDIT_0712 §0.1 п.3-а — слово Konst «одне й те саме декілька разів»): хибний кандидат, уже
+#   прочитаний, не повертається щоревізії. Рядок `| `опис` | `код` | якір | чому · дата |` у REG репо; знімає кандидата, лише коли опис і код
+#   ті самі, а якір дослівно є і в описі, і в цитаті моделі — змінився опис (якір зник) → кандидат вертається. Як «Вирішено — не пропонувати»
+#   аудиту (`kernel/Lens_AUDIT.md`). Практика 07.12.2026: detect-secrets `.secrets.baseline` — розібрані знахідки з позначкою `is_secret: false`
+#   за хешем, нові не позначені ловляться далі (github.com/Yelp/detect-secrets; IBM/networking-go-sdk #152). Беремо: файл у репо з причиною,
+#   якір замість хешу; не беремо: вимкнення пари чи правила цілком.
+REG = os.path.join('.claude', 'doc_drift_verdicts.md')
+
+def registry(repo):
+    f = os.path.join(repo, REG)
+    if not os.path.isfile(f) or os.environ.get('DD_INJECT') == 'reg': return []   # зуб: реєстр не читається
+    out = []
+    for ln in open(f, encoding='utf-8'):
+        c = [x.strip() for x in ln.strip().strip('|').split('|')]
+        if len(c) >= 4 and c[0].startswith('`') and c[1].startswith('`'): out.append((c[0].strip('`'), c[1].strip('`'), norm(c[2])))
+    return out
+
 def run(repo='.', dry=False, mx=MAX):
     t = tail()
     if not t: return 'ⓘ сесію не визначено (CLAUDE_CODE_REMOTE_SESSION_ID) — нема з чим звіряти', 0
@@ -93,7 +110,7 @@ def run(repo='.', dry=False, mx=MAX):
                 '\n'.join(f"  {p['doc']}:{p['lines'][0][0]} ↔ {p['code']}" for p in ps)), 0
     ans, cost = ask(text)
     if ans is None: return '✗ відповідь моделі не JSON — звір описи сам (пари: --dry)', 1
-    L, bad, odd = [], 0, 0
+    L, bad, odd, known, reg = [], 0, 0, 0, registry(repo)
     for a in ans:
         try: p = ps[int(a.get('pair', 0)) - 1]
         except (ValueError, IndexError): odd += 1; continue
@@ -102,8 +119,9 @@ def run(repo='.', dry=False, mx=MAX):
         body = norm(open(os.path.join(repo, p['doc']), encoding='utf-8').read())
         if not q or q not in body:
             odd += 1; L.append(f"? {p['doc']}:{a.get('line', '?')} — модель каже «{v}», але цитати в описі нема дослівно — прочитай рядок сам ({p['code']})"); continue
+        if any(d == p['doc'] and c == p['code'] and k and k in body and k in q for d, c, k in reg): known += 1; continue
         bad += 1; L.append(f"⚠ {p['doc']}:{a.get('line', '?')} — {v}: «{q[:160]}» — {a.get('why', '')[:200]} (код: {p['code']})")
-    head = f"звірка описів (haiku {EFFORT}): пар {len(ps)} · ⚠ {bad} · ? {odd}" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '')
+    head = f"звірка описів (haiku {EFFORT}): пар {len(ps)} · ⚠ {bad} · ? {odd}" + (f" · знято реєстром {known} ({REG})" if known else '') + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '')
     tailline = '— ⚠ і ? прочитай сам (Read offset/limit) і виправ опис або назви, чому він правий; модель — кандидат, не вирок' if L else '— суперечностей не знайдено'
     return '\n'.join([head] + L + [tailline]), 0
 
@@ -114,7 +132,7 @@ def run(repo='.', dry=False, mx=MAX):
 #   злиття на розбіжності — Haiku лише позначає. Вимкнути: LENS_DRIFT_AUTO=0 (у selftest-ах вимкнено через LENS_NO_SELFTEST).
 def cache_path(repo, ps):
     import hashlib
-    files = sorted({p['doc'] for p in ps} | {p['code'] for p in ps})
+    files = sorted({p['doc'] for p in ps} | {p['code'] for p in ps} | {REG})   # реєстр — у ключі: новий вирок діє одразу
     blobs = hc.git(repo, 'hash-object', *[f for f in files if os.path.isfile(os.path.join(repo, f))]) if files else ''
     k = hashlib.sha1((json.dumps([[p['doc'], p['code']] for p in ps]) + blobs).encode()).hexdigest()[:12]
     return os.path.join(os.environ.get('LENS_DRIFT_DIR', '/tmp'), f'lens-drift-{k}.txt')
@@ -162,6 +180,13 @@ def selftest():
     model(json.dumps([{'pair': 1, 'line': 2, 'verdict': 'ок', 'quote': 'Запуск', 'why': ''}], ensure_ascii=False))
     out, rc = run(d); c('«ок» → суперечностей не знайдено', 'суперечностей не знайдено' in out and rc == 0)
     model('я не зміг'); out, rc = run(d); c('зуб: відповідь не JSON → ✗, вихід 1', out.startswith('✗') and rc == 1)
+    q1 = 'Запуск — `tools/run_me.sh` без аргументів друкує літеру a'
+    model(json.dumps([{'pair': 1, 'line': 2, 'verdict': 'застаріло', 'quote': q1, 'why': 'x'}], ensure_ascii=False))
+    os.makedirs(f'{d}/.claude', exist_ok=True); open(f'{d}/{REG}', 'w').write('| опис | код | якір | чому |\n|---|---|---|---|\n| `B.md` | `tools/run_me.sh` | друкує літеру a | хибне: опис про стару версію (тест) |\n')
+    out, rc = run(d); c('реєстр: прочитаний хибний кандидат знято, «знято реєстром 1» (зуб DD_INJECT=reg)', '⚠ 0' in out and 'знято реєстром 1' in out)
+    open(f'{d}/{REG}', 'w').write('| `B.md` | `tools/run_me.sh` | друкує літеру b | якоря в описі нема |\n')
+    out, rc = run(d); c('реєстр: якоря в описі нема (опис змінився) → кандидат вертається', '⚠ 1' in out)
+    os.remove(f'{d}/{REG}')
     os.environ['LENS_DD_TAIL'] = 'NONE'; out, rc = run(d); c('комітів сесії нема → ⓘ', out.startswith('ⓘ змін коду'))
     os.environ['LENS_DD_TAIL'] = 'TEST'; os.environ['LENS_DRIFT_DIR'] = d; os.environ['LENS_DRIFT_FORCE'] = '1'
     model(json.dumps([{'pair': 1, 'line': 2, 'verdict': 'суперечить', 'quote': 'Запуск — `tools/run_me.sh` без аргументів друкує літеру a', 'why': 'x'}], ensure_ascii=False))
