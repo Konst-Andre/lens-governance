@@ -40,6 +40,14 @@ def expected():
     except (OSError, ValueError): return {}
 
 
+def stale_count(l):
+    """SYN-1 т6 (07.12.2026): ⚠ «підніми число» зі старого журналу прогону, а в selftest_counts.json число вже підняте (той самий хід) → True.
+    Журнал пишеться на початку прогону, лічильник правлять після — report звіряє рядок із поточним файлом; зуб ST_INJECT=stale."""
+    import re
+    m = re.match(r'⚠ (.+?): пунктів ✓ (\d+), у selftest_counts\.json', l)
+    if not m or os.environ.get('ST_INJECT') == 'stale': return False
+    w = expected().get(m[1]); return w is not None and w >= int(m[2])
+
 def sid():
     return re.sub(r'\W', '', os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID') or 'x')
 
@@ -167,6 +175,7 @@ def main(a):
         except OSError: return 0
         when = os.path.getmtime(log_path()); new, changed = [t[0]], False
         for l in t[1:]:
+            if l.startswith('⚠') and stale_count(l): changed = True; continue   # SYN-1 т6: число вже підняте — рядок застарів
             if not l.startswith('✗'): new.append(l); l.startswith('⚠') and print(l); continue
             n = l[2:].split(' ', 1)[0].rstrip(':'); f = next((os.path.join(d, n) for d in (HERE, TOOLS, os.path.join(ROOT, 'kernel')) if os.path.isfile(os.path.join(d, n))), None)
             if f and has_test(f):   # старий ✗ не вірити — перепрогнати раз (AE S143: файл змінено після прогону; AE S151: held зупинив /compact ✗ зі старого логу плаваючого тесту)
@@ -244,6 +253,22 @@ def selftest():
     cases.append(('пунктів ✓ стільки, скільки очікувано → ✓', ok3))
     cases.append(('зуб: `#` посеред рядка тесту з\'їв пункт (вихід 0, без N/M) → ✗ «пункт зник мовчки»', not r2[0] and 'зник мовчки' in r2[1]))
     cases.append(('пунктів більше за очікувані → не ✗, а ⚠ «підніми число»', r3[0] and any('підніми число' in x for x in INFO)))
+    lg = os.path.join(d, 'st.log'); ol = os.environ.get('LENS_SELFTEST_LOG'); os.environ['LENS_SELFTEST_LOG'] = lg
+    line = '⚠ three.sh selftest: пунктів ✓ 3, у selftest_counts.json 1 — підніми число тим самим комітом'
+    try:
+        import io, contextlib
+        def rep_out(cnt):
+            W(COUNTS_T, cnt); W(lg, 'selftest: 1/1\n' + line + '\n'); b = io.StringIO()
+            with contextlib.redirect_stdout(b): main(['report'])
+            return b.getvalue()
+        COUNTS_T = os.path.join(d, 'counts2.json'); COUNTS = COUNTS_T
+        o_old = rep_out('{"three.sh selftest": 1}'); o_new = rep_out('{"three.sh selftest": 3}')
+    finally:
+        COUNTS = oc
+        if ol is None: os.environ.pop('LENS_SELFTEST_LOG', None)
+        else: os.environ['LENS_SELFTEST_LOG'] = ol
+    cases.append(('SYN-1 т6: число в selftest_counts ще старе → report показує ⚠ «підніми число»', 'підніми число' in o_old))
+    cases.append(('SYN-1 т6: число вже підняте після прогону → report мовчить (зуб ST_INJECT=stale)', 'підніми число' not in o_new))
     nm = os.path.join(h, 'nm.sh'); W(nm, '[ "$1" = selftest ] || exit 0\nn=0; for x in a b c; do n=$((n+1)); done\necho "nm selftest: $n/$n"\n')
     COUNTS = os.path.join(d, 'counts.json'); W(COUNTS, '{"nm.sh selftest": 3}')
     try:
