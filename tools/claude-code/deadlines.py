@@ -66,6 +66,8 @@ def check(repo='.', today=None, inject=False):
     for d, t, w in sorted(items, key=lambda x: (x[0] is not None, x[0] or today)):
         short = t[:120] + ('…' if len(t) > 120 else '')
         if d is None: lines.append(f'⚠ ⏰ без дати (формат «⏰ ДД.ММ.РРРР — що · хто»): {short} · `{w}`'); continue
+        if not t.startswith('перегляд `') and ' · ' not in t:   # аудит 07.12.2026 (вирок Konst): ⏰ без «· хто» — ніхто не відповідає; ⚠, не ✗ — як Ruff TD002 missing-todo-author (docs.astral.sh, 07.12.2026)
+            lines.append(f'⚠ ⏰ без «· хто» (формат «⏰ ДД.ММ.РРРР — що · хто»): {short} · `{w}`')
         left = (d - today).days
         if left < 0: bad += 1; lines.append(f'✗ ⏰ прострочено {d:%d.%m.%Y} ({-left} дн.): {short} · `{w}` — зроби або перенеси з причиною')
         elif left <= WINDOW: near += 1; lines.append(f'⚠ ⏰ строк {d:%d.%m} (за {left} дн.): {short} · `{w}`')
@@ -82,6 +84,7 @@ def selftest():
     def W(p, s):
         os.makedirs(os.path.dirname(os.path.join(T, p)), exist_ok=True); open(os.path.join(T, p), 'w', encoding='utf-8').write(s)
     W('kernel/A_brief.md', '# A\n- ⏰ 10.12.2026 — звірка суддів · сесія ядра\n⏰ 01.12.2026 — минуле\n- ⏰ ✅ 01.11.2026 — виконано\n- ⏰ колись — без дати\n'
+                           '- ⏰ 15.01.2027 — нічий строк\n'
                            'Формат: `⏰ ДД.ММ.РРРР — що · хто` посеред тексту.\n```\n⏰ 01.01.2020 — у блоці коду\n```\n| ⏰ 31.12.2026 — у таблиці |\n')
     W('kernel/X_CHERGA.md', '- **`MOD-9` — відкладено 18.11.2026, перегляд — 12.12.2026:** текст\n- **`ARCH-9` — відкладено, перегляд — 15.01.2027:**\n')
     W('archive/old.md', '⏰ 01.01.2020 — архів не судиться\n'); W('sessions/s.md', '⏰ 01.01.2020 — самері не судиться\n')
@@ -96,7 +99,8 @@ def selftest():
          ('перегляд у черзі за 5 дн. → ⚠ з `ID`', any('перегляд `MOD-9`' in l and l.startswith('⚠ ⏰ строк 12.12') for l in o)),
          ('далекий строк → лише в підсумку «найближчий»', 'далі найближчий 31.12' in o[-1] and not any('ARCH-9' in l for l in o[:-1])),
          ('archive/ і sessions/ — поза судом', 'не судиться' not in out),
-         ('рядок таблиці «| ⏰ …» — теж строк', 'у таблиці' in out)]
+         ('рядок таблиці «| ⏰ …» — теж строк', 'у таблиці' in out),
+         ('⏰ без «· хто» → ⚠, з «· хто» — ні', any(l.startswith('⚠ ⏰ без «· хто»') and 'нічий строк' in l for l in o) and not any(l.startswith('⚠ ⏰ без «· хто»') and 'звірка суддів' in l for l in o))]
     out2, rc2 = check(T, today, inject=True); c.append(('--inject: підкинутий прострочений → ЗЛОВИВ, вихід 0', 'ЗЛОВИВ' in out2 and rc2 == 0))
     for n, ok in c: print(('✓ ' if ok else '✗ ') + n)
     good = sum(ok for _, ok in c); print(f'─── deadlines selftest: {good}/{len(c)} ───'); return 0 if good == len(c) else 1
