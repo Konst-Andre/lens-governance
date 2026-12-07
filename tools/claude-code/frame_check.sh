@@ -14,7 +14,7 @@ set -u
 KDIR="$(cd "$(dirname "$0")/../../kernel" && pwd)"   # queue_open — одна мірка черги (CQ-1)
 LENS_PRODUCTS=" EquipLens stock-check QR-Lens Drive-Lens PharmaLens KPI-Lens "   # реєстр — kernel/Lens_INDEX.md §5
 
-SHARED_TOOLS="doc_health.py shots_check.py"   # спільні інструменти ядра для env_check кожного репо (DOC-1, 10.10.2026; примірка — SHOTS.md, QR CC-9 11.10.2026: інструмент, про який продукт не знає, не працює). Виклик, не копія — копії розходяться (практика reusable workflows, earthly.dev · GitHub Docs, 11.10.2026)
+SHARED_TOOLS="doc_health.py shots_check.py core_sync.py"   # core_sync — печатка ядра (07.12.2026, аудит sonnet: без цього продукт зі старим env_check печатки не отримає й не дізнається; ядру — не треба, воно джерело); спільні інструменти ядра для env_check кожного репо (DOC-1, 10.10.2026; примірка — SHOTS.md, QR CC-9 11.10.2026: інструмент, про який продукт не знає, не працює). Виклик, не копія — копії розходяться (практика reusable workflows, earthly.dev · GitHub Docs, 11.10.2026)
 
 # DOC-1 M1 (AE S134, Konst: «щоб інші проєкти отримали те саме, і неадаптовані теж»): вага CLAUDE.md — знаками, не лише рядками. frame_check проходить
 #   КОЖНЕ репо сесії на старті (і неадаптоване, чий env_check doc_health не кличе) — тому перевірка тут; поріг — той самий, що в doc_health (одне число).
@@ -66,6 +66,7 @@ check_core() {
   # Спільні інструменти ядра (Konst 10.10, QR CC-7: «інструмент, що можна розповсюдити на всі продукти, — правильно розмістити»): кожен
   # кличеться з env_check репо, інакше продукт не отримує покращень. Новий такий інструмент — сюди + у шаблон env_check ТИМ САМИМ комітом.
   local tool; for tool in $SHARED_TOOLS; do
+    [ "$kind" = "ядро" ] && [ "$tool" = core_sync.py ] && continue
     [ -s "$d/tools/env_check.sh" ] && ! grep -q "$tool" "$d/tools/env_check.sh" && miss+=("tools/env_check.sh не кличе $tool — рядок із шаблону ядра (tools/claude-code/templates/env_check_template.sh)")
   done
   # ENV-CLONE (Konst 18.10.2026, AE S90): інструменти ядра — з клону поруч, не curl з main (клон кладе setup script v3; віддалений скрипт з гілки — зайвий ризик; шаблон env_check)

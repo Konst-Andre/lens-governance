@@ -78,7 +78,7 @@ CC="$K/tools/claude-code"
 if [ -f "$CC/doc_health.py" ]; then python3 "$CC/doc_health.py" .; else echo "документи: — (ядра поруч нема: $K)"; fi
 # ⏰ строки (ядро deadlines.py, Konst 07.12.2026): «⏰ ДД.ММ.РРРР — що · хто» у .md і «перегляд — …» черги → ⚠ за 7 дн., ✗ прострочено
 if [ -f "$CC/deadlines.py" ]; then python3 "$CC/deadlines.py" check .; fi
-# звірка з ядром (ядро core_sync.py, Konst 07.12.2026): печатка .claude/core_sync ⟂ зміни шаблонів і копій ядра після неї → ⚠ «відстала» (зникає після seal)
+# звірка з ядром (ядро core_sync.py, Konst 07.12.2026): печатка .claude/core_sync ⟂ зміни шаблонів і копій ядра після неї → ⚠ «відстала» (зникає після seal); старша за 14 дн. — «прострочена»: власник у WARN_OWNERS або ✗
 if [ -f "$CC/core_sync.py" ]; then python3 "$CC/core_sync.py" check .; fi
 # прополка закритого (ядро doc_prune, ROT 25.11.2026): на старті лише показує (--dry); прибирає агент у ході коміту — без питання (правило — шапка doc_prune.py)
 if [ -f "$CC/doc_prune.py" ]; then python3 "$CC/doc_prune.py" . --dry ${ENV_INJECT:+--inject} | sed 's/^прополка \(.*\)прибрано/ⓘ прополка \1прибрано — зроби: python3 $CC\/doc_prune.py . (без питання) ·/'; fi
