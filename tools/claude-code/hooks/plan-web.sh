@@ -9,7 +9,13 @@
 # рецепта (A66, B3.2 …), а рядка синтезу «рецепт ⟂ світ ⟂ замір → рішення» нема → block: рецепт — точка старту, рішення — з трьох джерел.
 # Рецептом вважається лише номер, що Є в індексі кукбуку (kernel/cookbook/Lens_cookbook_INDEX.md; A66.2 — бо є A66): номер версії застосунку
 # «B65.1» (батч QR) — не рецепт (хибне ×2, журнал гачків 18.10.2026, QR CC-17 · CC-18). Індексу нема → як раніше, будь-який A/B-номер.
-# Зуби: bash plan-web.sh selftest — 13 випадків.
+# Третє правило (SYN-1 тертя 3, ядро 07.12.2026; пропуск Konst 25.11 «Чому ти його не перевірив?» — посібник Adobe, S45): в останньому
+#   справжньому повідомленні Konst є адреса (http…) → у цьому ході має бути інструмент, у вході якого є саме вона (WebFetch, агент
+#   web-fetch, curl, read_artifact…), або рядок «не читав — <чому>»; інакше block. Будь-який WebSearch цього не закриває — у тому й тертя.
+#   Назву без адреси («посібник Adobe») машина не бачить — свідомо (хибні спрацювання на будь-якій назві). Практика 07.12.2026: Stop-гачок
+#   шукає докази в розмові після останнього повідомлення людини (dev.to marcindudekdev «the hook that won't let the agent say done»;
+#   hexisteme.github.io «Stop hooks as behavioral gates»); не беремо: Stop-гачок на Haiku — платно щозупинки й недетерміновано.
+# Зуби: bash plan-web.sh selftest — 20 випадків.
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -30,6 +36,23 @@ def recipes(msg):
         t = m.group(0).translate(LAT)
         if not KNOWN or t in KNOWN or t.split('.')[0] in KNOWN: out.append(t)
     return out
+URL = re.compile(r"https?://[^\s)>\]»\"'`]+")
+NOREAD = re.compile(r"не читав\s*[—–-]", re.I)
+def ukey(u): return re.sub(r'^https?://(www\.)?', '', u.rstrip('.,;:!?')).rstrip('/')
+def utext(x):
+    c = (x.get('message') or {}).get('content')
+    return c if isinstance(c, str) else ' '.join(i.get('text', '') for i in (c or []) if isinstance(i, dict))
+def unread(d, msg):
+    """SYN-1 тертя 3: адреси з останнього повідомлення Konst, яких не торкнувся жоден інструмент цього ходу."""
+    if not d.get('transcript_path') or NOREAD.search(msg): return []
+    L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
+    idx = [i for i, x in enumerate(L) if real_user(x)]
+    if not idx: return []
+    urls = [ukey(u) for u in URL.findall(utext(L[idx[-1]]))]
+    if not urls: return []
+    used = ' '.join(json.dumps(i.get('input', {}), ensure_ascii=False) for x in L[idx[-1]:] if x.get('type') == 'assistant'
+                    for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use')
+    return [u for u in dict.fromkeys(urls) if u and u not in used]
 SYNTH = re.compile(r"рецепт(\s+[AАBВ]?[\d.]+)?\s*[⟂+·]\s*світ|рецепт не стосується", re.I)
 
 def real_user(x):
@@ -42,6 +65,11 @@ def real_user(x):
 def verdict(d):
     if d.get('stop_hook_active'): return None
     msg = d.get('last_assistant_message') or ''
+    miss = unread(d, msg)
+    if miss:
+        return ("Ворота «джерело Konst не прочитане» (SYN-1 тертя 3): у твоєму повідомленні Konst дав адресу, а в цьому ході її не відкрив жоден "
+                f"інструмент: {', '.join(miss[:3])}. Прочитай (WebFetch чи агент web-fetch; приватне — gh / read_artifact) і спирайся на прочитане, "
+                "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває.")
     if not PLAN.search(msg): return None
     rc = recipes(msg)
     if rc and not SYNTH.search(msg):
@@ -66,6 +94,8 @@ def selftest():
         for m in msgs: f.write(json.dumps(m, ensure_ascii=False) + '\n')
         f.close(); return f.name
     U = {'type': 'user', 'message': {'content': 'роби'}}
+    UL = {'type': 'user', 'message': {'content': 'глянь посібник https://example.com/guide/ch04/, там про це'}}
+    TI = lambda name, inp: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': inp}]}}
     T = lambda name: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': {}}]}}
     D = lambda msg, msgs, act=False: {'last_assistant_message': msg, 'transcript_path': tr(msgs), 'stop_hook_active': act}
     plan = 'Ось план.\n## План\n1. …\n**Мікроскоп:** числа …'
@@ -82,7 +112,13 @@ def selftest():
              ('версія застосунку B65.1 / B57 — не рецепт → тиша', D(plan + '\nВерсія: B65.1 — чому; задум B57', [U, T('WebSearch')]), False),
              ('справжній рецепт серії B (B3.2) без синтезу → block', D(plan + '\nЗа B3.2 — так.', [U, T('WebSearch')]), True),
              ('підрецепт A66.2 (є A66) без синтезу → block', D(plan + '\nЗа A66.2 — кант.', [U, T('WebSearch')]), True),
-             ('кирилична «А27» = A27 → block', D(plan + '\nЗа А27 — без руху.', [U, T('WebSearch')]), True)]
+             ('кирилична «А27» = A27 → block', D(plan + '\nЗа А27 — без руху.', [U, T('WebSearch')]), True),
+             ('SYN-1 т3: адреса Konst, жоден інструмент її не відкрив → block', D('Готово.', [UL, T('Bash')]), True),
+             ('SYN-1 т3: був WebSearch, а адресу Konst не відкрито → block (тертя)', D('Готово.', [UL, TI('WebSearch', {'query': 'adobe harness'})]), True),
+             ('SYN-1 т3: WebFetch саме цієї адреси → тиша', D('Готово.', [UL, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
+             ('SYN-1 т3: агент web-fetch з адресою в prompt → тиша', D('Готово.', [UL, TI('Agent', {'prompt': 'прочитай https://example.com/guide/ch04 і підсумуй'})]), False),
+             ('SYN-1 т3: «не читав — …» → тиша', D('Готово. Не читав — Konst дав як приклад, не як джерело.', [UL, T('Bash')]), False),
+             ('SYN-1 т3: адреса лише в МИНУЛОМУ повідомленні → тиша', D('Готово.', [UL, T('WebSearch'), U, T('Bash')]), False)]
     bad = 0
     for name, d, want in cases:
         ok = (verdict(d) is not None) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
