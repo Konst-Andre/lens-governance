@@ -76,3 +76,14 @@
 | 07.12 | EquipLens S64 `session_014fR6Wsobbysx2b` (записи «···», v3.45, вкладки) | `ui-guard` 2 · `ui-review-gate` 1 · `konst-yes` 1 · `brief-guard` 1 · `ctx-watch` 2 · `handoff-remind` 1 | **справжні, усі:** ui-guard — практика Tweakpane і кукбук A129 влучили в правку; ui-review-gate — дав темну тему, «Змінено» й ui_lint; konst-yes — справжнє прийняття, підсилення відкинуло 💡; brief-guard — MOTION-1 без змін (шапка device_frames); деталі — коміт. |
 | 07.12 | EquipLens PRO15-1 `session_014fR6WoJqNkfDz3` (розвідниця, уся сесія; вердикти записав батько S64 з її звіту) | `konst-yes` 4 · `konst-yes-stop` 4 · `commit-gate` 3 · `konst-miss` 2 · `promise-guard` 2 · `route-remind` 4 · `ui-guard` 3 · `ui-review-gate` 3 · `plan-web` 1 | **хибні:** konst-yes / -stop — 4 / 4: «Так, коротко», «хай залишається» — Konst відхиляв 💡, гачок читав «так» як прийняття (кандидат: «так» + заперечення 💡 у тій самій репліці). **справжні:** commit-gate (останній — новий файл не доданий), promise-guard («заміряю після стиснення» — виконано `c7eebe8`); решта — не розібрано розвідницею. |
 | 07.12 | EquipLens S64 `session_014fR6Wsobbysx2b` (ревізія перед стисненням) | `held` 1 | **справжнє:** сторож відклав автостиснення, бо незакомічене — закомічено (`ced270a`), ревізія ✗ 0. |
+| 07.12 | EquipLens S64 `session_014fR6Wsobbysx2b` (після стиснення, звіт про вилку смуги) | `promise-guard` 2 | **справжні 2:** ворота «память»
+і
+«маркер»
+—
+у
+звіті
+справді
+не
+було
+рядка
+«память» і маркера; дописано наступними відповідями. |
