@@ -9,6 +9,7 @@
      у вікні 200K і 150 000 у вікні 1M (code.claude.com/docs/en/memory «Claude ignores the end of my subdirectory CLAUDE.md», 07.11.2026).
   M2 старт цілком — черга (*_CHERGA.md), живі самері (sessions/*summary*.md) і найновіше самері не-Lens (docs/summary/) ≤ 25 КБ
   M3 розділ (# / ## / ###) ≤ 16 КБ ≈ 5 тис. токенів — точкове читання платить за розділ; не міряє історію (той самий список, що M5)
+     · від 95 % стелі — ⓘ «розділів біля стелі N, найтісніший — запас N Б» одним рядком (SYN-1 т4, 07.12.2026: правка на 1 Б ламала гейт без попередження)
      і розділ, що на ≥ 80 % — один блок коду для копіювання (блок неподільний, його беруть цілим)
      (M2 · M3 — числа агента 10.10; звірено 10–18.10: 8+ сесій QR · AE · ядра, точність doc_health 84 % — журнал гачків §0;
      ліміт Read CLI 25 тис. токенів, застосунок ПК — 10 тис.: github.com/anthropics/claude-code/issues/40357, 19.10.2026 — звіт користувачів)
@@ -72,6 +73,7 @@
 import os, re, subprocess, sys, tempfile
 
 M1_LINES, M2_KB, M3_KB, M4_KB = 200, 25, 16, 80
+M3_NEAR = 0.95   # SYN-1 т4: від цієї частки стелі розділу — «ⓘ запас N Б»
 M2_EARLY = 0.8   # WARN-1 (3), EquipLens S41: самері ≥ 80 % стелі → ⓘ «на переїзді — нове самері» (S40 росло до 132 КБ: ⚠ прийшло запізно)
 M1_CHARS, M1_CAP = 20000, 40000
 M10_DAYS, M11_DAYS = 14, 180
@@ -104,6 +106,8 @@ def scan(root):
         if whole: continue   # читається цілком за задумом — розмір розділу не важить, стережуть M1/M2 (перший прогін 10.10: профіль і черга — 2 хибних M3)
         for head, b in m3_sections(f, txt):
             if b / 1024 > M3_KB: found.append(('M3', f, f'розділ {b / 1024:.0f} КБ «{head[:60].strip()}»'))
+            elif b >= M3_NEAR * M3_KB * 1024 and not os.environ.get('DH_INJECT') == 'near':   # SYN-1 т4 (07.12): правка на 1 Б ламала гейт без попередження → запас наперед; зуб DH_INJECT=near
+                found.append(('M3N', f, f'запас розділу {M3_KB * 1024 - b} Б «{head[:40].strip()}» (≥ {M3_NEAR:.0%} стелі {M3_KB} КБ)'))
         if kb > M4_KB and 'читається' not in '\n'.join(txt.splitlines()[:12]).lower():
             found.append(('M4', f, f'{kb:.0f} КБ без «читається коли» — одним Read не взяти'))
     found += dead_paths(root)
@@ -485,7 +489,11 @@ def line(root):
     note += ''.join(' · ⓘ ' + x[2] for x in f if x[0] == 'ⓘ' and x[2])
     m15 = sum(x[0] == 'M15' for x in f)
     if m15: note += f' · ⓘ дублів між документами {m15} (M15 — doc_health.py --list)'
-    f = [x for x in f if x[0] not in ('ⓘ', 'M15')]
+    near = [x for x in f if x[0] == 'M3N']   # SYN-1 т4: одним рядком — скільки біля стелі й найтісніший (5 рядків ⓘ на старті — шум)
+    if near:
+        t = min(near, key=lambda x: int(re.search(r'запас розділу (\d+)', x[2])[1]))
+        note += f' · ⓘ розділів біля стелі {M3_KB} КБ: {len(near)}, найтісніший — {t[1]} {t[2].split(" (≥")[0]} (doc_health.py --list)'
+    f = [x for x in f if x[0] not in ('ⓘ', 'M15', 'M3N')]
     if not f: return '✓', f'документи: ✓ щосесійні ≤ {M1_LINES} рядків і {M1_CHARS} знаків · старт ≤ {M2_KB} КБ · розділи ≤ {M3_KB} КБ · великі з маршрутом · копій нема' + note
     by = {}
     for m, *_ in f: by[m] = by.get(m, 0) + 1
@@ -565,6 +573,7 @@ def selftest():
              ('M5: `lens/Z.md` (буде) — запланований файл → ✓ (AE S156); той самий без позначки → ⚠', {'lens/A.md': 'див. `lens/Z.md` (буде)\n'}, '✓', ''),
              ('M5: мертвий `lens/Z.md` без позначки → ⚠', {'lens/A.md': 'див. `lens/Z.md` тут\n'}, '⚠', 'мертвих шляхів 1'),
              ('розділ 20 КБ → ⚠ M3', {'lens/B.md': sec(20)}, '⚠', 'розділів > 16 КБ 1'),
+             ('SYN-1 т4: розділ 15,6 КБ → ✓ і «ⓘ запас розділу N Б» (зуб DH_INJECT=near)', {'lens/B.md': '## Розділ\n' + 'х' * int(15.6 * 512) + '\n'}, '✓', 'запас розділу'),
              ('M21: архів 90 КБ без «грепом» → ⚠ (історію M4 не бачить)', {'archive/old.md': '# old\n' + ''.join(sec(9) for _ in range(10))}, '⚠', 'історія > 80 КБ без способу читання 1'),
              ('M20: дерево ≡ git → ✓', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'b/y.md': '', 'c/z.md': ''}, '✓', ''),
              ('M20: тека в git без рядка дерева → ⚠ (зуб)', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'b/y.md': '', 'c/z.md': '', 'd/n.md': ''}, '⚠', 'дерево карти ≠ git 1'),
@@ -636,6 +645,8 @@ def selftest():
         g, t = line(repo(fs)); ok = g == want and part in t
         print(('✓' if ok else '✗') + ' ' + name + ('' if ok else f' → {t}')); bad += not ok
     g, t = line(repo({'sessions/X_summary_S1.md': 'ж' * 10900, 'sessions/X_summary_S2.md': 'ж' * 100})); ok = g == '✓' and 'на переїзді' not in t; bad += not ok; cases.append(None)   # EquipLens S42
+    g2, t2 = line(repo({'lens/B.md': sec(10)})); ok2 = g2 == '✓' and 'запас' not in t2; bad += not ok2; cases.append(None)
+    print(('✓' if ok2 else '✗') + ' SYN-1 т4: розділ 10 КБ → без «запас» (шуму нема)' + ('' if ok2 else f' → {t2}'))
     print(('✓' if ok else '✗') + ' EquipLens S42: самері S1 21 КБ, але є новіше S2 → без ⓘ «на переїзді» (наступник уже є)' + ('' if ok else f' → {t}'))
     H = '> живе доки: пункт відкритий; закрито — файл переноситься в архів брифів\n'
     r1 = [x for x in spread(repo({'docs/A_brief.md': '# A\n' + H + '## §0\nа\n', 'docs/B_brief.md': '# B\n' + H + '## §0\nб\n'})) if x[0] == 'M15']
