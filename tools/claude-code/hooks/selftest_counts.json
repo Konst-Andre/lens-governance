@@ -6,6 +6,7 @@
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 65,
  "ctx_watch.py selftest": 46,
+ "deadlines.py selftest": 10,
  "device_frames.py selftest": 14,
  "doc_drift.py selftest": 7,
  "doc_health.py selftest": 75,
@@ -48,7 +49,7 @@
  "ui-review-gate.sh selftest": 61,
  "ui_lint.mjs selftest": 61,
  "version_check.py selftest": 6,
- "warn_owner.py selftest": 12,
+ "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
  "xray_selftest.mjs selftest": 40
 }

@@ -14,7 +14,7 @@ import sys, os, re, datetime, tempfile, shutil
 
 REG = 'tools/claude-code/WARN_OWNERS.md'
 OWN_DAYS = 30
-CLOCK = re.compile(r'збірка йде|самері відстає|треба pull|ЗЛОВИВ|--inject')   # свій годинник: ліки — цієї години, власник не потрібен
+CLOCK = re.compile(r'збірка йде|самері відстає|треба pull|ЗЛОВИВ|--inject|⏰')   # ⏰ — строк із датою й власником у самому рядку (deadlines.py, 07.12)   # свій годинник: ліки — цієї години, власник не потрібен
 COUNT = re.compile(r'⚠:?\s*\d+(\s|$|·|─)')   # лічильник підсумку («⚠ 1 · ✗ 0») — не предмет: текст ⚠ env_check кладе окремим рядком «⚠ <прилад>: …»
 D = r'(\d{2})\.(\d{2})\.(\d{4})'
 
@@ -112,6 +112,7 @@ def selftest():
         cases = []
         o, c = run('⚠ ТРИВОГА cloudflare: CPU airlens p50 17.9'); cases.append(('власник `ID` відкритий у черзі ядра → «→ `CF-CPU` (до 10.12)», exit 0', '→ `CF-CPU` (до 10.12)' in o and c == 0))
         o, c = run('env: github=200 · гейт: ✓ 4 · ⚠ борг аудиту: 4 коміт(ів)'); cases.append(('⚠ усередині рядка (сегмент « · ») → власник Konst', '⚠ борг аудиту: 4 коміт(ів) → Konst: «не запускати»' in o and c == 0))
+        o, c = run('⚠ ⏰ строк 10.12 (за 3 дн.): звірка суддів · `kernel/A_brief.md:2`'); cases.append(('⏰ строк (deadlines.py, 07.12) — свій годинник: реєстр не потрібен, exit 0', c == 0 and 'без власника' not in o))
         o, c = run('⚠ стенд: [H3] A69 dark-твін'); cases.append(('ⓘ у реєстрі → рядок стає ⓘ, не ⚠; лічильник ⓘ 1', o.startswith('ⓘ стенд') and 'ⓘ 1' in o and c == 0))
         o, c = run('⚠ щось нове'); cases.append(('без власника → ✗ і exit 1', '✗ ⚠ щось нове — без власника' in o and c == 1))
         o, c = run('⚠ старе попередження'); cases.append(('власник прострочив → ✗', 'прострочив' in o and c == 1))
