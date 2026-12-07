@@ -7,7 +7,7 @@
 
 ## §0 Коротко — зараз і далі (оновлено 25.11.2026, EquipLens S45)
 
-- **Звірено S62 (06.12, EquipLens):** `konst-miss.sh` (REV-7 Г4), `selftest_all.py` (`errors='replace'`), `selftest_counts.json` — зміни REV-7, тертя §5 не закрито й не додано. Крок 2 (`route-remind` на системну подію) ≡ REV-7 Г2 — вести одним місцем, у REV-7.
+- **Звірено S62 (06.12, EquipLens):** `tools/claude-code/hooks/konst-miss.sh` (REV-7 Г4), `tools/claude-code/hooks/selftest_all.py` (`errors='replace'`), `tools/claude-code/hooks/selftest_counts.json` — зміни REV-7, тертя §5 не закрито й не додано. Крок 2 (`route-remind` на системну подію) ≡ REV-7 Г2 — вести одним місцем, у REV-7.
 - **Стан:** 8 тертів у §5; ✅ 1 і 7 (25.11), 8 (27.11), 2 (06.12, `REV-7` Г2); 3–6 відкриті.
 - **Далі:** крок 2 (`route-remind` на системну подію) → 3 (`plan-web` ⟂ джерело Konst) → 4–6.
 - **Чекає Konst:** нічого.
