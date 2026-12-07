@@ -11,7 +11,7 @@
 #            (5) при блоці лишає позначку — наступний UserPromptSubmit каже агентові «Konst пробував стиснути: зроби ревізію».
 # Помилка самого гачка (вихід не 0 і не 2) стиснення не зупиняє — так влаштовано Claude Code (hooks «Exit code output»): сторож відмовляє «у відкрите».
 # Запуск: echo '{"trigger":"manual","custom_instructions":null}' | LENS_ROOT=/home/user LENS_HOOKS=<тека гачків> bash precompact_guard.sh
-#         bash precompact_guard.sh selftest     → 16 випадків на тимчасовому репо + обгортка PreCompact (шаблон ENVIRONMENT.md і живий ~/.claude/settings.json)
+#         bash precompact_guard.sh selftest     → 17 випадків на тимчасовому репо + обгортка PreCompact (шаблон ENVIRONMENT.md і живий ~/.claude/settings.json)
 set -u
 guard() {
   local root="${LENS_ROOT:-/home/user}" hooks="${LENS_HOOKS:-.}" sid="${CLAUDE_CODE_REMOTE_SESSION_ID:-}" in trig ci facts="" dirty="" r n hd b cm
@@ -22,7 +22,8 @@ guard() {
     [ -d "$r.git" ] || continue; [ -e "$r.git/lens-readonly" ] && continue
     n="$(basename "$r")"; hd="$(git -C "$r" rev-parse --short HEAD 2>/dev/null)"; b="$(git -C "$r" branch --show-current 2>/dev/null)"
     [ -n "$(git -C "$r" status --porcelain 2>/dev/null | head -1)" ] && dirty="$dirty $n:незакомічене($(git -C "$r" status --porcelain | wc -l))"
-    [ -n "$b" ] && [ "$(git -C "$r" rev-parse HEAD 2>/dev/null)" != "$(git -C "$r" rev-parse "origin/$b" 2>/dev/null)" ] && dirty="$dirty $n:не-на-GitHub"
+    # «на GitHub» = HEAD є хоч на одній гілці origin (не лише origin/<поточна>): сесія з гілкою середовища пушить у main — HEAD:main (ядро 07.12)
+    [ -n "$b" ] && [ -z "$(git -C "$r" branch -r --contains HEAD 2>/dev/null | head -1)" ] && dirty="$dirty $n:не-на-GitHub"
     cm=""; [ -n "$sid" ] && cm="$(git -C "$r" log -12 --grep="Claude-Session: .*$sid" --format='%h %s' 2>/dev/null | cut -c1-90 | sed 's/^/    /')"
     facts="$facts
 - $n · гілка ${b:-(без гілки)} · HEAD $hd${cm:+
@@ -87,6 +88,7 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
   e=$(run manual '"збережи рішення про рейку"'); say $([ "$e" = 2 ] && echo 1) "інші слова в /compact обходу не дають → 2"
   ( cd "$t/w/repoA" && git add new && git commit -qm c2 ); e=$(run manual); say $([ "$e" = 2 ] && grep -q "не-на-GitHub" "$t/err" && echo 1) "закомічено, не запушено + manual → 2"
   ( cd "$t/w/repoA" && git push -q origin HEAD 2>/dev/null ); e=$(run manual); say $([ "$e" = 0 ] && echo 1) "запушено → 0"
+  ( cd "$t/w/repoA" && git checkout -qb side && echo s > side && git add side && git commit -qm c3 && git push -q origin HEAD:elsewhere 2>/dev/null ); e=$(run manual); say $([ "$e" = 0 ] && echo 1) "локальна гілка side, push у іншу гілку origin (HEAD:elsewhere) → 0"
   touch "$t/w/repoA/.git/lens-readonly"; echo y > "$t/w/repoA/z"; e=$(run manual); say $([ "$e" = 0 ] && echo 1) "клон лише для читання (lens-readonly) не судиться → 0"
   # S143 (тест Konst): `/compact` пройшов, бо обгортка в ~/.claude/settings.json закінчувалась «|| true» і ковтала вихід 2. Тест — справжнім шляхом виклику:
   # команда з settings.json (шаблон §3 ENVIRONMENT.md і живий) → обгортка ~/.claude/lens-hooks.sh → підставний диспетчер з виходом 2
@@ -97,6 +99,6 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
       e=$(LENS_HOOKS_SH="$t/fake.sh" bash -c "${c//\~\/.claude\/lens-hooks.sh/$w}" </dev/null >/dev/null 2>&1; echo $?)
       want=0; [ $ev = PreCompact ] && want=2
       say "$([ -n "$c" ] && [ "$e" = $want ] && echo 1)" "обгортка $ev ($(basename "$s")): вихід диспетчера 2 → $want ($([ $want = 2 ] && echo '«/compact» справді зупиняється' || echo 'збій гачка Konst не блокує'))"; done; done
-  echo "─── precompact_guard selftest: $([ $bad = 0 ] && echo 16+обгортки || echo є ✗) ───"; return $bad
+  echo "─── precompact_guard selftest: $([ $bad = 0 ] && echo 17+обгортки || echo є ✗) ───"; return $bad
 }
 if [ "${1:-}" = selftest ]; then selftest; else guard; fi

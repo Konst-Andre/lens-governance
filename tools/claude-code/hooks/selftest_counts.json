@@ -31,7 +31,7 @@
  "plan-web.sh selftest": 14,
  "port_same.py selftest": 9,
  "postcompact_check.py selftest": 15,
- "precompact_guard.sh selftest": 20,
+ "precompact_guard.sh selftest": 21,
  "profile_check.sh selftest": 3,
  "promise-guard.sh selftest": 78,
  "pw_quiet.mjs selftest": 3,
