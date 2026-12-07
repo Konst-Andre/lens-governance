@@ -1,6 +1,6 @@
 # FAB-1 · предмет 1 — каркас ядра для Claude Code: чого бракує, що злити, що застаріло, що віддати машині
 
-> живе доки: FAB-1 відкритий (бриф `kernel/Lens_FAB-1_brief.md`); взяте — у свої доми, решта — геть разом із текою.
+> живе доки: FAB-1 відкритий (бриф `archive/summaries/Lens_gov/Lens_kernel_BRIEF_FAB-1_closed.md`); взяте — у свої доми, решта — геть разом із текою.
 > хто писав: сесія FAB-1, фаза 1 (бриф §0, Р3-б), 10.11.2026, один прохід **лише на читання** канону; цей файл — єдине, що змінено (плюс рядок в індексі).
 > для кого: сесія Opus, що звіряє кожну знахідку грепом і несе Konst «беремо / ні». Тут **пропозиції й чернетки**, канон не правлено.
 > репо публічне: вмісту приватних репо тут нема — лише `Репо:шлях`.
@@ -17,7 +17,7 @@
 
 ## 1. Що прочитано і чим звірено
 
-**Ядро (цілком):** `CLAUDE.md` · `kernel/Lens_INDEX.md` · `kernel/Lens_governance_CHERGA.md` · `kernel/Lens_FAB-1_brief.md` · `tools/claude-code/CLAUDE_CODE.md` · `tools/claude-code/REPO_FRAME.md` · `tools/claude-code/ADOPT.md` · `tools/claude-code/ADOPTIONS.md` · `tools/claude-code/ENVIRONMENT.md` · усі `tools/claude-code/templates/` · `tools/claude-code/frame_check.sh` · `tools/claude-code/audit_prompts.sh` · `tools/claude-code/profile_check.sh` · `tools/env_check.sh` · `tools/claude-code/hooks/lens-hooks.sh` · `tools/claude-code/hooks/memory-guard.sh` · `tools/claude-code/hooks/plan-web.sh` · `.claude/settings.json` · `.claude/hooks/session-start.sh`.
+**Ядро (цілком):** `CLAUDE.md` · `kernel/Lens_INDEX.md` · `kernel/Lens_governance_CHERGA.md` · `archive/summaries/Lens_gov/Lens_kernel_BRIEF_FAB-1_closed.md` · `tools/claude-code/CLAUDE_CODE.md` · `tools/claude-code/REPO_FRAME.md` · `tools/claude-code/ADOPT.md` · `tools/claude-code/ADOPTIONS.md` · `tools/claude-code/ENVIRONMENT.md` · усі `tools/claude-code/templates/` · `tools/claude-code/frame_check.sh` · `tools/claude-code/audit_prompts.sh` · `tools/claude-code/profile_check.sh` · `tools/env_check.sh` · `tools/claude-code/hooks/lens-hooks.sh` · `tools/claude-code/hooks/memory-guard.sh` · `tools/claude-code/hooks/plan-web.sh` · `.claude/settings.json` · `.claude/hooks/session-start.sh`.
 **Частково:** `tools/claude-code/PROFILE.md` (текст — з контексту сесії, рядки — грепом) · `tools/claude-code/MODELS.md` (рядки 1–45 і зміст) · `tools/claude-code/hooks/HOOK_JOURNAL.md` (рядки 1–60) · `kernel/cookbook/Lens_cookbook_INDEX.md` (рядки 1–32 і зміст).
 **Не читав:** решту гачків (`ui-guard`, `ui-review-gate`, `handoff-remind`, `brief-guard`, `commit_files.py` та ін.), `handoff_check.py`, `doc_health.py`, `ui_lint.mjs`, wsd, томи кукбуку, `SHOTS.md`, `VOICE.md`, `ACCOUNT_MOVE.md`, двері Project. Про них тверджень тут нема (крім чисел, які дав запуск самих приладів).
 

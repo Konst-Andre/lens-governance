@@ -246,6 +246,8 @@ archive/
 - `Lens_governance_session_summary_HC_DVOJE_DVEREJ.md` · 06.10.2026 · Lens governance · H-C («двоє дверей» — Claude Code і Project): витіснене самері AUDIT 23.11 з `sessions/Lens_gov/` (G10, коміт `d9be410`; рядок додала сесія EquipLens S42 — G19 IDX-13)
 - `Lens_kernel_BRIEF_REV-5_closed.md` · 07.12.2026 · Lens governance · закритий бриф `REV-5` (ревізія без дір: печатка «машина + іспит», `handoff_exam.py`, Л0–Л5; AE S155–S156 → ядро REV7_0612)
 - `Lens_kernel_BRIEF_WARN-1_closed.md` · 07.12.2026 · Lens governance · закритий бриф `WARN-1` (⚠ старту з власником: `warn_owner.py` + `tools/claude-code/WARN_OWNERS.md`; EquipLens S41–S45 → ядро REV7_0612)
+- `Lens_kernel_BRIEF_FAB-1_closed.md` · 07.12.2026 · Lens governance · закритий бриф `FAB-1` (Fable 5.2 — розвідка каркаса ядра одним проходом: 23 ставки прийнято 18.11, 22 виконано, F6 «не робимо»; AE S138–S153 → ядро AUDIT_0712)
+- `Lens_governance_session_summary_REV7_0612.md` · 07.12.2026 · Lens governance · самері сесії ядра «пакет `REV-7` §5-б» (06–07.12.2026, 3 стиснення; передано сесії AUDIT_0712)
 - `Lens_kernel_BRIEF_SB-1_closed.md` · 19.10.2026 · Lens governance · закритий бриф `SB-1` (перепис маніфесту стендів Х0–Х7, практика N1–N8, Pareto пропусків, «Як спрацював»)
 - `Lens_kernel_BRIEF_HOOK-3.2_closed.md` · 19.10.2026 · Lens governance · закритий бриф `HOOK-3.2` (задум `handoff_check` + `handoff-remind`, зроблено 09.10) — розпил `Lens_kernel_BRIEFS.md`, AE S94
 - `Lens_kernel_BRIEF_HOOK-2.5_closed.md` · 19.10.2026 · Lens governance · закритий бриф `HOOK-2.5` (огляд UI: `ui_lint` + ворота, зроблено 10.10) — розпил `Lens_kernel_BRIEFS.md`, AE S94
