@@ -20,7 +20,8 @@
 
 | хід | коміт | що |
 |---|---|---|
-| 1 | (цей) | самері народжено; `FAB-1` закрито: §0 і §7 брифу, бриф → `archive/summaries/Lens_gov/`, рядки черги й `kernel/Lens_INDEX.md`, `kernel/Lens_ARCHIVE_INDEX.md` +2 (і самері REV7_0612 → архів: передало справи, стеля живих самері 2), вказівники (`tools/claude-code/MODELS.md`, файли теки FAB-1). Питання зі стартового Konst про `EXAM-3R` і `FAB-1` — уже вирішені в `d8627d5`, не перепитував |
+| 1 | `7c318d3` | самері народжено; `FAB-1` закрито: §0 і §7 брифу, бриф → `archive/summaries/Lens_gov/`, рядки черги й `kernel/Lens_INDEX.md`, `kernel/Lens_ARCHIVE_INDEX.md` +2 (і самері REV7_0612 → архів: передало справи, стеля живих самері 2), вказівники (`tools/claude-code/MODELS.md`, файли теки FAB-1). Питання зі стартового Konst про `EXAM-3R` і `FAB-1` — уже вирішені в `d8627d5`, не перепитував |
+| 2 | (цей) | після коміту (`handoff_check`): шлях продукту в архівному брифі → `AE-Simulator:…`; `CF-CPU` — «бриф не треба» (лікування — сесія AirLens); вердикти гачків сесії — `tools/claude-code/hooks/HOOK_JOURNAL.md` §1 |
 
 ## Стартове повідомлення (переїзд)
 
