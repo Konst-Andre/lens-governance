@@ -5,7 +5,7 @@
 
 ## §0 · ВІДКРИТЕ
 
-**0.0 · Де ми:** `REV-7` §5-б — **усі 8 ✅**; доручення Konst 07.12 виконано: (Г) черга (`794bac9`), (А) ⏰ строки (`efc494d`), (Б1) звірка описів сама + (Б2) `tools/claude-code/konst_words.py` + (В) видимість моделей (`a81fa60`). **Далі:** аудит пакетом — **клас 2** `CLAUDE.md` ядра (opus high → sonnet high) + **клас 1** `tools/claude-code/templates/AUDIT_template.md` · `tools/claude-code/MODELS.md` «Шпаргалка» · `tools/claude-code/CLAUDE_CODE.md` (правило ⏰, `promise-guard` ⑦) · `tools/claude-code/templates/BRIEF_template.md` (opus high); слово Konst 07.12 «вирішуй сам» — запуск агентом. Потім — вердикти фонових звірок Haiku в ревізії; ⏰ 15.12 (Г1) · 16.12 (`SYN-1`); `CF-CPU` 16.12 — сесія AirLens.
+**0.0 · Де ми:** `REV-7` §5-б — **усі 8 ✅**; доручення Konst 07.12 виконано: (Г) черга (`794bac9`), (А) ⏰ строки (`efc494d`), (Б1) звірка описів сама + (Б2) `tools/claude-code/konst_words.py` + (В) видимість моделей (`a81fa60`). **Далі:** аудит пакетом — **клас 2** `CLAUDE.md` ядра (opus high → sonnet high) + **клас 1** `tools/claude-code/templates/AUDIT_template.md` · `tools/claude-code/MODELS.md` «Шпаргалка» · `tools/claude-code/CLAUDE_CODE.md` (правило ⏰, `promise-guard` ⑦) · `tools/claude-code/templates/BRIEF_template.md` (opus high); слово Konst 07.12 «вирішуй сам» — запуск агентом. **Переїзд 07.12 09:50:** після стиснення 3 (вдень межа — 2, `tools/claude-code/CLAUDE_CODE.md` «Скільки стиснень») аудит веде нова сесія ядра зі стартового нижче — тут не запущено. Потім — вердикти фонових звірок Haiku в ревізії; ⏰ 15.12 (Г1) · 16.12 (`SYN-1`); `CF-CPU` 16.12 — сесія AirLens.
 
 **0.1 · Відкрите — по порядку (`kernel/Lens_REV-7_brief.md` §5-б):**
 1. `REV-7` решта: ✅ Г5 · Г2 · Д7 · Д9 · Г3 · Г9 · Г7; ✅ Д3б · Д5б · Ш; ✅ Г8 (рецепт `A123` уже був); новий кандидат Г10 (журнал EquipLens S63) — після пакета (AE клоном для читання).
@@ -68,10 +68,15 @@
 | 33 | (цей) | `tools/claude-code/konst_words.py` — живий прогін 1: 8 з 8 ⚠ хибні (ключі з голосу: «Хаука») → слід і за шматком цитати (3 слова ≥ 15 знаків, QUIP-Score arxiv 2305.13252), ключі «як запише агент»; прогін 2: 48 пунктів · 43 зі слідом · ⚠ 5 (справжнє 1 — підсумковий звіт сесії), голі дозволи — поза витягом; selftest 10/10, зуб → 7/10; $0.014 за обидва |
 | 34 | `0ee08ea` · (цей) | фонова звірка Haiku з ревізії (`auto`, $0.011) дала 1 кандидата — справжній: `kernel/Lens_REPO_LAYOUT.md` :39 номери рядків гейта → назви розділів. Стиснення 3 — наступним: далі аудит пакетом (§0) |
 | 35 | `d8a308d` · (цей) | журнал гачків — вердикти 07.12 (`konst-yes-stop` · `promise-guard` · `held` справжні); `.audit_tmp/` прибрано до запуску аудиту (дерево чисте — стиснення 3 пройде); нагадування 07:42 спрацювало → аудит пакетом наступним |
+| 36 | (цей) | стиснення 3: переказ ✓ (сходиться з §0 і git: `96cff20` на GitHub, аудит не запущено, `.audit_tmp/` нема); загубив — нічого видимого. Межа предмета — тут: аудит пакетом переходить у нову сесію (правило «Скільки стиснень»), стартове переписано |
 
 ## Стартове повідомлення (переїзд)
 
 ```text
-Ядро lens-governance, гілка main. Сесія ядра «пакет REV-7 §5-б» (06.12.2026): самері — sessions/Lens_gov/Lens_governance_session_summary_REV7_0612.md, §0 — що відкрите по порядку.
-Пакет §5-б закрито (усі 8 ✅). Далі: відповіді Konst (§0.1 п.4, 💡), Г10 брифу kernel/Lens_REV-7_brief.md, черга ядра (CF-CPU до 16.12 першим). Межі: продукти лише читання, Fable — ні, кожен крок — коміт + read-back.
+Ядро lens-governance, гілка main. Попередня сесія ядра «пакет REV-7 §5-б» (06–07.12.2026) переїхала після 3 стиснень: самері — sessions/Lens_gov/Lens_governance_session_summary_REV7_0612.md, §0 — що відкрите.
+Перший крок — аудит пакетом (слово Konst 07.12 «вирішуй сам» = запуск агентом; перед запуском — ліміти list_events, модель і ціна рядком):
+· клас 2 — CLAUDE.md ядра: opus high → sonnet high (≈ $2–4);
+· клас 1, opus high, 1 прохід (≈ $1,3–3 на файл): tools/claude-code/templates/AUDIT_template.md · tools/claude-code/templates/BRIEF_template.md · витяг tools/claude-code/MODELS.md «## Шпаргалка» · витяг tools/claude-code/CLAUDE_CODE.md «### Прилади — старт сесії» + рядок promise-guard ⑦ з розділу гачків.
+Витяги — у тимчасовій теці .audit_tmp (створити) лише на час аудиту (дає ✗ гейта і блок стиснення) → bash tools/claude-code/audit_prompts.sh 2|1 <файли> фоном → синтез → звірка грепом → застосувати підтверджене → рядок kernel/Lens_AUDIT.md → rm -rf .audit_tmp → коміт + read-back.
+Далі: ⏰ 15.12 суддя Г1 (kernel/Lens_REV-7_brief.md) · 16.12 SYN-1 (kernel/Lens_SYN-1_brief.md, тертя 3–6) · черга ядра. Межі: продукти лише читання, Fable — ні, кожен крок — коміт + read-back.
 ```
