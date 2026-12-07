@@ -59,7 +59,7 @@ if mode == "pre":
     if not live(p):
         if re.search(r"(?m)^##\s*(?:§1\s+)?Навіщо", c) and re.search(r"(?m)^##\s*(?:§5\s+)?Кроки", c):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
-                "За змістом це бриф (§1 Навіщо + §5 Кроки), а назва — ні: назви файл `<id>_brief.md` (або поклади в теку `briefs/`) — інакше його не бачать ні цей гачок, ні handoff_check (8)/(9), і він протухне непомітно (BRIEF-2 5г)."}}, ensure_ascii=False))
+                "За змістом це бриф (§1 Навіщо + §5 Кроки), а назва — ні: назви файл `<id>_brief.md` (і в теці `briefs/` — теж так) — інакше його не бачать ні цей гачок, ні handoff_check (8)/(9), і він протухне непомітно (BRIEF-2 5г)."}}, ensure_ascii=False))
         sys.exit(0)
     if re.search(r"§0\s+Коротко", c): sys.exit(0)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":

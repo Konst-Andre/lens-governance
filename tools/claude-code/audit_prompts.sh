@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Аудит інструкцій за класом правки: /doctor prompt-audit моделями, названими явно псевдонімами (завжди найновіша версія).
 # Клас 1 — opus --effort high · клас 2 — ще й sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
+# Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium).
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
 #
@@ -54,7 +55,7 @@ for f in "$@"; do
   n="${repo}__$(echo "$f" | tr '/' '_')__$(date -u +%Y%m%dT%H%M%SZ)"
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис
-    eff="--effort high"   # sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
+    eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
     timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "/doctor prompt-audit $(realpath "$f") — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
     line=$(python3 - "$OUT/$n.$m.json" "$OUT/$n.$m.txt" <<'PY'
 import json, sys
