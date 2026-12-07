@@ -2,6 +2,7 @@
 # Аудит інструкцій за класом правки: /doctor prompt-audit моделями, названими явно псевдонімами (завжди найновіша версія).
 # Клас 1 — opus --effort high · клас 2 — ще й sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
 # Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium).
+# Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (повний прохід — раз на 30 днів).
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
 #
@@ -56,7 +57,13 @@ for f in "$@"; do
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис
     eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
-    timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "/doctor prompt-audit $(realpath "$f") — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
+    focus=""   # AUDIT_SINCE=<коміт> — лише змінене (слово Konst 07.12.2026 «аудит після аудиту»; практика: діапазони змінених рядків + решта файла як контекст — dev.to «blame-aware code review», 07.12.2026)
+    if [ -n "${AUDIT_SINCE:-}" ]; then
+      rng=$(git -C "$(dirname "$(realpath "$f")")" diff -U0 "$AUDIT_SINCE" -- "$(realpath "$f")" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' | awk '$2=="0"{next} {e=$1+($2==""?1:$2)-1; printf "%s%s", (n++?", ":""), ($1==e?$1:$1"–"e)}')
+      [ -n "$rng" ] || { echo "AUDIT_SINCE=$AUDIT_SINCE: у $f змін нема — прохід пропущено"; continue; }
+      focus=" ОБСЯГ — лише рядки $rng (змінені з коміту $AUDIT_SINCE) і їхні суперечності з рештою файла; решта файла — контекст, знахідки поза цими рядками не давати (повний прохід — раз на 30 днів)."
+    fi
+    timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "/doctor prompt-audit $(realpath "$f") — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг.$focus" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
     line=$(python3 - "$OUT/$n.$m.json" "$OUT/$n.$m.txt" <<'PY'
 import json, sys
 raw = open(sys.argv[1], encoding='utf-8', errors='replace').read()
