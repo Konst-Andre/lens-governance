@@ -43,6 +43,6 @@
 
 ```text
 Ядро lens-governance, гілка main. Самері — sessions/Lens_gov/Lens_governance_session_summary_AUDIT_0712.md, §0 — що відкрите.
-Аудит пакетом 07.12 ✅, А · Б · В ✅, вироки аудиту ✅. Перший крок — EXAM-3R: замір до/після на одному HEAD із підкинутою вадою, 2 прогони haiku medium (kernel/Lens_EXAM-3R_brief.md §2 п.1). Борг аудиту: клас 1 — AUDIT_template · audit_prompts.sh (AUDIT_SINCE=bc62f8a), клас 2 — PROFILE.md (AUDIT_SINCE=e94e749).
+Аудит пакетом 07.12 ✅, А · Б · В ✅, вироки аудиту ✅. Перший крок — EXAM-3R: замір до/після на одному HEAD із підкинутою вадою, 2 прогони haiku medium (kernel/Lens_EXAM-3R_brief.md §2 п.1). Борг аудиту: клас 1 — tools/claude-code/templates/AUDIT_template.md · tools/claude-code/audit_prompts.sh (AUDIT_SINCE=bc62f8a), клас 2 — tools/claude-code/PROFILE.md (AUDIT_SINCE=e94e749).
 Далі: ⏰ 15.12 суддя Г1 · 16.12 SYN-1 · черга ядра. Межі: продукти лише читання, Fable — ні, кожен крок — коміт + read-back.
 ```
