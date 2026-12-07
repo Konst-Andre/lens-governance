@@ -9,6 +9,7 @@
 # Відбір пар — `handoff_check.stale_docs` (одне правило з ⚠ ревізії). Модель — haiku effort medium (замовчування; low — лише механіка), без інструментів, один виклик на всі пари
 #   (податок старту ≈ 17 тис. без інструментів — замір 24.11); цитата, якої нема в описі дослівно, — «?», не ⚠ (зуб на вигадку моделі).
 # Запуск:  python3 tools/claude-code/doc_drift.py run [<репо>] [--dry] [--max N]   (перед run — у чат: модель · effort · навіщо)
+#          auto — кличе handoff_check revision сам (фоном, кеш за вмістом пар; «так» Konst 07.12 — модель і ціна названі тут: haiku medium, ≈ $0.01)
 #          python3 tools/claude-code/doc_drift.py selftest
 # Вихід: 0 — звірено (⚠ — порада, не гейт) · 1 — відповідь моделі не прочитана · 2 — виклик неправильний.
 import json, os, re, shlex, subprocess, sys, tempfile
@@ -106,6 +107,39 @@ def run(repo='.', dry=False, mx=MAX):
     tailline = '— ⚠ і ? прочитай сам (Read offset/limit) і виправ опис або назви, чому він правий; модель — кандидат, не вирок' if L else '— суперечностей не знайдено'
     return '\n'.join([head] + L + [tailline]), 0
 
+# ── auto (Konst 07.12.2026, 💡 Б1 «так»): ревізія сама кличе звірку — ⚠ «описи відстають» більше не лишається «не перевіряв» (урок REV7_0612 хід 28).
+#   Гачки мають стелю 30 с, Haiku — до хвилини → фоном: ключ — вміст файлів пар (git hash-object опису й коду), кеш у /tmp; той самий ключ —
+#   нового виклику нема (≈ $0.01 лише коли змінився опис чи код пари). Практика 07.12.2026: хеш вмісту перед LLM — кличемо лише на зміні
+#   (dev.to rickcogley «Who moved my settings»); спершу дешевий скрипт, потім LLM-суддя (tessl.io «stop your docs drifting»). Не беремо: блок
+#   злиття на розбіжності — Haiku лише позначає. Вимкнути: LENS_DRIFT_AUTO=0 (у selftest-ах вимкнено через LENS_NO_SELFTEST).
+def cache_path(repo, ps):
+    import hashlib
+    files = sorted({p['doc'] for p in ps} | {p['code'] for p in ps})
+    blobs = hc.git(repo, 'hash-object', *[f for f in files if os.path.isfile(os.path.join(repo, f))]) if files else ''
+    k = hashlib.sha1((json.dumps([[p['doc'], p['code']] for p in ps]) + blobs).encode()).hexdigest()[:12]
+    return os.path.join(os.environ.get('LENS_DRIFT_DIR', '/tmp'), f'lens-drift-{k}.txt')
+
+def auto(repo='.', spawn=True):
+    """→ (знак, рядок) для ревізії або None (вимкнено / пар нема). Не чекає моделі: є кеш — читає, нема — пускає фоном."""
+    if os.environ.get('LENS_DRIFT_AUTO') == '0' or (os.environ.get('LENS_NO_SELFTEST') and not os.environ.get('LENS_DRIFT_FORCE')): return None
+    t = tail()
+    if not t: return None
+    _, ps = pairs(repo, t)
+    if not ps: return None
+    cp = cache_path(repo, ps)
+    if os.path.isfile(cp):
+        L = open(cp, encoding='utf-8').read().strip().split('\n'); head = L[0] if L else ''
+        hits = [l[2:].split(' — ')[0] for l in L if l.startswith(('⚠ ', '? '))]
+        if os.environ.get('DD_INJECT') == 'auto': hits = []   # зуб: кеш не читається
+        if hits: return ('⚠', f'{head} → кандидати: ' + ' · '.join(hits[:6]) + f' — прочитай рядки й виправ або назви, чому правий (вивід: `{cp}`)')
+        return ('ⓘ', head + ' — суперечностей не знайдено (модель — кандидат, не вирок)')
+    if os.path.exists(cp + '.lock'): return ('ⓘ', 'звірка описів Haiku йде фоном — наступна ревізія покаже вердикт')
+    if spawn:
+        open(cp + '.lock', 'w').close(); q = shlex.quote
+        sh = f'{q(sys.executable)} {q(os.path.abspath(__file__))} run {q(os.path.abspath(repo))} > {q(cp)}.tmp 2>&1; mv {q(cp)}.tmp {q(cp)}; rm -f {q(cp)}.lock'
+        subprocess.Popen(['sh', '-c', sh], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    return ('ⓘ', f'звірка описів Haiku запущена фоном ({len(ps)} пар, ≈ $0.01) — наступна ревізія покаже вердикт')
+
 def selftest():
     ok = []; c = lambda n, v: ok.append((n, bool(v)))
     d = tempfile.mkdtemp(); g = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True)
@@ -129,7 +163,14 @@ def selftest():
     out, rc = run(d); c('«ок» → суперечностей не знайдено', 'суперечностей не знайдено' in out and rc == 0)
     model('я не зміг'); out, rc = run(d); c('зуб: відповідь не JSON → ✗, вихід 1', out.startswith('✗') and rc == 1)
     os.environ['LENS_DD_TAIL'] = 'NONE'; out, rc = run(d); c('комітів сесії нема → ⓘ', out.startswith('ⓘ змін коду'))
-    for k in ('LENS_DD_TAIL', 'LENS_DD_CMD'): os.environ.pop(k, None)
+    os.environ['LENS_DD_TAIL'] = 'TEST'; os.environ['LENS_DRIFT_DIR'] = d; os.environ['LENS_DRIFT_FORCE'] = '1'
+    model(json.dumps([{'pair': 1, 'line': 2, 'verdict': 'суперечить', 'quote': 'Запуск — `tools/run_me.sh` без аргументів друкує літеру a', 'why': 'x'}], ensure_ascii=False))
+    a1 = auto(d, spawn=False); c('auto: кешу нема → «запущена фоном», не чекає моделі', a1 and 'фоном' in a1[1])
+    _, ps = pairs(d, 'TEST'); cp = cache_path(d, ps); open(cp, 'w').write(run(d)[0])
+    a2 = auto(d); c('auto: кеш є → ⚠ з кандидатом B.md:2 (зуб DD_INJECT=auto)', a2 and a2[0] == '⚠' and 'B.md:2' in a2[1])
+    open(f'{d}/B.md', 'a').write('Нове речення.\n'); c('auto: опис змінився → новий ключ (звіряти заново)', cache_path(d, pairs(d, 'TEST')[1]) != cp)
+    os.environ['LENS_DRIFT_AUTO'] = '0'; c('auto: LENS_DRIFT_AUTO=0 → вимкнено', auto(d) is None)
+    for k in ('LENS_DD_TAIL', 'LENS_DD_CMD', 'LENS_DRIFT_DIR', 'LENS_DRIFT_FORCE', 'LENS_DRIFT_AUTO'): os.environ.pop(k, None)
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)
     bad = sum(1 for _, v in ok if not v); print(f'─── doc_drift selftest: {len(ok) - bad}/{len(ok)} ───'); return 1 if bad else 0
 

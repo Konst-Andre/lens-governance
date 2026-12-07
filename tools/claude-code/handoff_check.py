@@ -418,6 +418,10 @@ def check_repo(repo, now=None):
             top = sorted(stale, key=lambda d: -len(stale[d]))[:6]
             L.append(('⚠', 'описи, що згадують змінений у сесії код, але не мінялись: ' + ' · '.join(f"{d} ({', '.join(os.path.basename(c) for c in stale[d][:3])})" for d in top) +
                       (f' (+{len(stale) - 6})' if len(stale) > 6 else '') + ' — перевір, чи новий агент не піде за протухлим описом (звірка Haiku: `python3 <ядро>/tools/claude-code/doc_drift.py run`)'))
+            try:   # Б1 (Konst 07.12): звірка Haiku сама — фоном, з кешем (`doc_drift.auto`); збій приладу ревізію не валить
+                import doc_drift; dv = doc_drift.auto(repo)
+                if dv: L.append(dv)
+            except Exception as e: L.append(('ⓘ', f'звірка описів Haiku: не перевірено ({type(e).__name__})'))
         elif code: L.append(('✓', f'описи змін сесії оновлено (код: {len(code)} файлів)'))
     # (8) кандидат у бриф (BRIEF-1, розширення 10.10): id відкритої черги згадано в самері ≥ N_BRIEF різних сесій, а брифу / плану з цим id нема.
     #     BRIEF-2 5б–5в (AE S94, заміри на AE): поріг 3 → 2 (= шаблон); id з літерами (`AE-PORT`) раніше були невидимі; «бриф є» = id у назві
@@ -681,8 +685,11 @@ def report(repos):
             if s == '⚠': s, t = warn_own(os.path.abspath(r), t)   # REV-7 Д5б
             print(f'  {s} {t}'); bad |= s == '✗'
     a = attachments([os.path.abspath(r) for r in repos]); c = compactions([os.path.abspath(r) for r in repos]); i_ = ideas_trace([os.path.abspath(r) for r in repos])
-    if a or c or i_: print('— сесія')
-    for x in (a, c, i_):
+    try:   # Б2 (Konst 07.12): слова Konst без сліду — Haiku фоном, з кешем (`konst_words.auto`); збій приладу ревізію не валить
+        import konst_words; kw = konst_words.auto(repos[0] if repos else '.')
+    except Exception as e: kw = ('ⓘ', f'слова Konst (Haiku): не перевірено ({type(e).__name__})')
+    if a or c or i_ or kw: print('— сесія')
+    for x in (a, c, i_, kw):
         if x: print(f'  {x[0]} {x[1]}'); bad |= x[0] == '✗'
     print('— гачки')
     for s, t in hooks_journal([os.path.abspath(r) for r in repos]):

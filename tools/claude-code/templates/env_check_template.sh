@@ -43,9 +43,12 @@ shallow="$(git rev-parse --git-path shallow)"; jc=$(git log -1 --format=%H -- "$
   grep -qx "$h" "$shallow" 2>/dev/null && continue
   git show -s --format=%B "$h" | grep -qiE 'аудит: клас 0|за аудитом' && continue
   debt=$((debt+1)); dsha="${dsha:-} $h"; dfiles="$dfiles $(git show --name-only --format= "$h" -- $INSTR | tr '\n' ' ')"; oldest=$(git show -s --format=%ct "$h")
+  acl=$(git show -s --format=%B "$h" | grep -oiE 'аудит: клас [12]' | grep -oE '[12]' | head -1); [ "${acl:-1}" -gt "${dcl:-0}" ] && dcl=${acl:-1}
 done
+# клас і моделі — у самому рядку (ядро, Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель»); канон — ядро AUDIT_template «Коли і скільки»
+case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → opus high, 1 прохід на файл (≈ \$1,3–3)";; esac
 if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
-  aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн."
+  aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн. ($dmod; файли із зовнішніми фактами — + Haiku medium третім ≈ \$0,2; запуск — лише словом Konst)"
   ah=$(python3 "${K:-$([ -d ../lens-governance ] && echo ../lens-governance || echo /tmp/lens-governance)}/tools/claude-code/audit_class.py" hint . $dsha 2>/dev/null); [ -n "$ah" ] && aud="$aud · ⓘ $ah"   # кандидат у клас 0 (ядро audit_class, 25.11.2026)
   { [ "$nf" -ge 5 ] || [ "$age" -ge 7 ]; } && aud="$aud — ПОРА пакет за класом (lens-governance:tools/claude-code/templates/AUDIT_template.md)"; fi
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт: $gate · $aud"
