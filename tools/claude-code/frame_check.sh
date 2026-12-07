@@ -91,7 +91,7 @@ check_core() {
   done < <(find "$d/tools" -type f \( -name '*.py' -o -name '*.mjs' -o -name '*.js' \) -not -path '*/archive/*' -not -path '*/node_modules/*' 2>/dev/null)
   [ ${#pw2[@]} -gt 0 ] && miss+=("гейти з фіксованими паузами без pw_quiet: ${pw2[*]} — пауза = подія (PW-2, wsd 1.21; lens-governance:tools/claude-code/pw_quiet.py · pw_quiet.mjs)")
   # AUD-2 (05.10.2026): скрипт аудиту — копія зразка «як є»; стара копія жене дорогі паралельні проходи без класу
-  [ -s "$d/tools/audit_prompts.sh" ] && ! cmp -s "$d/tools/audit_prompts.sh" "$KDIR/../tools/claude-code/audit_prompts.sh" && miss+=("tools/audit_prompts.sh ≠ зразок ядра — скопіювати (AUD-2)")
+  [ -s "$d/tools/audit_prompts.sh" ] && ! cmp -s "$d/tools/audit_prompts.sh" "$KDIR/../tools/claude-code/audit_prompts.sh" && miss+=("tools/audit_prompts.sh ≠ зразок ядра — diff \"$(cd "$KDIR/.." && pwd)/tools/claude-code/audit_prompts.sh\" tools/audit_prompts.sh (свої відмінності — Konst), тоді cp тим самим шляхом; копії в інших репо Konst — та сама звірка (AUD-2 · SYN-1 т5)")
   if [ ${#miss[@]} -eq 0 ]; then echo "✓ $n — каркас на місці ($kind)"; return 0; fi
   local list; list=$(printf ' · %s' "${miss[@]}"); echo "⚠ $n не адаптоване ($kind): бракує ${list# · } → ADOPT (lens-governance:tools/claude-code/ADOPT.md)"; return 1
 }
@@ -115,7 +115,7 @@ if [ "${1:-}" = "--inject" ]; then
   echo "# стара копія" >> "$t/repo/tools/audit_prompts.sh"; aud=$(check "$t/repo"); rc_aud=$?
   rm -rf "$t"
   [ $rc_cl1 -eq 1 ] && [[ "$cl1" == *"curl з main"* ]] || ok_cl=1   # ENV-CLONE (AE S90): curl з main у env_check — ⚠
-  ok=${ok_cl:-0}; [ $rc_full -eq 0 ] || ok=1; [ $rc_gone -eq 1 ] || ok=1; [ $rc_part -eq 1 ] && [[ "$part" == *docs/AUDIT.md* ]] || ok=1; [ $rc_q -eq 1 ] && [[ "$qlist" == *CQ-1* ]] || ok=1; [ $rc_qok -eq 0 ] || ok=1; [ $rc_aud -eq 1 ] && [[ "$aud" == *AUD-2* ]] || ok=1
+  ok=${ok_cl:-0}; [ $rc_full -eq 0 ] || ok=1; [ $rc_gone -eq 1 ] || ok=1; [ $rc_part -eq 1 ] && [[ "$part" == *docs/AUDIT.md* ]] || ok=1; [ $rc_q -eq 1 ] && [[ "$qlist" == *CQ-1* ]] || ok=1; [ $rc_qok -eq 0 ] || ok=1; [ $rc_aud -eq 1 ] && [[ "$aud" == *AUD-2* ]] && [[ "$aud" == *"tools/claude-code/audit_prompts.sh"* ]] && [[ "$aud" == *"інших репо"* ]] || ok=1
   [ $rc_ui0 -eq 1 ] && [[ "$ui0" == *UI-1* ]] || ok=1; [ $rc_ui1 -eq 0 ] || ok=1   # UI-1: інтерфейс без «Дизайн-основа» — ⚠, з рядком — ✓
   [ $rc_ver0 -eq 1 ] && [[ "$ver0" == *VER-1* ]] || ok=1   # VER-1 (QR CC-17): інтерфейс, env_check без version_check — ⚠
   [ $rc_sh0 -eq 1 ] && [[ "$sh0" == *doc_health.py* ]] || ok=1; [ $rc_sh1 -eq 0 ] || ok=1; [ $rc_shd -eq 1 ] && [[ "$shd" == *shots_check.py* ]] && [[ "$shd" != *doc_health.py* ]] || ok=1   # примірка (CC-9): кличе doc_health, а shots_check ні → ⚠ саме з його назвою
