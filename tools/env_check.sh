@@ -27,7 +27,7 @@ gout=$(python3 kernel/Lens_validate.py --gov . 2>&1); gate=$(echo "$gout" | tail
 # ⚠ гейта — це здоров'я файлів ядра (G5 буфери · G6 обсяг · G7 мертвий буфер · G8 сироти…): назвати, які висять, а не лише число (Konst 10.10, QR CC-7)
 gw=$(echo "$gout" | awk '/^\[G[0-9]+\]/{g=$1} /^  ⚠/{c[g]++} END{for(k in c) printf "%s×%d ", k, c[k]}' | tr -d '[]'); [ -n "$gw" ] && gate="$gate (⚠: ${gw% })"
 x=$(echo "$gate" | grep -oE '✗ [0-9]+' | grep -oE '[0-9]+'); [ "${x:-1}" -gt 0 ] && { gate="$gate ← ✗ > 0, розібратись"; rc=1; }
-last=$(grep -m1 -oE "^\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}" kernel/Lens_AUDIT.md 2>/dev/null | tr -d '| ')
+last=$(grep -E "^(\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}|\*\*[0-9]{2}\.[0-9]{2}\.20[0-9]{2})" kernel/Lens_AUDIT.md 2>/dev/null | grep -v AUDIT_SINCE | sed -E "s/^\| (20[0-9]{2}-[0-9]{2}-[0-9]{2}).*/\1/; s/^\*\*([0-9]{2})\.([0-9]{2})\.(20[0-9]{2}).*/\3-\2-\1/" | sort | tail -1)   # найновіший повний аудит: рядок таблиці «| рррр-мм-дд» або абзац «**дд.мм.рррр» (ядро — абзацами з 26.11); запис «лише змінене» (AUDIT_SINCE) не лічиться — 30 днів — строк повного проходу (ядро 07.12.2026)
 if [ -n "$last" ]; then days=$(( ( $(date +%s) - $(date -d "$last" +%s) ) / 86400 )); [ "$days" -gt 30 ] && aud="аудит правил: $days дн. — ПОРА" || aud="аудит правил: $days дн. тому"; else aud="аудит правил: журналу нема"; fi
 AUDITF="kernel/Lens_AUDIT.md"
 INSTR="CLAUDE.md tools/claude-code/PROFILE.md tools/claude-code/REPO_FRAME.md tools/claude-code/ADOPT.md tools/claude-code/CLAUDE_CODE.md tools/claude-code/templates tools/cloudflare/CLOUDFLARE.md kernel/wsd tools/PREVIEW.md tools/claude-code/SHOTS.md tools/claude-code/VERSIONS.md tools/claude-code/ACCOUNT_MOVE.md kernel/Lens_stagebench_manifest.md"
