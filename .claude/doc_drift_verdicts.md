@@ -5,3 +5,4 @@
 |---|---|---|---|
 | `tools/claude-code/ADOPT.md` | `tools/claude-code/audit_prompts.sh` | копія ядра як є | хибне: рядок — про копію в репо продукту (бере ядро як є), не про те, що скрипт ядра не міняється · 07.12.2026, ядро AUDIT_0712 (двічі) |
 | `tools/claude-code/ADOPTIONS.md` | `tools/claude-code/audit_prompts.sh` | ≡ ядро | хибне: журнал адаптацій — історія на 18.10, не опис поточного коду · 07.12.2026, ядро AUDIT_0712 |
+| `kernel/Lens_ROUTE-1_brief.md` | `tools/claude-code/handoff_check.py` | (1)–(21) | хибне: (13в) — підпункт (13), діапазон її охоплює · 07.12.2026, ядро AUDIT_0712 |
