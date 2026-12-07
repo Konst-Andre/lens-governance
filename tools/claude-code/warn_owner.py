@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# живе доки: env_check продуктів і ядра кладуть ⚠ у старт сесії (WARN-1, `kernel/Lens_WARN-1_brief.md`).
+# живе доки: env_check продуктів і ядра кладуть ⚠ у старт сесії (WARN-1, `archive/summaries/Lens_gov/Lens_kernel_BRIEF_WARN-1_closed.md`).
 # Власник кожного ⚠ старту (WARN-1, EquipLens S41, 22.11.2026; Konst: «попередження на старті… не можна ігнорувати», 💡 «⚠ з власником» —
 #   «так з підсиленням»). Фільтр виводу env_check: кожне ⚠ шукає рядок у реєстрі `tools/claude-code/WARN_OWNERS.md`:
 #   · власник — пункт черги (`ID` відкритий у черзі репо чи ядра) · рішення Konst · ⓘ «чому не треба» — з датою «до» (≤ 30 дн.);
