@@ -10,7 +10,8 @@
 #          python3 clip.py selftest                              (зуби: рух → кліп і ≥ 3 кадри; голодний запис → повтор → ✓; без руху → ✗ «руху не видно»; стрибок на кроці з "motion" → ✗ «стрибок, не рух»)
 # Сценарій JSON: {"url": "...", "name": "rail_C", "viewport": [1920, 1080] | "device": "iPhone 15",
 #   "init": ["<js до завантаження>"], "ready": "<js-умова готовності>", "crop": [x, y, w, h] (менший за екран — лише з "crop_why": "<чому, ≥ 20 знаків>", AE S146),
-#   "steps": [{"click": "<css>"}, {"hover": "<css>"}, {"move": [x, y]}, {"fill": ["<css>", "текст"]}, {"press": "Tab"}, {"eval": "<js>"}, {"wait": 900}],
+#   "steps": [{"click": "<css>"}, {"hover": "<css>"}, {"move": [x, y]}, {"fill": ["<css>", "текст"]}, {"press": "Tab"}, {"eval": "<js>"}, {"wait": 900},
+#              {"drag": ["<css або [x, y]>", "<css або [x, y]>", 400]} — тягнення (миша: down → рух кроками 16 мс → up; третє — мс, типово 320; EquipLens S66, острівець)],
 #   "min_frames": 3}
 #   Крок з рухом — мітка "motion": true: {"click": "<css>", "wait": 900, "motion": true}. Такий крок мусить дати ≥ 3 кадри, що змінюються,
 #   у своєму вікні часу; менше — ✗ «крок N: стрибок, не рух» (FAB-2, 12.11.2026: без мітки сторінка, де анімація зникла й лишився стрибок,
@@ -64,6 +65,14 @@ def record_once(sc, out, attempt=0):
             elif "fill" in s: pg.fill(*s["fill"])
             elif "press" in s: pg.keyboard.press(s["press"])
             elif "eval" in s: pg.evaluate(s["eval"])
+            elif "drag" in s:
+                def at(v):
+                    if isinstance(v, str): bb = pg.locator(v).first.bounding_box(); return bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+                    return float(v[0]), float(v[1])
+                (ax, ay), (bx, by) = at(s["drag"][0]), at(s["drag"][1]); n = max(2, round((s["drag"][2] if len(s["drag"]) > 2 else 320) / 16))
+                pg.mouse.move(ax, ay); pg.mouse.down()
+                for i in range(1, n + 1): pg.mouse.move(ax + (bx - ax) * i / n, ay + (by - ay) * i / n); pg.wait_for_timeout(16)
+                pg.mouse.up()
             if "wait" in s: pg.wait_for_timeout(s["wait"])
             marks[-1][1] = time.monotonic() - t0
         pg.wait_for_timeout(sc.get("tail", 500)); ctx.close(); b.close()
@@ -136,6 +145,10 @@ def selftest():
                                   + (tmp / "move.html").read_text(encoding="utf-8") + "<script>setTimeout(() => { window.__ok = true; }, 300)</script>", encoding="utf-8")
     try: r6 = record({**base, "url": (tmp / "csp.html").as_uri(), "name": "csp", "ready": "window.__ok === true"}, tmp / "out")
     except Exception as e: r6 = False; print("  csp:", str(e)[:120])
+    (tmp / "drag.html").write_text("<!doctype html><div id=k style='position:absolute;left:20px;top:100px;width:60px;height:60px;background:#08c;touch-action:none'></div>"
+                                   "<script>let d=0;k.onpointerdown=e=>{d=1};onpointermove=e=>{if(d)k.style.left=(e.clientX-30)+'px'};onpointerup=()=>{d=0}</script>", encoding="utf-8")
+    dg = [{"drag": ["#k", [560, 130], 400], "wait": 400, "motion": True}]
+    r7 = record({"viewport": [640, 360], "steps": dg, "url": (tmp / "drag.html").as_uri(), "name": "drag"}, tmp / "out")
     for ok, m in [(r1 and (tmp / "out/move.mp4").stat().st_size > 1000 and (tmp / "out/move_frames.webp").exists(), "сторінка з рухом → MP4 + смуга кадрів"),
                   (not r2, "зуби: сторінка без руху → ✗ «руху не видно»"),
                   (not r3, "зуби: 4 миттєві перемикання на кроках з «motion» → ✗ «стрибок, не рух» (без мітки було ✓)"),
@@ -144,9 +157,10 @@ def selftest():
                   (r5, "голодний перший запис (кожен 40-й кадр) → ⚠ «замало кадрів» і повтор → ✓ (AE S148)"),
                   (crop_bad({"crop": [0, 0, 320, 360]}, 640, 360) is not None, "зуби: кроп половини екрана без crop_why → ✗ (AE S146)"),
                   (crop_bad({"crop": [0, 0, 320, 360], "crop_why": "рух лише в кнопці, решта екрана статична"}, 640, 360) is None, "кроп з причиною → дозволено"),
-                  (crop_bad({"crop": [0, 0, 640, 360]}, 640, 360) is None, "кроп = увесь екран → дозволено")]:
+                  (crop_bad({"crop": [0, 0, 640, 360]}, 640, 360) is None, "кроп = увесь екран → дозволено"),
+                  (r7, "крок \"drag\" (down → рух кроками → up) тягне предмет за пальцем → кадри руху (EquipLens S66)")]:
         print(("✓ " if ok else "✗ ") + m); bad += not ok
-    print(f"─── clip selftest: {9 - bad}/9 ───"); sys.exit(1 if bad else 0)
+    print(f"─── clip selftest: {10 - bad}/10 ───"); sys.exit(1 if bad else 0)
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "selftest": selftest()
