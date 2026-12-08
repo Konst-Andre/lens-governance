@@ -17,7 +17,18 @@
   const T0 = performance.now(), errs = [], log = [], marks = [], infos = [], chips = [];
   const ts = () => ((performance.now() - T0) / 1000).toFixed(2);
   const note = (k, d) => { log.push(`${ts()} с · ${k}${d ? ' · ' + d : ''}`); if (log.length > 40) log.shift(); };
-  addEventListener('error', e => { errs.push(String(e.message || e.error || 'error') + (e.lineno ? ` @${e.lineno}` : '')); note('помилка', errs[errs.length - 1]); });
+  /* RO з джерелом (EquipLens S66 крок 2, план — EquipLens:lens/shots/DES-1_head/review_v3.md «S66 · крок 2»): «ResizeObserver loop completed with undelivered notifications» —
+     подія браузера, не виняток коду: зміна розміру не встигла в кадр; нешкідлива, якщо цикл стихає, і сама подія джерела не несе (MDN ResizeObserver · TrackJS, 08.12.2026).
+     Тому — не в «помилки» (червона позначка), а ⚠ «RO» з джерелом: Рентген обгортає ResizeObserver (лише спостерігачі, створені ПІСЛЯ нього) і на події називає ціль тих,
+     чий відгук біг в останні 40 мс; спостерігачі, створені раніше (білд), — «білд / поза Рентгеном». */
+  const ros = [], rov = [];
+  if (window.ResizeObserver && !window.__xrRO){ const RO0 = window.__xrRO = window.ResizeObserver;
+    const lab = el => el && el.tagName ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.classList && el.classList[0] ? '.' + el.classList[0] : '') : '?';
+    window.ResizeObserver = class extends RO0 { constructor(cb){ const me = { lab: '?', t: -1e9 }; super((en, o) => { me.t = performance.now(); return cb(en, o); }); this.__xr = me; ros.push(me); }
+      observe(el, o){ const me = this.__xr; if (me.lab === '?') me.lab = lab(el); else if (!me.lab.endsWith(' +…')) me.lab += ' +…'; return super.observe(el, o); } }; }
+  addEventListener('error', e => { if (/ResizeObserver loop/.test(String(e.message || ''))){ const now = performance.now(), src = ros.filter(r => now - r.t < 40).map(r => r.lab);
+    rov.push(src.join(', ') || 'білд / поза Рентгеном'); if (rov.length > 40) rov.shift(); note('⚠ RO', rov[rov.length - 1]); return; }
+    errs.push(String(e.message || e.error || 'error') + (e.lineno ? ` @${e.lineno}` : '')); note('помилка', errs[errs.length - 1]); });
   addEventListener('unhandledrejection', e => { errs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); note('помилка', errs[errs.length - 1]); });
   const mem = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -71,6 +82,7 @@
         ['body', String(document.body ? document.body.scrollTop : 0), 'не 0 — гортається внутрішній скролер'],
         ['клавіатура', vv && vv.height < innerHeight - 80 ? `відкрита · ${Math.round(innerHeight - vv.height)} px` : 'закрита']]],
       ['Помилки', errs.length ? errs.slice(-5).map((e, i) => [`${i + 1}`, e]) : [['помилок', '0']]],
+      ['RO-цикл (⚠, не помилка)', rov.length ? rov.slice(-5).map((e, i) => [`${i + 1}`, e]) : [['подій', '0']]],
       ['Мітки', marks.map((m, i) => [`${NUM[i] || i + 1} ${m.name}`, (yOf(m) ?? '—') + ' px'])],
       ['Примірка', [].concat(...infos.map(f => call(f, [['помилка', 'info']])))]];
     if (picked) sec.unshift(['Що це', picked]);   // вибране людиною — першим, одразу видно
@@ -81,7 +93,7 @@
     Object.keys(now).forEach(k => { if (S.base.v[k] !== now[k] && !/^Прокрутка/.test(k)) out.push([k, `${S.base.v[k] ?? '—'} → ${now[k]}`]); }); return out; }
   function summary(){ const sa = probe('top'), home = navigator.standalone === true || mm('(display-mode: standalone)');
     const head = `${/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : 'браузер'} · ${screen.width}×${screen.height} ×${devicePixelRatio} · ${home ? 'з «Додому»' : 'у Safari'} · ${mm('(prefers-color-scheme: dark)') ? 'темна' : 'світла'}`;
-    const c = [['safe-area', `↑${sa} ↓${probe('bottom')}`, ''], ['помилки', String(errs.length), errs.length ? 'bad' : 'ok'], ['відбиток', print, kname() ? 'ok' : '']].concat(chips.map(f => call(f, null)).filter(Boolean));
+    const c = [['safe-area', `↑${sa} ↓${probe('bottom')}`, ''], ['помилки', String(errs.length), errs.length ? 'bad' : 'ok'], ['RO', String(rov.length), rov.length ? '' : 'ok'], ['відбиток', print, kname() ? 'ok' : '']].concat(chips.map(f => call(f, null)).filter(Boolean));
     return { head, c }; }
   function text(){ const d = data(), s = summary(), df = diff(d);
     return [`Рентген · ${document.title || location.host} · ${new Date().toLocaleString('uk-UA')}`, s.head, s.c.map(([k, v]) => `${k} ${v}`).join(' · ')]
