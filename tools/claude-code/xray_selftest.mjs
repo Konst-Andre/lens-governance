@@ -36,7 +36,8 @@ const yTop = q => { const e = document.querySelector(q); return e ? e.getBoundin
 __xray.mark('верх знака', () => yTop('.t-brand'));
 __xray.mark('низ шапки', () => document.querySelector('.t-bar').getBoundingClientRect().bottom);
 __xray.mark('верх картки', () => yTop('.t-card'));
-__xray.info(() => [['сторінка', 'синтетична']]);
+__xray.info(() => [['сторінка', 'синтетична'], ['довгий рядок', 'ж'.repeat(260)]]);
+__xray.info(() => [['код', 'v0 · light · ' + Array.from({ length: 45 }, (_, i) => 'Р' + i).join('.')]], { first: 1 });
 </script></body></html>`;
 
 const server = http.createServer((q, r) => {
@@ -86,6 +87,11 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
     if (zx) { const t = decode(await p.locator('#xr-root .xr-q').screenshot()); let j = null; try { j = JSON.parse(t); } catch (e) {}
       say(j && j.m && j.m['низ шапки'] === m.bar && j.fp, `${tag} QR: не розкодувався чи «низ шапки» ${j && j.m ? j.m['низ шапки'] : '—'} ≠ ${m.bar}`); }
     else { warn++; console.log(`⚠ ${tag} QR: python zxingcpp нема — розкодування не перевірено (pip install zxing-cpp)`); }
+    // EquipLens S67: рядок «код» (info first) — першим у QR і цілим, хоч інші рядки довші за межу (QR XS 08.12 — код обрізано на 220)
+    if (inj) await p.evaluate(() => { window.__xray.injectNoFirst = true; });
+    const fit = await p.evaluate(() => JSON.parse(window.__xray.qrData()).fit || '');
+    say(/^код=v0 · light · Р0\.(Р\d+\.)+Р44(;|$)/.test(fit), `${tag} QR: код вибору не першим чи обрізаний — «${fit.slice(0, 60)}…»`);
+    if (inj) await p.evaluate(() => { window.__xray.injectNoFirst = false; });
     const q1 = await p.evaluate(() => window.__xray.qrData()); await wait(p, 1600);
     say(q1 === await p.evaluate(() => window.__xray.qrData()), `${tag} QR: міняється сам собою без зміни даних`);
     const fr = () => p.evaluate(() => +(/кадр (\d+)/.exec(document.querySelector('#xr-root .xr-c').textContent) || [0, 0])[1]);
