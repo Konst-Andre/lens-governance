@@ -73,6 +73,16 @@ for dd in dict.fromkeys(dirs):
                 if st.returncode: bad.append(os.path.basename(top) + " — selftest змінених гачків: " + " · ".join(st.stdout.split(chr(10))[:3]))
             except subprocess.TimeoutExpired:
                 bad.append(os.path.basename(top) + " — selftest змінених гачків не встиг за 170 с: прожени руками python3 tools/claude-code/hooks/selftest_all.py files …")
+    # маршрут (💡 EquipLens S66, «так з підсиленням» Konst 08.12.2026): стан кроку карти поза словником дійшов до гілки, бо черга змінилась ПІСЛЯ env_check.
+    #   Лише коли коміт зачіпає чергу (*_CHERGA.md) — ✗ давнього стану не блокує чужий коміт; без мережі (live=False), ~0,3 с; карти нема → тиша.
+    #   Практика: cruft check / pre-commit `files:` — перевірка стану в коміті, лише на зачеплених файлах (github.com/cruft/cruft, 08.12.2026).
+    if kern and glob.glob(top + "/lens/*_INDEX.md") and any("_CHERGA.md" in l for l in subprocess.run(["git", "-C", top, "status", "--porcelain"], capture_output=True, text=True).stdout.splitlines()):
+        try:
+            sys.path.insert(0, kern + "/tools/claude-code"); import route_check
+            rtxt, rcode = route_check.report(route_check.check(top, live=False))
+            if rcode: bad.append(os.path.basename(top) + " — маршрут: " + " · ".join(l for l in rtxt.splitlines() if l.startswith("✗"))[:600])
+        except Exception:
+            __import__("traceback").print_exc()
     if os.path.exists(top + "/kernel/Lens_validate.py"):
         run = ["python3", top + "/kernel/Lens_validate.py", "--gov", top]
     elif glob.glob(top + "/lens/*_INDEX.md") and kern:
