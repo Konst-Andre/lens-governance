@@ -36,6 +36,7 @@
  "precompact_guard.sh selftest": 21,
  "profile_check.sh selftest": 3,
  "promise-guard.sh selftest": 80,
+ "secret-guard.sh selftest": 12,
  "pw_quiet.mjs selftest": 3,
  "pw_quiet.py selftest": 8,
  "pwa_icon.py selftest": 19,
