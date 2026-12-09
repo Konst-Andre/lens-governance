@@ -1,6 +1,6 @@
 # Lens — самері сесії ядра «SYN-1: тест обох приладів» · 09.12.2026 (SYN-1 і REV-7 закрито 09.12)
 
-живе доки: борг аудиту `secret-guard.sh` (§0 п. 6) — тоді в archive/summaries/Lens_gov/ не закриють чи не передадуть наступній сесії ядра — тоді в archive/summaries/Lens_gov/.
+живе доки: усе відкрите цієї сесії закрито 09.12 (§0 п. 1–6) — самері лишається живим лише як вхід наступної сесії ядра; нова сесія ядра відкриває своє, це → archive/summaries/Lens_gov/.
 дім: lens-governance/sessions/Lens_gov/ · відкрито: 09.12.2026 переїздом із `archive/summaries/Lens_gov/Lens_governance_session_summary_AUDIT_0712.md` (2 стиснення, межа предмета) · Claude Code (хмара), лише ядро; продукти — лише читання.
 
 ## §0 · ВІДКРИТЕ
@@ -10,7 +10,7 @@
 **0.1 · Відкрите — по порядку (сесія ядра 15.12):**
 1. ✅ 09.12 К1: Г1 — `CLAIM_BLOCK = True` (`tools/claude-code/hooks/promise-guard.sh`), `REV-7` закрито → `archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` §7.
 2. ✅ 09.12 К2: `SYN-1` — звірка суддів (`konst-yes-stop`: сито `NOIDEA` у `tools/claude-code/hooks/konst-miss.sh`; `rejected-guard` — як є), бриф закрито → `archive/summaries/Lens_gov/Lens_kernel_BRIEF_SYN-1_closed.md` §7.
-3. ✅ 09.12 К3: `AUD-6` «Борг аудиту по файлах» — `tools/claude-code/audit_class.py debt` (запис журналу знімає борг лише з файлів свого заголовка; selftest 5/5, `AC_INJECT=all` → 2/5), кличуть `tools/env_check.sh` і шаблон `tools/claude-code/templates/env_check_template.sh` (без ядра поруч — старий лічильник); на ядрі ≡ старому (2 коміти, 1 файл). ✅ 09.12 аудит sonnet клас 1 `tools/claude-code/hooks/promise-guard.sh` · `tools/claude-code/hooks/konst-miss.sh` — 11 знахідок, застосовано 9, №4 → 💡 tally, №6 — «Вирішено» (`kernel/Lens_AUDIT.md` 09.12). ✅ 09.12 аудит `AUD-6` sonnet (3 файли, $2,79): 12 знахідок, застосовано 10, №3 `env_check` — «Вирішено» (`kernel/Lens_AUDIT.md` 09.12).
+3. ✅ 09.12 К3: `AUD-6` «Борг аудиту по файлах» — `tools/claude-code/audit_class.py debt` (запис журналу знімає борг лише з файлів свого заголовка; selftest 5/5, `AC_INJECT=all` → 2/5), кличуть `tools/env_check.sh` і шаблон `tools/claude-code/templates/env_check_template.sh` (без ядра поруч — старий лічильник); на ядрі ≡ старому (2 коміти, 1 файл). ✅ 09.12 аудит sonnet клас 1 `tools/claude-code/hooks/promise-guard.sh` · `tools/claude-code/hooks/konst-miss.sh` — 11 знахідок, застосовано 9, №4 → 💡 tally, №6 — «Вирішено» (`kernel/Lens_AUDIT.md` 09.12). ✅ 09.12 аудит `AUD-6` sonnet (3 файли, $2,79): 12 знахідок, застосовано 11, №3 `env_check` — «Вирішено» (`kernel/Lens_AUDIT.md` 09.12).
 4. Текст «звірка з ядром» для сесій продуктів — у Konst (дано в чаті 07.12, хід 34 попередньої сесії; у репо тексту нема — процедура: `tools/claude-code/ADOPT.md` «А · звірка», прилад `tools/claude-code/core_sync.py`); продукти після звірки пишуть печатку `python3 <ядро>/tools/claude-code/core_sync.py seal .`.
 
 5. ✅ 09.12 💡 tally тіні: `tools/claude-code/handoff_check.py` (`shadow_tally`) — tsv тіні є, а рядка «тінь promise-guard — …» у рядках сесії журналу гачків нема → ✗ з готовим рядком; selftest 130, `HC_INJECT=shadow` → ✗. Перший живий прогін знайшов хибне судді заяв (голе ім'я файла) — виправлено, `PG_INJECT=9`.
@@ -67,7 +67,8 @@
 | 25 | `c26eba0` | `secret-guard.sh` + диспетчер + карта + лічильник selftest; черга (рядок-слід); запис клас 0 для рядків карти `CLAUDE_CODE.md` |
 | 26 | `bce4d14` | гілку `claude/equiplens-s67-wd1q94` (влита, `efcc079`) видалено конектором Lens GitHub (постійне «так» Konst 26.11; `git push --delete` відхилив класифікатор auto mode); ⚠ «описи, що згадують змінений код» — 5 звірено: ланцюг гачків не перелічує жоден, рядок кукбука — режим `word` `konst-miss`, не зачеплений; аудит sonnet `secret-guard.sh` запущено (слово Konst) |
 | 27 | `b8511d4` | 8 правок за аудитом, «Вирішено» №9, лічильник 13 |
-| 28 | (ревізія) | слова Konst продовження — у §0; іспит haiku medium на HEAD |
+| 28 | `8926d1b` | слова Konst продовження — у §0; іспит haiku medium на HEAD |
+| 29 | (іспит) | іспит haiku medium на `8926d1b`: незрозуміло 8, справжніх 2 (шапка «живе доки» · «застосовано 10» → 11) — виправлено |
 | ходи 25–38 | `5d71e8b` · `277680f` · `bc45359` · `cac6efe` · `dfbf069` · `f87c63a` · `08cfa18` · `2b44127` · `1d9b0f1` · `5573f92` · `c49c515` · `49a5134` | коміти тієї самої сесії: реєстр `doc_drift`, вироки аудитів sonnet, журнал гачків, 💡 мертвий прохід, `promise-guard`, переїзд — по ходах у попередньому самері (архів) |
 
 ## Стартове повідомлення (переїзд)
