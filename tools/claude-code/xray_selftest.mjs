@@ -94,6 +94,13 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
     if (inj) await p.evaluate(() => { window.__xray.injectNoFirst = false; });
     const q1 = await p.evaluate(() => window.__xray.qrData()); await wait(p, 1600);
     say(q1 === await p.evaluate(() => window.__xray.qrData()), `${tag} QR: міняється сам собою без зміни даних`);
+    // ТИША (EquipLens S69): поки йде скінченна анімація, такт Рентгена (перемір і QR) спить; після неї — оживає; --inject — injectBusy (стара поведінка)
+    if (inj) await p.evaluate(() => { window.__xray.injectBusy = true; });
+    const qt = await p.evaluate(async () => { const e = document.body.appendChild(document.createElement('div')); e.style.cssText = 'width:40px;height:40px';
+      const an = e.animate([{ transform: 'none' }, { transform: 'translateX(100px)' }], { duration: 1500 }); const t0 = window.__xray.ticks; await new Promise(r => setTimeout(r, 1300));
+      const during = window.__xray.ticks - t0; an.cancel(); e.remove(); const t1 = window.__xray.ticks; await new Promise(r => setTimeout(r, 900)); return { during, after: window.__xray.ticks - t1 }; });
+    if (inj) await p.evaluate(() => { window.__xray.injectBusy = false; });
+    say(qt.during === 0 && qt.after >= 1, `${tag} ТИША: тактів Рентгена посеред анімації ${qt.during} (мусить 0), після — ${qt.after} (≥ 1)`);
     const fr = () => p.evaluate(() => +(/кадр (\d+)/.exec(document.querySelector('#xr-root .xr-c').textContent) || [0, 0])[1]);
     const c1 = await fr(); await wait(p, 400); const c2 = await fr();
     say(c2 > c1, `${tag} Годинник: кадри не рахуються (${c1} → ${c2})`);

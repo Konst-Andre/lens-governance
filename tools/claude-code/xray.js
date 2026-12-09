@@ -277,7 +277,15 @@ ${d.map(([n, rows]) => `<details data-n="${esc(n)}"${openNow.has(n) || (!openNow
   // рамка «Що це?» — щокадру через transform (без перебудови шару), доки предмет вибрано
   let fr = 0; function follow(){ cancelAnimationFrame(fr); const box = root && root.querySelector('.xr-p'); if (!box || !picked || !picked._el) return;
     const go = () => { const r = picked && picked._el && picked._el.getBoundingClientRect(); if (!r || !box.isConnected) return; box.style.transform = `translate(${r.left}px,${r.top}px)`; fr = requestAnimationFrame(go); }; go(); }
-  function level(n){ lvl = n ? 1 : 0; clearInterval(timer); if (lvl) timer = setInterval(() => draw(false), 400);
+  /* ТИША (EquipLens S69, слово Konst 10.12 «з увімкненим QR анімації фрізять»; замір «Меню» Chromium CPU ×6: Рентген вимк. 3,0 довгих кадри · лічильник 4,3 ·
+     лічильник + QR 5,2): перемір (getBoundingClientRect міток, infoOrd) і перекодування QR кожні 400 мс падали посеред анімації — прилад сам додавав ривки,
+     які міряє. Тепер такт пропускається, поки на сторінці йде скінченна анімація (document.getAnimations, нескінченні — декор, не чекаємо), але не довше
+     2 с поспіль (стеля свіжості). Лічильник кадрів і дотики (rAF, pointerdown) — як були. injectBusy — зуб селфтесту: стара поведінка (такт посеред анімації). */
+  let calm0 = 0; const busy = () => { if (window.__xray && window.__xray.injectBusy) return false;
+    const on = document.getAnimations().some(a => a.playState === 'running' && a.effect && isFinite(a.effect.getComputedTiming().endTime) && !(a.effect.target && a.effect.target.closest && a.effect.target.closest('[id^="xr-"]')));
+    if (!on) { calm0 = 0; return false; } if (!calm0) calm0 = performance.now(); return performance.now() - calm0 < 2000; };
+  let ticks = 0, skips = 0;
+  function level(n){ lvl = n ? 1 : 0; clearInterval(timer); if (lvl) timer = setInterval(() => { if (busy()) { skips++; return; } calm0 = 0; ticks++; draw(false); }, 400);
     document.documentElement.classList.toggle('xr-bounds', on('bounds') && lvl > 0); draw(true); clock(); }
   // журнал: що міняє вікно, клавіатуру й прокрутку (WebKit 254868: з «Додому» вікно лишається меншим після першої клавіатури; visualViewport шле scroll лише в кінці)
   addEventListener('resize', () => { note('вікно', `${innerWidth}×${innerHeight}`); place(); });
@@ -289,6 +297,6 @@ ${d.map(([n, rows]) => `<details data-n="${esc(n)}"${openNow.has(n) || (!openNow
   document.addEventListener('visibilitychange', () => note('видимість', document.visibilityState));
   addEventListener('pageshow', e => note('сторінка показана', e.persisted ? 'з кешу' : 'нова'));
   note('старт', `${innerWidth}×${innerHeight}`);
-  window.__xray = { mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, text, qrData, data, draw,
+  window.__xray = { get ticks(){ return ticks; }, get skips(){ return skips; }, mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, text, qrData, data, draw,
     errors: errs, log, FEAT, print, KNOWN, get lvl(){ return lvl; }, get picking(){ return picking; }, get state(){ return S; }, set injectNoTap(v){ noTap = !!v; if (noTap) { tapD = null; tapN = 0; } }, get tap(){ return tapD; }, set injectShift(v){ shift = v; if (root) root._k = ''; draw(true); } };
 })();
