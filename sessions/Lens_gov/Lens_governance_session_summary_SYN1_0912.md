@@ -10,8 +10,8 @@
 **0.1 · Відкрите — по порядку (сесія ядра 15.12):**
 1. ⏰ 15.12 суддя «заява = доказ» Г1 — `kernel/Lens_REV-7_brief.md` §0 (вердикти журналу гачків за тиждень → `CLAIM_BLOCK = True` або «свідомо прийнятий ризик»).
 2. ⏰ 15.12 `SYN-1` — звірка суддів `konst-yes-stop` і `rejected-guard` за тим самим журналом (`kernel/Lens_SYN-1_brief.md` §0, §6) → §7 «Як спрацював», бриф → `archive/`, рядок черги геть. Перенесено з 16.12 цією сесією.
-3. `AUD-6` «Борг аудиту по файлах» (Konst 09.12: «приймаю з підсиленням»): `tools/env_check.sh` має знімати борг лише з файлів, названих у записі журналу аудиту (`kernel/Lens_AUDIT.md`, AUDIT_SINCE + файли); старі записи без переліку — як зараз. Чому: запис S67 (`9278355`) про `tools/claude-code/hooks/plan-web.sh` обнулив борг і 5 рядкам-описам `tools/claude-code/CLAUDE_CODE.md`. Аудит 09.12 — слово Konst «sonnet; opus — лише якщо справді важливо»: sonnet high `AUDIT_SINCE=b41f6da` по `tools/claude-code/CLAUDE_CODE.md` (9 рядків: 7 інших сесій + 2 цієї; одне нове правило — `tools/claude-code/hooks/signs.py`); ✅ 5 знахідок застосовано, журнал — `kernel/Lens_AUDIT.md` 09.12.
-4. Текст «звірка з ядром» для сесій продуктів — у Konst (дано в чаті 07.12, хід 34 попередньої сесії); продукти після звірки пишуть печатку `python3 <ядро>/tools/claude-code/core_sync.py seal .`.
+3. `AUD-6` «Борг аудиту по файлах» (Konst 09.12: «приймаю з підсиленням»): `tools/env_check.sh` (через `tools/claude-code/audit_class.py` — як уже шаблон) має знімати борг лише з файлів, названих у записі журналу аудиту (`kernel/Lens_AUDIT.md`, AUDIT_SINCE + файли); старі записи без переліку — як зараз. Чому: запис S67 (`9278355`) про `tools/claude-code/hooks/plan-web.sh` обнулив борг і 5 рядкам-описам `tools/claude-code/CLAUDE_CODE.md`. Аудит 09.12 — слово Konst «sonnet; opus — лише якщо справді важливо»: sonnet high `AUDIT_SINCE=b41f6da` по `tools/claude-code/CLAUDE_CODE.md` (9 рядків: 7 інших сесій + 2 цієї; одне нове правило — `tools/claude-code/hooks/signs.py`); ✅ 5 знахідок застосовано, журнал — `kernel/Lens_AUDIT.md` 09.12.
+4. Текст «звірка з ядром» для сесій продуктів — у Konst (дано в чаті 07.12, хід 34 попередньої сесії; у репо тексту нема — процедура: `tools/claude-code/ADOPT.md` «А · звірка», прилад `tools/claude-code/core_sync.py`); продукти після звірки пишуть печатку `python3 <ядро>/tools/claude-code/core_sync.py seal .`.
 
 **Зроблено цією сесією (довідка, не робота):**
 1а. ✅ 09.12 `memory-guard` хибне — виправлено кроком 2 (`signs.is_starter`, т9).
@@ -45,7 +45,8 @@
 | 13 | `99aa9dd` | `UI-LINT-CSP` · `UI-VOICE` → «Відкладено» до 15.01.2027 |
 | 14 | `6e9cd54` | переїзд: звірка суддів `SYN-1` 16.12 → 15.12 (разом із Г1 — той самий журнал), §0 і стартове — «одна сесія ядра 15.12: Г1 · SYN-1 · AUD-6» |
 | стиснення 3 | — | переказ ✓ (09.12, звірено з §0, `git status` чистий, HEAD `6e9cd54` на GitHub) |
-| 15 | (цей коміт) | іспит haiku на `025cd87`: справжніх 5 з 10 — виправлено: `AUD-6` (шаблон кличе `audit_class.py`, `tools/env_check.sh` — ні), шапка `kernel/Lens_AUDIT.md` «найновіша дата», дата §0 `kernel/Lens_REV-7_brief.md`, залишок таблиці в `UI-VOICE`, 2 рядки `tools/claude-code/WARN_OWNERS.md` (setup v8 на обох акаунтах) |
+| 15 | `7f34d27` | іспит haiku на `025cd87`: справжніх 5 з 10 — виправлено: `AUD-6` (шаблон кличе `audit_class.py`, `tools/env_check.sh` — ні), шапка `kernel/Lens_AUDIT.md` «найновіша дата», дата §0 `kernel/Lens_REV-7_brief.md`, залишок таблиці в `UI-VOICE`, 2 рядки `tools/claude-code/WARN_OWNERS.md` (setup v8 на обох акаунтах) |
+| 16 | (цей коміт) | повтор іспиту на `7f34d27`: справжніх 4 з 9 — виправлено: §6 `kernel/Lens_SYN-1_brief.md` (16.12 → 15.12 явно), §0 п. 3 і п. 4 самері (дім `AUD-6`; процедура звірки — `tools/claude-code/ADOPT.md`), хеш ходу 15 |
 | ходи 25–38 | `5d71e8b` · `277680f` · `bc45359` · `cac6efe` · `dfbf069` · `f87c63a` · `08cfa18` · `2b44127` · `1d9b0f1` · `5573f92` · `c49c515` · `49a5134` | коміти тієї самої сесії: реєстр `doc_drift`, вироки аудитів sonnet, журнал гачків, 💡 мертвий прохід, `promise-guard`, переїзд — по ходах у попередньому самері (архів) |
 
 ## Стартове повідомлення (переїзд)
