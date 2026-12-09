@@ -30,6 +30,14 @@ EXTRA = [os.path.join(ROOT, 'kernel', 'Lens_validate.py')]
 MJS_ARGS = {'xray_selftest.mjs': ['--quick']}            # режим .mjs, коли він не «selftest» (Chromium світла — швидкий зріз)
 TEST_OF = {'xray.js': 'xray_selftest.mjs'}               # прилад без власного режиму → його тест (files: змінив xray.js — ганяй тест до коміту)
 TIMEOUT = 150
+# Швидкість (💡 S67 «так з підсиленням», Konst 09.12: «щоб я не чекав півгодини… поки пройдуть всі тести»): замір 09.12 — 57 тестів по черзі 264 с,
+#   з них 5 (clip · device_frames · port_same · ui_lint · commit_files) — 172 с. Тому: паралельно по ядрах (JOBS), найдовші — першими за минулим
+#   заміром (LPT: стіна ≈ найдовший тест, а не сума), тест > SLOW с — ⚠ «повільний» (зріз --quick, менша фікстура), щоб ріст ловився одразу.
+#   Практика (09.12.2026): pytest-xdist `--dist loadfile` — файл тестів як одиниця на вільний процес, порядку «найдовші першими» не має
+#   (pytest-xdist.readthedocs.io «distribution»); LPT з кешем тривалостей — python-rstest.readthedocs.io «scheduling». Беремо обидва: файл = одиниця, LPT.
+JOBS = int(os.environ.get('LENS_SELFTEST_JOBS') or min(4, os.cpu_count() or 2))
+SLOW = float(os.environ.get('LENS_SELFTEST_SLOW') or 60)
+TIMES = os.path.join(tempfile.gettempdir(), 'lens-selftest-times.json')   # минулий замір (не в репо: залежить від контейнера)
 COUNTS = os.environ.get('LENS_SELFTEST_COUNTS') or os.path.join(HERE, 'selftest_counts.json')   # очікувані числа ✓ — у репо, правиться тим самим комітом, що й тест
 INFO = []
 
@@ -124,13 +132,27 @@ FLAKY = []   # AE S143: 2 з 28 червоніли в 1 прогоні з 4 (git
 #   рахується окремо й чекає ліків (shiplight.ai «mitigate test flakiness» · oneuptime.com «Quarantine flaky tests», 28.07.2026; перевірено 13.11.2026)
 def run(files, missing=()):
     t0, fails = time.time(), [f'{os.path.relpath(m, TOOLS)}: гачок без selftest — допиши режим selftest (чек-лист нового гачка, CLAUDE_CODE.md «Гачки»)' for m in missing]
-    n = 0
-    for f in files:
-        ok, msg = run_one(f); n += 1
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    try: past = json.load(open(TIMES, encoding='utf-8'))
+    except (OSError, ValueError): past = {}
+    order = sorted(files, key=lambda f: -past.get(os.path.basename(f), 1e9))   # невідомий — першим (може бути довгим)
+    def one(f):
+        t = time.time(); ok, msg = run_one(f)
         if not ok:
-            if run_one(f)[0]: FLAKY.append(f'{os.path.basename(f)}: плаваючий — червоний, з повтору зелений; знайти причину ({msg[:140]})'); continue
-            fails.append(msg)
-    return fails, n, time.time() - t0
+            ok2 = run_one(f)[0]
+            return f, time.time() - t, ('flaky' if ok2 else 'fail'), msg
+        return f, time.time() - t, 'ok', msg
+    jobs = 1 if os.environ.get('SA_INJECT') == 'serial' else JOBS
+    with ThreadPoolExecutor(max(1, jobs)) as ex: res = list(ex.map(one, order))
+    for f, dt, st, msg in res:
+        nm = os.path.basename(f); past[nm] = round(dt, 1)
+        if st == 'flaky': FLAKY.append(f'{nm}: плаваючий — червоний, з повтору зелений; знайти причину ({msg[:140]})')
+        elif st == 'fail': fails.append(msg)
+        if dt > SLOW: INFO.append(f'{nm}: повільний — {dt:.0f} с > {SLOW:.0f} с (зріз --quick чи менша фікстура; стіна прогону — найдовший тест)')
+    try: json.dump(past, open(TIMES, 'w', encoding='utf-8'))
+    except OSError: pass
+    return fails, len(res), time.time() - t0
 
 
 def main(a):
@@ -141,7 +163,7 @@ def main(a):
         except OSError: print('selftest: прогін уже йде'); return 0
         files, missing = discover()
         fails, n, dt = run(files, missing)
-        head = f'selftest усіх гачків і приладів ядра: {n - len([x for x in fails if "без selftest" not in x])}/{n} · {dt:.0f} с · {time.strftime("%H:%M")}'
+        head = f'selftest усіх гачків і приладів ядра: {n - len([x for x in fails if "без selftest" not in x])}/{n} · {dt:.0f} с (паралельно ×{JOBS}) · {time.strftime("%H:%M")}'
         txt = '\n'.join([head] + ['✗ ' + x for x in fails] + ['⚠ ' + x for x in FLAKY + list(dict.fromkeys(INFO))])
         try:
             open(log_path(), 'w', encoding='utf-8').write(txt + '\n')
@@ -275,6 +297,15 @@ def selftest():
         okn = run_one(nm, 20)[0]; W(nm, open(nm).read().replace('a b c', 'a b')); rn = run_one(nm, 20)
     finally: COUNTS = oc
     cases.append(('тест без рядків «✓», лише «N/M» з лічбою: пунктів = M; M упало (пункт зник) → ✗', okn and not rn[0] and 'зник мовчки' in rn[1]))
+    # 💡 S67: паралель і сторож повільних; зуб SA_INJECT=serial — по черзі стіна ≈ сума
+    for i in range(3): W(os.path.join(h, f'slow{i}.sh'), '[ "$1" = selftest ] && { sleep 1.5; echo "slow: 1/1"; }\n')
+    global SLOW, TIMES; os_, ot_ = SLOW, TIMES; SLOW, TIMES = 1.0, os.path.join(d, 'times.json'); INFO.clear()
+    try:
+        t = time.time(); fs, ns, _ = run([os.path.join(h, f'slow{i}.sh') for i in range(3)]); wall = time.time() - t
+    finally: SLOW, TIMES = os_, ot_
+    cases.append(('паралель: 3 тести по 1,5 с → стіна < 3 с, усі ✓ (зуб SA_INJECT=serial → ≈ 4,5 с)', not fs and ns == 3 and wall < 3.0))
+    cases.append(('тест довший за межу → ⚠ «повільний»', sum('повільний' in x for x in INFO) == 3))
+    cases.append(('замір записано → наступний прогін ставить найдовші першими', os.path.exists(os.path.join(d, 'times.json'))))
     INFO.clear()
     bad = 0
     for name, ok in cases:
