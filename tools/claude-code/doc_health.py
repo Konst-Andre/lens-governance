@@ -66,6 +66,7 @@
   M18 вказівник «S<N> §0 п.K» — у §0 самері S<N> цього репо такого пункту нема (WARN-1 (4-б), іспит 27 EquipLens S41: нове самері рве нумерацію).
   M19 шапка живого .md (до першого «## ») називає більше однієї версії «vN · дата» / «версія: N · дата» — історія в журнал змін чи git log (Konst 24.11.2026; зразок Routes:tools/lint_repo.py правило 16).
   M20 дерево «## Дерево» карти репо ≠ верхній рівень git ls-files (обидва боки; друге коло — лише «назване існує»; `<!-- tree-skip: … -->`) (EquipLens S45, TREE).
+  M22 наголос великими (НЕ · ЛИШЕ · ДО …) у файлах правил — ⚠ у ядрі, ⓘ у продукті; ліки `caps --fix` (Konst EquipLens S69, 10.12.2026).
   ⓘ самері ≥ 80 % стелі M2 — «на переїзді нове самері» (WARN-1 (3)).
 Лише ⚠ (не блокує): один рядок для env_check; адреси — --list.
   python3 doc_health.py [<репо>] [--list] | selftest
@@ -124,6 +125,7 @@ def scan(root):
     found += s0_pointers(root)
     found += spread(root)
     found += head_versions(root)
+    found += caps_emphasis(root)
     return found
 
 
@@ -488,16 +490,18 @@ def line(root):
     note = ' · ⓘ свіжість рецептів не міряна — клон обрізаний (git fetch --unshallow)' if sh and any('/cookbook/' in '/' + x for x in files(root)) else ''
     note += ''.join(' · ⓘ ' + x[2] for x in f if x[0] == 'ⓘ' and x[2])
     m15 = sum(x[0] == 'M15' for x in f)
+    c22 = sum(x[0] == 'ⓘ22' for x in f)
+    if c22: note += f' · ⓘ наголосів великими в правилах {c22} (M22 — doc_health.py --list; ліки — caps --fix)'
     if m15: note += f' · ⓘ дублів між документами {m15} (M15 — doc_health.py --list)'
     near = [x for x in f if x[0] == 'M3N']   # SYN-1 т4: одним рядком — скільки біля стелі й найтісніший (5 рядків ⓘ на старті — шум)
     if near:
         t = min(near, key=lambda x: int(re.search(r'запас розділу (\d+)', x[2])[1]))
         note += f' · ⓘ розділів біля стелі {M3_KB} КБ: {len(near)}, найтісніший — {t[1]} {t[2].split(" (≥")[0]} (doc_health.py --list)'
-    f = [x for x in f if x[0] not in ('ⓘ', 'M15', 'M3N')]
+    f = [x for x in f if x[0] not in ('ⓘ', 'M15', 'M3N', 'ⓘ22')]
     if not f: return '✓', f'документи: ✓ щосесійні ≤ {M1_LINES} рядків і {M1_CHARS} знаків · старт ≤ {M2_KB} КБ · розділи ≤ {M3_KB} КБ · великі з маршрутом · копій нема' + note
     by = {}
     for m, *_ in f: by[m] = by.get(m, 0) + 1
-    name = {'M1': 'щосесійні задовгі', 'M2': 'файли старту завеликі', 'M3': f'розділів > {M3_KB} КБ', 'M4': f'> {M4_KB} КБ без маршруту', 'M5': 'мертвих шляхів', 'M21': f'історія > {M4_KB} КБ без способу читання', 'M20': 'дерево карти ≠ git', 'M9': 'приладів без згадки', 'M16': 'гачків без рядка в реєстрі', 'M6': 'черга відстала від самері', 'M17': 'черга: вік · стеля · довгий рядок', 'M7': 'мертвих адрес §', 'M8': 'правил без «Як перевірити»', 'M10': 'свіжих рецептів без дати джерела', 'M11': f'рецептів > {M11_DAYS} дн. без звірки', 'M13': 'копій між щосесійними', 'M14': 'копій щосесійного шару в документах', 'M12': 'посилань на неіснуючий рецепт', 'M19': 'шапок з кількома версіями', 'M18': 'вказівників «S<N> §0 п.K» у нікуди'}
+    name = {'M1': 'щосесійні задовгі', 'M2': 'файли старту завеликі', 'M3': f'розділів > {M3_KB} КБ', 'M4': f'> {M4_KB} КБ без маршруту', 'M5': 'мертвих шляхів', 'M22': 'наголосів великими', 'M21': f'історія > {M4_KB} КБ без способу читання', 'M20': 'дерево карти ≠ git', 'M9': 'приладів без згадки', 'M16': 'гачків без рядка в реєстрі', 'M6': 'черга відстала від самері', 'M17': 'черга: вік · стеля · довгий рядок', 'M7': 'мертвих адрес §', 'M8': 'правил без «Як перевірити»', 'M10': 'свіжих рецептів без дати джерела', 'M11': f'рецептів > {M11_DAYS} дн. без звірки', 'M13': 'копій між щосесійними', 'M14': 'копій щосесійного шару в документах', 'M12': 'посилань на неіснуючий рецепт', 'M19': 'шапок з кількома версіями', 'M18': 'вказівників «S<N> §0 п.K» у нікуди'}
     worst = max((x for x in f if x[0] == 'M3'), key=lambda x: float(re.search(r'(\d+) КБ', x[2])[1]), default=None)
     return '⚠', 'документи: ' + ' · '.join(f'{name[m]} {n}' for m, n in sorted(by.items())) + (f' (найбільший — {worst[1]} {worst[2]})' if worst else '') + ' — деталі: doc_health.py --list' + note
 
@@ -550,6 +554,52 @@ def history_route(root):
         if not os.path.isfile(fp) or os.path.getsize(fp) <= M4_KB * 1024: continue
         h = ''.join(open(fp, encoding='utf-8', errors='replace').readlines()[:12]).lower()
         if 'читається' not in h and 'грепом' not in h: out.append(('M21', f, f'{os.path.getsize(fp) // 1024} КБ історії без «читати грепом / читається коли» у шапці'))
+    return out
+
+
+# M22 «наголос великими» (Konst EquipLens S69, 10.12.2026: «я свідомо не пишу великими літерами… це вигадка агента»): у файлах правил
+#   слово-наголос великими (НЕ · ЛИШЕ · ДО · ЗАВЖДИ …) → ⚠ у ядрі (гейт: без власника — ✗), ⓘ у продукті (чужі CLAUDE.md не валимо).
+#   Світ (10.12.2026): platform.claude.com «Prompting best practices» — «CRITICAL: You MUST…» → «Use this tool when…» (наголос дає причина, не регістр);
+#   GitLab docs, Vale-правило Uppercase — «This is NOT important» ловить, абревіатури — у винятках. Беремо ідею; не беремо Vale (нова залежність) і
+#   «усе великими + винятки» — у нас навпаки, список слів-наголосів: абревіатури (ПК · КБ · АНЦ) не чіпаються без переліку.
+#   Не судить: заголовки, `код`, «цитати» (вивід приладів, слова людей), назви з великих літер (ряд, де є слово поза списком: «ОДИН ГОДИННИК», «ПАТЧ / ЗАМІНА / НОВИЙ»).
+#   ЗАРАЗ · ПЕРШИМ — не наголос, а мітки, які читає `handoff_check` (NOW_RE: пункт «зараз» у §0 самері) — поза списком.
+#   Ліки: `doc_health.py caps --fix <тека>` — те саме, з малої (на початку речення — з великої).
+CAPS_W = set(("НЕ ЛИШЕ ДО ПІСЛЯ БЕЗ ТОЧКОВО ОБОВ'ЯЗКОВО ОБОВ’ЯЗКОВО НІКОЛИ АБО ЦЕЙ ЦЯ ЦЕ ОДИН ОДНА ТОМУ САМ САМА ЗАВЖДИ НОВИЙ НОВИМ ТІЛЬКИ "
+          "ПОВНИЙ ПОВНІСТЮ ВСІХ ВСІ УСІ ПЕРЕД ВСЕРЕДИНІ ОБОХ ЄДИНИЙ МУСИТЬ ОДНУ ОБИДВА НЕМА НІЧОГО КОЖЕН КОЖНИМ КОЖНОГО КОЖНОЇ КІНЦІ ТЕЖ ТАКОЖ "
+          "ЖОДНОГО ЖОДЕН ТІЙ САМІЙ САМЕ МАЄ ПОВИНЕН ЗАБОРОНЕНО МОЖНА У В Ж").split())
+CAPS_RUN = re.compile(r"(?<![\w`'’])[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’]*(?:(?:\s+|\s*/\s*)[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’]*)*(?![\w`'’])")
+CAPS_F = re.compile(r'^(CLAUDE\.md|REPO_LAYOUT\.md|docs/REPO_LAYOUT\.md|\.claude/rules/[^/]+\.md|kernel/wsd/(?!.*HISTORY)[^/]+\.md|kernel/Lens_INDEX\.md|tools/[^/]+\.md|tools/claude-code/[^/]+\.md|tools/claude-code/templates/[^/]+\.md)$')
+
+def _caps_spans(l):
+    """(початок, кінець) слів-наголосів у рядку; код і «цитати» не судить; ряд великих зі словом поза списком — назва; одна літера — не наголос."""
+    if l.lstrip().startswith('#'): return []
+    s = re.sub(r'`[^`]*`', lambda m: ' ' * len(m.group()), l); s = re.sub(r'«[^»]*»', lambda m: ' ' * len(m.group()), s)
+    out = []
+    for m in CAPS_RUN.finditer(s):
+        ws = re.findall(r"[А-ЯІЇЄҐ][А-ЯІЇЄҐ'’]*", m.group())
+        if all(w in CAPS_W for w in ws) and any(len(w) > 1 for w in ws): out.append((m.start(), m.end()))
+    return out
+
+def caps_emphasis(root, fix=False):
+    own = os.path.isfile(os.path.join(root, 'tools/claude-code/PROFILE.md')) and os.path.isdir(os.path.join(root, 'kernel'))
+    out = []
+    for f in files(root):
+        if not CAPS_F.match(f): continue
+        p = os.path.join(root, f)
+        if not os.path.isfile(p): continue
+        L = open(p, encoding='utf-8').read().split('\n'); ch = False
+        for i, l in enumerate(L):
+            sp = _caps_spans(l)
+            if not sp: continue
+            if fix:
+                for a, b in reversed(sp):
+                    w = l[a:b].lower(); pre = re.sub(r'[\s*_>|]+$', '', l[:a])
+                    if not pre or pre.endswith(('.', '!', '?')) or re.fullmatch(r'[\s*_>|-]*(\d+\.|[-·])?[\s*_]*', l[:a]): w = w[0].upper() + w[1:]
+                    l = l[:a] + w + l[b:]
+                L[i] = l; ch = True
+            else: out.append(('M22' if own else 'ⓘ22', f'{f}:{i + 1}', '«' + ' · '.join(l[a:b] for a, b in sp) + '» — наголос великими: звичайними, причина замість регістру'))
+        if ch: open(p, 'w', encoding='utf-8').write('\n'.join(L))
     return out
 
 
@@ -641,6 +691,11 @@ def selftest():
               ('M14: лише вказівник-шлях на дім (`tools/claude-code/PROFILE.md` «ЦИКЛ») → ✓', dict(PR, **{'tools/G.md': '- цикл — `tools/claude-code/PROFILE.md` «ЦИКЛ ПЛАНУВАННЯ», тут не повторюємо\n'}), '✓', ''),
               ('M14: дослівно з <!-- copy-ok: причина --> → ✓', dict(PR, **{'tools/G.md': '- ' + S + ' <!-- copy-ok: повна версія -->\n'}), '✓', ''),
               ('M15: те саме речення у двох документах → ⓘ (не ⚠: старий борг)', {'tools/A.md': '- кожен крок звіряти з журналом рішень і писати причину в коміт\n', 'tools/B.md': 'кожен крок звіряти з журналом рішень і писати причину в коміт\n'}, '✓', 'ⓘ дублів між документами 1')]
+    KP = {'tools/claude-code/PROFILE.md': 'профіль\n', 'kernel/A.md': 'x\n'}   # ознака ядра для M22
+    cases += [('M22: «НЕ питає дозволу» у правилах ядра → ⚠', dict(KP, **{'CLAUDE.md': 'Агент НЕ питає дозволу.\n'}), '⚠', 'наголосів великими 1'),
+              ('M22: заголовок · `КОД НЕ` · «НЕ цитата» · назви «ОДИН ГОДИННИК», «ПАТЧ / ЗАМІНА / НОВИЙ» · абревіатура ПК · «У» → ✓', dict(KP, **{'CLAUDE.md': '## §3 НЕ в черзі\n`НЕ` код; «НЕ чіпати» — слова; суддя ОДИН ГОДИННИК; типи ПАТЧ / ЗАМІНА / НОВИЙ; на ПК; У черзі\n'}), '✓', ''),
+              ('M22: той самий наголос у продукті → ⓘ, не ⚠', {'CLAUDE.md': 'Агент НЕ питає дозволу.\n'}, '✓', 'ⓘ наголосів великими в правилах 1'),
+              ('M22: наголос у файлі поза правилами (lens/X.md) → ✓', dict(KP, **{'lens/X.md': 'Агент НЕ питає.\n'}), '✓', '')]
     for name, fs, want, part in cases:
         g, t = line(repo(fs)); ok = g == want and part in t
         print(('✓' if ok else '✗') + ' ' + name + ('' if ok else f' → {t}')); bad += not ok
@@ -672,6 +727,11 @@ def selftest():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a and a[0] == 'selftest': sys.exit(selftest())
+    if a and a[0] == 'caps':   # M22: перелік або --fix
+        r = next((x for x in a[1:] if not x.startswith('--')), '.'); res = caps_emphasis(r, fix='--fix' in a)
+        for m, f, w in res: print(f'{m} {f} — {w}')
+        if '--fix' in a: print('caps --fix: виправлено; перевір git diff')
+        sys.exit(0)
     root = a[0] if a and not a[0].startswith('--') else '.'
     if '--list' in a:
         for m, f, w in scan(root): print(f'{m} {f} — {w}')

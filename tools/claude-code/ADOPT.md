@@ -1,6 +1,6 @@
 # Адаптація наявного репо під каркас Claude Code — процедура
 
-> живе доки: є репо Konst, не переведені на каркас (`tools/claude-code/ADOPTIONS.md` — хто вже). Змінилась процедура — правиться ЦЕЙ файл (аудит за класом, пакетом — `tools/claude-code/templates/AUDIT_template.md` «Коли і скільки»).
+> живе доки: є репо Konst, не переведені на каркас (`tools/claude-code/ADOPTIONS.md` — хто вже). Змінилась процедура — правиться цей файл (аудит за класом, пакетом — `tools/claude-code/templates/AUDIT_template.md` «Коли і скільки»).
 > дім: `lens-governance:tools/claude-code/ADOPT.md` · каркас — `tools/claude-code/REPO_FRAME.md` · шаблони — `tools/claude-code/templates/`
 > заведено 02.10.2026
 
