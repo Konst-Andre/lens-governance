@@ -366,7 +366,7 @@ linear-gradient(170deg, BG-LIGHT 0, BG-DARK 100%)
 
 **Прилад розбору (з 09.12.2026, EquipLens S67):** `python3 tools/claude-code/refsite.py <адреса | сценарій.json> <тека>` — сирці першими (реєстр shadcn · source map), гачки canvas і шейдерів, час кадру Chromium і WebKit у двох темах, кліп `clip.py`, `REPORT.md`. Ручний метод нижче — коли прилад не бере (сайт за входом, лише GitHub-репо).
 
-**Метод розбору (перевірений на №1, повторюваний):** клон `--depth 1` → греп зібраного `dist` на дорогі техніки (`feDisplacementMap` · `feTurbulence` · `feSpecularLighting` · `WebGL` · `getContext(` · `mask-image` · `@property` · `requestAnimationFrame`) → **тільки потім** витяг значень токенів. Порядок не міняти: вирок «дорого / дешево» виноситься **до** того, як числа встигнуть сподобатись.
+**Метод розбору (перевірений на №1, повторюваний):** клон `--depth 1` (у хмарній сесії чужий GitHub поза доступом — сирці з пакета npm того ж репо бере `refsite.py`, крок «ДЖЕРЕЛО»; живий прогін 09.12.2026: з 6 репо §Н у 2 — пакет із доведеним зв'язком) → греп зібраного `dist` на дорогі техніки (`feDisplacementMap` · `feTurbulence` · `feSpecularLighting` · `WebGL` · `getContext(` · `mask-image` · `@property` · `requestAnimationFrame`) → **тільки потім** витяг значень токенів. Порядок не міняти: вирок «дорого / дешево» виноситься **до** того, як числа встигнуть сподобатись.
 
 ---
 

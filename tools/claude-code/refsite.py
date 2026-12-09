@@ -9,7 +9,9 @@
 #   (dev.to/mutsuntsai «Replacing Playwright's hardcoded VP8 encoder»); не беремо puppeteer-capture (лише Chromium, нова залежність).
 # Що робить (на кожен рушій × тему):
 #   1. ДЖЕРЕЛО: /r/<slug>.json (реєстр shadcn) · посилання /r/*.json на сторінці · source map бандлів (sourcesContent) → <out>/src/;
-#      посилання на GitHub — лише перелік (чужі репо сесія не читає). Сирців нема → у звіті «лише мініфіковане».
+#      GitHub-репо на сторінці (чи сама адреса) — чужий GitHub сесія не читає (обсяг доступу — лише репо сесії), а реєстр npm відкритий:
+#      пакет того ж репо (команда «npm i …» на сторінці або repository пакета → той самий owner/repo) → тарбол → <out>/src/npm/; збіг лише
+#      назви — рядок без завантаження (аудит CLAUDE.md ядра 09.12.2026 + 💡 Konst «так з підсиленням»). Сирців нема → «лише мініфіковане».
 #   2. ТЕХНІКИ: гачки до завантаження — getContext (2d · webgl · webgl2), shaderSource (справжні шейдери → <out>/shaders/), Element.animate,
 #      startViewTransition; після — backdrop-filter, примітиви SVG-фільтрів, CSS-анімації (getAnimations), canvas.
 #   3. ЧАС КАДРУ: журнал rAF у сторінці; на кожен крок — медіана · p95 · > 25 мс · max. БЕЗ ВІДЕОКАРТИ (SwiftShader / програмний WebKit):
@@ -22,7 +24,7 @@
 #   "engines": ["chromium", "webkit"] (типово обидва) · "themes": ["dark", "light"] (типово обидва) · "video": false — без кліпу.
 # pause-ok: паузи тут — вікна заміру часу кадру (журнал rAF рахує справжній час кроку) і крок тягнення 16 мс; подією їх не замінити (PW-2).
 # Потребує: Python Playwright з Chromium і WebKit (у хмарному контейнері — /opt/pw-browsers), ffmpeg для кліпу.
-import sys, os, json, re, pathlib, statistics, urllib.request, urllib.parse, threading, http.server, functools, tempfile, subprocess
+import sys, os, io, tarfile, json, re, pathlib, statistics, urllib.request, urllib.parse, threading, http.server, functools, tempfile, subprocess
 
 HERE = pathlib.Path(__file__).resolve().parent
 GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
@@ -39,6 +41,7 @@ CENSUS = r"""() => { const all = [...document.querySelectorAll('*')]; const R = 
  return { title: document.title, ctx: R.ctx || {}, shaders: (R.shaders || []).length, waapi: R.anim || 0, viewTransitions: R.vt || 0,
   canvases: document.querySelectorAll('canvas').length, backdrop: all.filter(e => getComputedStyle(e).backdropFilter !== 'none' && getComputedStyle(e).backdropFilter).length,
   svgFilter: [...new Set([...document.querySelectorAll('filter *')].map(e => e.tagName))], cssAnimations: document.getAnimations().length,
+  npm: [...new Set(((document.body && document.body.innerText) || '').match(/\b(?:npm\s+(?:i|install)|pnpm\s+(?:i|add|install)|yarn\s+add|bun\s+(?:add|i))\s+(?:-[-\w]+\s+)*@?[\w.-]+(?:\/[\w.-]+)?/g) || [])].map(s => s.split(/\s+/).pop()).slice(0, 4),
   github: [...new Set([...document.querySelectorAll('a[href*="github.com"]')].map(a => a.href.split('?')[0]))].slice(0, 6),
   registry: [...new Set([...document.querySelectorAll('a[href*="/r/"], code, pre')].map(e => (e.href || e.textContent || '').match(/https?:[^\s"']*\/r\/[\w.-]+\.json/)).filter(Boolean).map(m => m[0]))].slice(0, 6),
   text: ((document.querySelector('main') || document.body).innerText || '').replace(/\n{2,}/g, '\n').slice(0, 2500) }; }"""
@@ -50,6 +53,57 @@ def fetch(url, limit=8_000_000):
             return r.read(limit).decode('utf-8', 'replace') if r.status == 200 else None
     except Exception:
         return None
+
+def fetch_bytes(url, limit=25_000_000):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'refsite/1'}), timeout=30) as r:
+            return r.read(limit) if r.status == 200 else None
+    except Exception:
+        return None
+
+CODE_EXT = ('.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.glsl', '.frag', '.vert', '.wgsl', '.vue', '.svelte', '.map')
+def gh_of(s):
+    m = re.search(r'github\.com[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[#/?]|$)', s or '')
+    return (m.group(1).lower(), m.group(2).lower()) if m else None
+
+def npm_sources(url, census, src):
+    """Чужий GitHub — через пакет npm того ж репо. Качаємо лише доведений зв'язок (команда встановлення на сторінці або
+    repository пакета → той самий owner/repo); збіг назви — рядок «звір руками». Реєстр — REFSITE_NPM (selftest — фікстура)."""
+    reg = os.environ.get('REFSITE_NPM', 'https://registry.npmjs.org').rstrip('/')
+    repos = [r for r in dict.fromkeys(gh_of(u) for u in [url] + census.get('github', [])) if r]
+    cand = {n: 'команда встановлення на сторінці' for n in census.get('npm', [])}
+    for o, r in repos:
+        for n in (r, f'@{o}/{r}'): cand.setdefault(n, '')
+    got, lines, done = 0, [], set()
+    for name, why in list(cand.items())[:12]:
+        body = fetch(f'{reg}/{urllib.parse.quote(name, safe="@")}/latest')
+        try: meta = json.loads(body) if body else None
+        except ValueError: meta = None
+        if not isinstance(meta, dict) or not meta.get('dist'): continue
+        rp = meta.get('repository'); rp = gh_of(rp.get('url') if isinstance(rp, dict) else rp)
+        if not why and rp in repos: why = f'repository пакета → {rp[0]}/{rp[1]}'
+        if not why:
+            lines.append(f'- npm `{name}` {meta.get("version")}: лише збіг назви (repository → {"/".join(rp) if rp else "—"}) — не качав, звір руками'); continue
+        tb = fetch_bytes(meta['dist'].get('tarball', ''))
+        if not tb: lines.append(f'- npm `{name}` {meta.get("version")} ({why}): тарбол не завантажився'); continue
+        dst = src / 'npm' / re.sub(r'[^\w.-]+', '_', name); n = 0
+        try:
+            with tarfile.open(fileobj=io.BytesIO(tb), mode='r:gz') as t:
+                for m in t.getmembers():
+                    parts = pathlib.PurePosixPath(m.name).parts
+                    if not m.isfile() or m.name.startswith('/') or '..' in parts or m.size > 2_000_000: continue
+                    p = dst.joinpath(*parts)
+                    if not p.resolve().is_relative_to(dst.resolve()): continue
+                    p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(t.extractfile(m).read()); n += m.name.endswith(CODE_EXT)
+        except (tarfile.TarError, OSError, EOFError) as e:
+            lines.append(f'- npm `{name}`: тарбол битий ({type(e).__name__})'); continue
+        got += n; done.add(rp)
+        lines.append(f'- npm `{name}` {meta.get("version")} ({why}): файлів коду {n} → `src/npm/{dst.name}/` (опублікований пакет — часто зібраний `dist`; шукай `src/` і `*.map`)')
+    left = [f'{o}/{r}' for o, r in repos if (o, r) not in done]
+    if left:
+        lines.append('- GitHub без пакета npm з доведеним зв\'язком (сам GitHub — поза доступом сесії): ' + ' · '.join(left)
+                     + ' → ручний «Метод розбору» (`kernel/Lens_fx_candidates.md`)')
+    return got, lines
 
 def sources(url, census, bundles, out):
     """Сирці першими: реєстр shadcn → source map. Повертає рядки звіту."""
@@ -77,7 +131,7 @@ def sources(url, census, bundles, out):
             if text and 'node_modules' not in name:
                 p = src / 'sourcemap' / re.sub(r'[^\w.-]+', '_', name)[-120:]; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding='utf-8'); got += 1
         lines.append(f'- source map {m.group(1)}: сирців {sum(1 for t in smap["sourcesContent"] if t)}')
-    if census.get('github'): lines.append('- GitHub (не читаємо — поза доступом сесії): ' + ' · '.join(census['github']))
+    g, l = npm_sources(url, census, src); got += g; lines += l
     if not got: lines.append('- **сирців нема — лише мініфіковане**: висновки з бандла позначати «з мініфікованого», механізм міг лишитись недочитаним')
     return got, lines
 
@@ -168,6 +222,7 @@ def main(sc, out, inject=False):
 
 FIX_HTML = """<!doctype html><title>fixture</title><body style="margin:0">
 <svg width="0" height="0"><filter id="f"><feDisplacementMap in="SourceGraphic" scale="9"/></filter></svg>
+<a href="https://github.com/acme/demo-pkg">repo</a> <a href="https://github.com/acme/other">other</a>
 <canvas id="c" width="64" height="64"></canvas><button id="j" style="font-size:30px">Jank</button>
 <script src="/assets/app.js"></script></body>"""
 FIX_JS = """const gl = document.getElementById('c').getContext('webgl2');
@@ -185,7 +240,19 @@ def selftest(inject=False):
         def log_message(self, *a): pass
     h = functools.partial(Q, directory=str(d))
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f'http://127.0.0.1:{srv.server_address[1]}/docs/demo/'; out = d / 'out'
+    base = f'http://127.0.0.1:{srv.server_address[1]}'; url = f'{base}/docs/demo/'; out = d / 'out'
+    def tgz(files):
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode='w:gz') as t:
+            for nm, tx in files:
+                ti = tarfile.TarInfo(nm); ti.size = len(tx); t.addfile(ti, io.BytesIO(tx))
+        return b.getvalue()
+    for nm, repo in (('demo-pkg', 'acme/demo-pkg'), ('other', 'someone/else')):   # другий — лише збіг назви: не качати
+        (d / 'npm' / nm).mkdir(parents=True)
+        (d / 'npm' / nm / 'latest').write_text(json.dumps({'name': nm, 'version': '1.0.0', 'repository': {'url': f'git+https://github.com/{repo}.git'},
+                                                          'dist': {'tarball': f'{base}/npm/{nm}-1.0.0.tgz'}}))
+        (d / 'npm' / f'{nm}-1.0.0.tgz').write_bytes(tgz([('package/src/glass.ts', b'// SELFTEST_NPM'), ('../evil.txt', b'x')]))
+    os.environ['REFSITE_NPM'] = f'{base}/npm'
     os.environ['no_proxy'] = os.environ['NO_PROXY'] = '127.0.0.1,localhost'
     census, rows, got, shaders = main({'url': url, 'steps': [{'click': 'text=Jank', 'wait': 500, 'label': 'jank'}], 'engines': ['chromium'], 'themes': ['dark'], 'video': False}, out, inject)
     srv.shutdown(); jank = next((s for e, t, n, s in rows if n == 'jank'), None)
@@ -195,7 +262,10 @@ def selftest(inject=False):
               ('контекст webgl2 пораховано', census.get('ctx', {}).get('webgl2', 0) >= 1),
               ('SVG feDisplacementMap знайдено', 'feDisplacementMap' in census.get('svgFilter', [])),
               ('довгий кадр кроку jank > 100 мс', bool(jank) and jank['max'] > 100),
-              ('REPORT.md записано', (out / 'REPORT.md').exists())]
+              ('REPORT.md записано', (out / 'REPORT.md').exists()),
+              ('npm: пакет репо з GitHub-посилання (repository ≡ owner/repo) → сирці', (out / 'src' / 'npm' / 'demo-pkg' / 'package' / 'src' / 'glass.ts').exists()),
+              ('npm: лише збіг назви (repository інший) → не качав', not (out / 'src' / 'npm' / 'other').exists()),
+              ('npm: «../» у тарболі не виходить за теку', not any(p.name == 'evil.txt' for p in d.rglob('evil.txt')))]
     bad = [n for n, ok in checks if not ok]
     if inject:
         print('ЗЛОВИВ: вимкнений журнал rAF → ✗ ' + ' · '.join(bad) if bad else 'НЕ ЗЛОВИВ: журнал rAF вимкнено, а selftest зелений — зуби зламані'); return 0 if bad else 1

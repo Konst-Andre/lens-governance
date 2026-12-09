@@ -11,15 +11,18 @@
 # «B65.1» (батч QR) — не рецепт (хибне ×2, журнал гачків 18.10.2026, QR CC-17 · CC-18). Індексу нема → як раніше, будь-який A/B-номер.
 # Третє правило (SYN-1 тертя 3, ядро 07.12.2026; пропуск Konst 25.11 «Чому ти його не перевірив?» — посібник Adobe, S45): в останньому
 #   справжньому повідомленні Konst є адреса (http…) → у цьому ході має бути інструмент ЧИТАННЯ, у вході якого є саме вона (WebFetch, агент
-#   web-fetch, read_artifact, Bash лише з curl / wget / gh), або рядок «не читав — <чому>»; інакше block. Будь-який WebSearch цього не
-#   закриває — у тому й тертя. Edit / Write / NotebookEdit і Bash без curl·wget·gh (напр. git commit з адресою в самері) — не читання
+#   web-fetch, read_artifact, Bash з curl / wget / gh чи ЗАПУСКОМ python3 … refsite.py), або рядок «не читав — <чому>»; інакше block. WebSearch цього не
+#   закриває — у тому й тертя. Edit / Write / NotebookEdit і Bash без них (напр. git commit з адресою чи назвою refsite.py) — не читання
 #   (аудит sonnet 07.12.2026, знахідка 1: адреса, вписана в самері, закривала ворота без читання).
 #   Назву без адреси («посібник Adobe») машина не бачить — свідомо (хибні спрацювання на будь-якій назві). Практика 07.12.2026: Stop-гачок
 #   вимагає доказ у розмові, а не слів агента (dev.to marcindudekdev «the hook that won't let the agent say done»: транскрипт або файл-доказ,
 #   за сніпетом пошуку; hexisteme.github.io «Stop hooks as behavioral gates», 13.06.2026: слід інструмента як друга умова). Межа «після
 #   останнього повідомлення людини» — наш вибір. Не беремо: Stop-гачок на моделі — платно щозупинки й недетерміновано.
-#   Розбір транскрипту впав → ворота адреси мовчать (traceback у stderr — видно), ворота рецепта й світу працюють далі (аудит, знахідка 3).
-# Зуби: bash plan-web.sh selftest — 29 випадків (S67: + клас посилання, refsite.py як читання).
+#   Розбір транскрипту впав → ворота адреси й класу мовчать (traceback у stderr — видно), ворота рецепта й світу працюють далі (аудит, знахідка 3).
+# Раз на хід: Claude Code на продовженні ставить stop_hook_active — другого блоку не буде; тому всі ворота, що не пройшли, ідуть ОДНИМ блоком
+#   нумерованими причинами, і ворота адреси одразу просять рядок класу (аудит opus 09.12.2026 №3 · №8: блок класу глушив ворота плану, блок
+#   адреси — ворота класу). Практика: усі ворота — один скрипт, один блок (hexisteme.github.io «Stop hooks as behavioral gates», 09.12.2026).
+# Зуби: bash plan-web.sh selftest — 34 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -42,7 +45,7 @@ def recipes(msg):
     return out
 URL = re.compile(r"https?://[^\s)>\]»“”’\"'`*…]+")
 NOTREAD = {'Edit', 'Write', 'NotebookEdit', 'MultiEdit'}
-NETCMD = re.compile(r"\b(curl|wget|gh)\b|refsite\.py")   # refsite.py — прилад читання чужого сайту (EquipLens S67)
+NETCMD = re.compile(r"\b(curl|wget|gh)\b|\bpython3?(\s+-\S+)*\s+\S*refsite\.py\b")   # запуск refsite.py, не згадка (аудит 09.12 №2)
 def reads(i):
     n = i.get('name', '')
     if n in NOTREAD: return False
@@ -63,10 +66,11 @@ def unread(d, msg):
     used = ' '.join(json.dumps(i.get('input', {}), ensure_ascii=False) for x in L[idx[-1]:] if x.get('type') == 'assistant'
                     for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use' and reads(i))
     return [u for u in dict.fromkeys(urls) if u and u not in used]
-OWN = re.compile(r"github\.com/konst-andre|konstandre\.workers\.dev|claude\.ai/|konst-andre\.github\.io", re.I)
+OWN = re.compile(r"github\.com/konst-andre|raw\.githubusercontent\.com/konst-andre|konstandre\.workers\.dev|claude\.ai/|konst-andre\.github\.io", re.I)
+REFSITE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(os.environ.get('PW_SELF', '') or '.')), '..', 'refsite.py'))   # абсолютний: гачок живе й у сесіях продуктів
 CLASS = re.compile(r"посилання\s*[:·—–-][^\n]*\b(зразок|довідка|наше)\b", re.I)
 def unclassed(d, msg):
-    """Посилання без класу (EquipLens S67, Konst 09.12: «щоб не переплутав — інформативне чи брати»): чужа адреса в останньому
+    """Посилання без класу (EquipLens S67, Konst 09.12: «щоб не переплутав, що посилання інформативне, або навпаки»): чужа адреса в останньому
     повідомленні Konst → у відповіді рядок «посилання: <домен> — зразок | довідка | наше: …»."""
     if not d.get('transcript_path') or CLASS.search(msg) or NOREAD.search(msg): return []
     L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
@@ -83,23 +87,33 @@ def real_user(x):
     return bool(t.strip()) and not t.strip().startswith('<')
 
 def verdict(d):
+    """Усі ворота — одним блоком (раз на хід): причини нумеровано; одна — як є."""
     if d.get('stop_hook_active'): return None
     msg = d.get('last_assistant_message') or ''
     try: miss = unread(d, msg)
     except Exception: __import__('traceback').print_exc(); miss = []
-    if miss:
-        return ("Ворота «джерело Konst не прочитане» (SYN-1 тертя 3): в останньому повідомленні Konst є адреса, а в цьому ході її не прочитав жоден "
-                f"інструмент: {', '.join(miss[:3])}. Прочитай (WebFetch чи агент web-fetch; приватне — gh чи read_artifact), вписавши цю адресу у виклик, "
-                "і спирайся на прочитане (запис адреси через Edit / Write / git commit — не читання), "
-                "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває. Чужий ефект чи компонент (демо, бібліотека) — "
-                "`python3 tools/claude-code/refsite.py <адреса> <тека>`: сирці першими, техніки, шейдери, час кадру, кліп (EquipLens S67).")
     try: uc = unclassed(d, msg)
-    except Exception: uc = []
-    if uc:
-        return ("Ворота «посилання без класу» (EquipLens S67, Konst 09.12: «щоб не переплутав, що посилання інформативне, або навпаки»): "
-                f"чужа адреса {', '.join(uc[:2])} — у відповіді рядок «посилання: <домен> — зразок | довідка | наше: …». "
-                "Зразок (чужий ефект, компонент, демо, щоб узяти прийом) — `python3 tools/claude-code/refsite.py <адреса> <тека>`, висновок «брати чи ні» і FX-N; "
-                "довідка (стаття, документація, новина) — прочитано, що з неї взяли; наше (прев'ю, наш репо) — що там перевірено.")
+    except Exception: __import__('traceback').print_exc(); uc = []
+    R = []
+    if miss:
+        R.append("Ворота «джерело Konst не прочитане» (SYN-1 тертя 3): в останньому повідомленні Konst є адреса, а в цьому ході її не прочитав жоден "
+                 f"інструмент: {', '.join(miss[:3])}. Прочитай (WebFetch чи агент web-fetch; приватне — gh чи read_artifact), вписавши цю адресу у виклик, "
+                 "і спирайся на прочитане (запис адреси через Edit / Write / git commit — не читання), "
+                 "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває. Чужий ефект чи компонент (демо, бібліотека) — "
+                 f"`python3 {REFSITE} <адреса> <тека>`: сирці першими (і пакет npm GitHub-репо), техніки, шейдери, час кадру, кліп (EquipLens S67)."
+                 + (" Тоді ж — рядок «посилання: <домен> — зразок | довідка | наше: …» (удруге в цьому ході ворота не спитають)." if uc else ""))
+    elif uc:
+        R.append("Ворота «посилання без класу» (EquipLens S67, Konst 09.12: «щоб не переплутав, що посилання інформативне, або навпаки»): "
+                 f"чужа адреса {', '.join(uc[:2])} — у відповіді рядок «посилання: <домен> — зразок | довідка | наше: …». "
+                 f"Зразок (чужий ефект, компонент, демо, щоб узяти прийом) — `python3 {REFSITE} <адреса> <тека>`, висновок «брати чи ні» і FX-N; "
+                 "довідка (стаття, документація, новина) — прочитано, що з неї взяли; наше (наша адреса, якої гачок не впізнав) — що там перевірено.")
+    try: pr = plan_gates(d, msg)
+    except Exception: __import__('traceback').print_exc(); pr = None
+    if pr: R.append(pr)
+    if not R: return None
+    return R[0] if len(R) == 1 else f"Не пройшло воріт: {len(R)} (удруге в цьому ході не спитаю — закрий усі). " + " ".join(f"({i}) {r}" for i, r in enumerate(R, 1))
+
+def plan_gates(d, msg):
     if not PLAN.search(msg): return None
     rc = recipes(msg)
     if rc and not SYNTH.search(msg):
@@ -161,11 +175,20 @@ def selftest():
              ('аудит 1: curl саме цієї адреси → тиша', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Bash', {'command': 'curl -s https://example.com/guide/ch04/'})]), False),
              ('аудит 6: адреса в **жирному** і WebFetch її → тиша', D('Готово. посилання: example.com — довідка: так.', [{'type': 'user', 'message': {'content': 'глянь **https://example.com/guide/ch04**'}}, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
              ('аудит 3: битий транскрипт — ворота рецепта живі → block', {'last_assistant_message': plan + '\nЗа A66 — тінь.', 'transcript_path': '/nonexistent/x.jsonl', 'stop_hook_active': False}, True)]
+    RAW = {'type': 'user', 'message': {'content': 'глянь https://raw.githubusercontent.com/Konst-Andre/sandbox/main/x.md'}}
+    cases_link += [('аудит 09.12 №2: refsite.py лише згаданий у git commit → block', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Bash', {'command': 'git commit -m "refsite.py https://example.com/guide/ch04"'})]), True),
+                   ('аудит 09.12 №2: запуск python3 -I <шлях>/refsite.py → читання, тиша', D('посилання: fx.example.dev — зразок: брати.', [UR, TI('Bash', {'command': 'python3 -I /home/user/lens-governance/tools/claude-code/refsite.py https://fx.example.dev/docs/select /tmp/x'})]), False),
+                   ('аудит 09.12 №6: сирий GitHub Konst прочитано → класу не треба', D('Глянув.', [RAW, TI('WebFetch', {'url': 'https://raw.githubusercontent.com/Konst-Andre/sandbox/main/x.md'})]), False)]
+    texts = [('аудит 09.12 №3: ворота «не прочитане» одразу просять рядок класу', D('Готово.', [UR, T('Bash')]), ['посилання: <домен>', 'refsite.py']),
+             ('аудит 09.12 №8: клас + план без світу → обидві причини одним блоком', D(plan, [UR, RS]), ['посилання без класу', 'план без світу', '(2)'])]
     bad = 0
+    for name, d, need in texts:
+        r = verdict(d) or ''; miss_t = [n for n in need if n not in r]; bad += bool(miss_t)
+        print(('✓ ' if not miss_t else '✗ ') + name + (f' (бракує: {miss_t})' if miss_t else ''))
     cases += cases_link
     for name, d, want in cases:
         ok = (verdict(d) is not None) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
-    print(f'─── plan-web selftest: {len(cases) - bad}/{len(cases)} ───'); return 1 if bad else 0
+    n = len(cases) + len(texts); print(f'─── plan-web selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try:
