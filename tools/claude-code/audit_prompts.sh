@@ -20,6 +20,40 @@
 # застосовується лише підтверджене і лише після «так» Konst; рядок — у журнал аудиту репо (шлях — у CLAUDE.md репо).
 # Потрібен Claude Code ≥ 2.1.283 (/doctor prompt-audit).
 set -u
+# dead (💡 Konst 09.12.2026, ядро AUDIT_0712: прохід sonnet помер мовчки — фоновий процес убив перезапуск сесії; .json порожній, .txt нема, ніхто не сказав).
+#   Практика (09.12.2026, огляд dev.to quietpulse-social «background worker failures» · rrqueue test-heartbeat.R): пара «старт / фініш» з вікном
+#   запасу і доказ результату, а не живий процес. Беремо: старт = .json (створює прохід), фініш = .txt, вікно = timeout 1500 с + 120 с; мертвий
+#   лише доки нема пізнішого .txt того ж файла й моделі (перезапуск = закрито). Не беремо: pid-файли й сторожа-демона — процес міг вмерти з контейнером.
+#   Кличе env_check (ядра й продукту) на старті: саме перезапуск сесії вбиває фонові проходи. selftest — зуб AP_INJECT=blind.
+dead() {
+python3 - "${AUDIT_OUT:-/tmp/audit}" "${AP_NOW:-}" <<'PY'
+import glob, os, re, sys, time
+out, now = sys.argv[1], float(sys.argv[2] or time.time()); GRACE = 1500 + 120
+if os.environ.get('AP_INJECT') == 'blind': sys.exit()
+key = lambda f: re.sub(r'__\d{8}T\d{6}Z_*\.', '.', os.path.basename(f)).rsplit('.', 1)[0]   # <репо>__<шлях>.<модель>
+stamp = lambda f: re.search(r'__(\d{8}T\d{6}Z)', f).group(1) if re.search(r'__(\d{8}T\d{6}Z)', f) else ''
+done = {}
+for t in glob.glob(os.path.join(out, '*.txt')): done[key(t)] = max(done.get(key(t), ''), stamp(t))
+for j in sorted(glob.glob(os.path.join(out, '*.json'))):
+    if os.path.exists(j[:-5] + '.txt') or now - os.path.getmtime(j) < GRACE: continue
+    if done.get(key(j), '') > stamp(j): continue
+    print(f'⚠ аудит: прохід помер мовчки — {os.path.basename(j)[:-5]} (.json без звіту, {int((now - os.path.getmtime(j)) // 60)} хв) → перезапусти той самий прохід; новий звіт закриє рядок')
+PY
+}
+ap_selftest() {
+  local T; T=$(mktemp -d); local ok=0 n=0 r
+  chk() { n=$((n+1)); if [ "$2" = "$3" ]; then ok=$((ok+1)); echo "✓ $1"; else echo "✗ $1 (вийшло: $3)"; fi; }
+  : > "$T/r__f.md__20261207T175533Z.sonnet.json"; touch -d '@1000' "$T/r__f.md__20261207T175533Z.sonnet.json"
+  r=$(AUDIT_OUT=$T AP_NOW=5000 dead | grep -c 'помер'); chk 'старт без фінішу, старший за вікно → ⚠ помер (зуб AP_INJECT=blind)' 1 "$r"
+  r=$(AUDIT_OUT=$T AP_NOW=1500 dead | grep -c 'помер'); chk 'старт без фінішу, молодший за вікно (ще йде) → тиша' 0 "$r"
+  : > "$T/r__f.md__20261207T181129Z.sonnet.txt"
+  r=$(AUDIT_OUT=$T AP_NOW=5000 dead | grep -c 'помер'); chk 'пізніший звіт того ж файла й моделі → закрито, тиша' 0 "$r"
+  : > "$T/r__g.md__20261207T100000Z.opus.json"; touch -d '@1000' "$T/r__g.md__20261207T100000Z.opus.json"; : > "$T/r__g.md__20261207T100000Z.opus.txt"
+  r=$(AUDIT_OUT=$T AP_NOW=5000 dead | grep -c 'помер'); chk 'прохід зі звітом → тиша' 0 "$r"
+  r=$(AUDIT_OUT=$T/нема AP_NOW=5000 dead | grep -c 'помер'); chk 'теки звітів нема → тиша' 0 "$r"
+  rm -rf "$T"; echo "─── audit_prompts selftest: $ok/$n ───"; [ "$ok" = "$n" ]
+}
+case "${1:-}" in dead) dead; exit 0;; selftest) ap_selftest; exit $?;; esac
 cls="${1:-}"; shift || true
 case "$cls" in 1) models="opus";; 2) models="opus sonnet";; *) echo "перший аргумент — клас правки 1 або 2 (клас 0 — без аудиту)"; exit 2;; esac
 [ -n "${AUDIT_MODELS:-}" ] && models="$AUDIT_MODELS"   # явний вибір моделей (Konst 25.11, EquipLens S45: «вирішиш сам, яку модель» — ліміти); назвати в чаті до запуску

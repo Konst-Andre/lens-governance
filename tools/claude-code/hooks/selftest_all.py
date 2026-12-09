@@ -19,7 +19,7 @@ import os, re, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
-SKIP = {'selftest_all.py', 'audit_prompts.sh'}          # себе не ганяє; аудит — запуск моделей, не тест
+SKIP = {'selftest_all.py'}          # себе не ганяє; audit_prompts.sh з 09.12.2026 має selftest (детектор мертвих проходів) — моделей не кличе
 NO_TEST_OK = {'profile_parts.py'}                        # бібліотека profile-test диспетчера — тестується там
 SPECIAL = {'lens-hooks.sh': ['start-test', 'profile-test']}   # диспетчер: свої режими замість selftest
 ROOT = os.path.dirname(os.path.dirname(TOOLS))

@@ -59,15 +59,17 @@ def sid(d):
     return re.sub(r'[^A-Za-z0-9_-]', '', s)
 
 def added_rows(d):
-    """Рядки «пропуск Konst», додані в журнал цією сесією: від батька першого коміту з міткою сесії (або від HEAD) до робочої теки."""
+    """Рядки «пропуск Konst», додані в журнал САМЕ цією сесією: «+» рядки її комітів (мітка Claude-Session) і незакоміченого, що й досі є у файлі.
+    Не дифф від першого коміту сесії: туди потрапляли рядки інших сесій, злиті з main (хибне ядро AUDIT_0712 07.12: відкритий рядок EquipLens S65 — «цієї сесії»)."""
     j = env('LENS_JOURNAL', os.path.join(HERE, 'HOOK_JOURNAL.md')); repo = os.path.dirname(j)
-    s = sid(d); base = 'HEAD'
+    s = sid(d); hs = []
     if s and INJ != '3':
-        log = git(repo, 'log', '--format=%H', f'--grep=Claude-Session: .*{s}', '--', j) or ''
-        hs = log.split()
-        if hs and git(repo, 'rev-parse', '-q', '--verify', hs[-1] + '^') is not None: base = hs[-1] + '^'
-    diff = git(repo, 'diff', base, '--', j) or ''
-    return [l[1:] for l in diff.split('\n') if l.startswith('+') and not l.startswith('+++') and MISS.search(l)]
+        hs = (git(repo, 'log', '--format=%H', f'--grep=Claude-Session: .*{s}', '--', j) or '').split()
+    diffs = [git(repo, 'show', '--format=', h, '--', j) or '' for h in hs] + [git(repo, 'diff', 'HEAD', '--', j) or '']
+    try: cur = set(l.rstrip('\n') for l in open(j, encoding='utf-8'))
+    except OSError: cur = set()
+    out = [l[1:] for diff in diffs for l in diff.split('\n') if l.startswith('+') and not l.startswith('+++') and MISS.search(l) and l[1:] in cur]
+    return list(dict.fromkeys(out))
 
 def journal_open():
     j = env('LENS_JOURNAL', os.path.join(HERE, 'HOOK_JOURNAL.md'))
@@ -492,6 +494,11 @@ def selftest():
     row('| 14.11 | **пропуск Konst** — зроблю потім |\n'); G('add', '.'); G('commit', '-qm', 'row\n\nClaude-Session: https://x/session_TESTSID')
     cases.append(('рядок без хешу вже ЗАКОМІЧЕНО цією сесією → block', verdict(D('ок')) is not None))
     G('reset', '-q', '--hard', 'HEAD~1')
+    mine = f'| 14.11 | **пропуск Konst** — виправлено `{fix}`, selftest 5/5 |\n'
+    row(mine); G('add', '.'); G('commit', '-qm', 'свій\n\nClaude-Session: https://x/session_TESTSID')
+    row(mine + '| 15.11 | **пропуск Konst** — НЕ ЗРОБЛЕНО: x |\n'); G('add', '.'); G('commit', '-qm', 'чужий\n\nClaude-Session: https://x/session_OTHER')
+    cases.append(('після свого коміту в журнал — рядок «НЕ ЗРОБЛЕНО» з коміту ІНШОЇ сесії (злито з main) не «цієї сесії» → тиша (хибне AUDIT_0712)', verdict(D('Готово.')) is None))
+    G('reset', '-q', '--hard', 'HEAD~2')
     row('| 14.11 | **пропуск Konst** — НЕ ЗРОБЛЕНО: x |\n')
     oc = open_ctx(); cases.append(('open: відкритий рядок → нагадування', bool(oc) and 'НЕ ЗРОБЛЕНО' in oc))
     row(f'| 14.11 | **пропуск Konst** — правило: або «НЕ ЗРОБЛЕНО» + звіт; виправлено `{fix}`, selftest |\n'); cases.append(('open: згадка «НЕ ЗРОБЛЕНО» в лапках — не обіцянка → тиша', open_ctx() is None and verdict(D('ок')) is None))

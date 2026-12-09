@@ -1,15 +1,16 @@
 {
  "Lens_validate.py selftest": 6,
  "audit_class.py selftest": 5,
+ "audit_prompts.sh selftest": 5,
  "brief-guard.sh selftest": 12,
  "clip.py selftest": 15,
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 65,
+ "core_sync.py selftest": 10,
  "ctx_watch.py selftest": 46,
  "deadlines.py selftest": 11,
  "device_frames.py selftest": 14,
  "doc_drift.py selftest": 13,
- "core_sync.py selftest": 10,
  "doc_health.py selftest": 77,
  "doc_prune.py selftest": 16,
  "env-remind.sh selftest": 10,
@@ -34,10 +35,11 @@
  "postcompact_check.py selftest": 15,
  "precompact_guard.sh selftest": 21,
  "profile_check.sh selftest": 3,
- "promise-guard.sh selftest": 78,
+ "promise-guard.sh selftest": 79,
  "pw_quiet.mjs selftest": 3,
  "pw_quiet.py selftest": 8,
  "pwa_icon.py selftest": 19,
+ "refsite.py selftest": 7,
  "rejected-guard.py selftest": 13,
  "review-remind.sh selftest": 9,
  "route-remind.sh selftest": 21,
@@ -53,6 +55,5 @@
  "version_check.py selftest": 6,
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
- "xray_selftest.mjs selftest": 42,
- "refsite.py selftest": 7
+ "xray_selftest.mjs selftest": 42
 }

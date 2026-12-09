@@ -80,6 +80,8 @@ if [ -f "$CC/doc_health.py" ]; then python3 "$CC/doc_health.py" .; else echo "д
 if [ -f "$CC/deadlines.py" ]; then python3 "$CC/deadlines.py" check .; fi
 # звірка з ядром (ядро core_sync.py, Konst 07.12.2026): печатка .claude/core_sync ⟂ зміни шаблонів і копій ядра після неї → ⚠ «відстала» (зникає після seal); старша за 14 дн. — «прострочена»: власник у WARN_OWNERS або ✗
 if [ -f "$CC/core_sync.py" ]; then python3 "$CC/core_sync.py" check .; fi
+# мертві фонові проходи аудиту (ядро audit_prompts.sh dead, Konst 09.12.2026): перезапуск сесії вбиває фон мовчки → ⚠ на старті; копія без режиму dead — тиша
+[ -f tools/audit_prompts.sh ] && grep -q 'dead) dead' tools/audit_prompts.sh && bash tools/audit_prompts.sh dead
 # прополка закритого (ядро doc_prune, ROT 25.11.2026): на старті лише показує (--dry); прибирає агент у ході коміту — без питання (правило — шапка doc_prune.py)
 if [ -f "$CC/doc_prune.py" ]; then python3 "$CC/doc_prune.py" . --dry ${ENV_INJECT:+--inject} | sed 's/^прополка \(.*\)прибрано/ⓘ прополка \1прибрано — зроби: python3 $CC\/doc_prune.py . (без питання) ·/'; fi
 
