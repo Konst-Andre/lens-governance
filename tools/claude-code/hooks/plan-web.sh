@@ -19,7 +19,7 @@
 #   за сніпетом пошуку; hexisteme.github.io «Stop hooks as behavioral gates», 13.06.2026: слід інструмента як друга умова). Межа «після
 #   останнього повідомлення людини» — наш вибір. Не беремо: Stop-гачок на моделі — платно щозупинки й недетерміновано.
 #   Розбір транскрипту впав → ворота адреси мовчать (traceback у stderr — видно), ворота рецепта й світу працюють далі (аудит, знахідка 3).
-# Зуби: bash plan-web.sh selftest — 25 випадків.
+# Зуби: bash plan-web.sh selftest — 29 випадків (S67: + клас посилання, refsite.py як читання).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -42,7 +42,7 @@ def recipes(msg):
     return out
 URL = re.compile(r"https?://[^\s)>\]»“”’\"'`*…]+")
 NOTREAD = {'Edit', 'Write', 'NotebookEdit', 'MultiEdit'}
-NETCMD = re.compile(r"\b(curl|wget|gh)\b")
+NETCMD = re.compile(r"\b(curl|wget|gh)\b|refsite\.py")   # refsite.py — прилад читання чужого сайту (EquipLens S67)
 def reads(i):
     n = i.get('name', '')
     if n in NOTREAD: return False
@@ -63,6 +63,16 @@ def unread(d, msg):
     used = ' '.join(json.dumps(i.get('input', {}), ensure_ascii=False) for x in L[idx[-1]:] if x.get('type') == 'assistant'
                     for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use' and reads(i))
     return [u for u in dict.fromkeys(urls) if u and u not in used]
+OWN = re.compile(r"github\.com/konst-andre|konstandre\.workers\.dev|claude\.ai/|konst-andre\.github\.io", re.I)
+CLASS = re.compile(r"посилання\s*[:·—–-][^\n]*\b(зразок|довідка|наше)\b", re.I)
+def unclassed(d, msg):
+    """Посилання без класу (EquipLens S67, Konst 09.12: «щоб не переплутав — інформативне чи брати»): чужа адреса в останньому
+    повідомленні Konst → у відповіді рядок «посилання: <домен> — зразок | довідка | наше: …»."""
+    if not d.get('transcript_path') or CLASS.search(msg) or NOREAD.search(msg): return []
+    L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
+    idx = [i for i, x in enumerate(L) if real_user(x)]
+    if not idx: return []
+    return [u for u in dict.fromkeys(ukey(u) for u in URL.findall(utext(L[idx[-1]]))) if u and not OWN.search(u)]
 SYNTH = re.compile(r"рецепт(\s+[AАBВ]?[\d.]+)?\s*[⟂+·]\s*світ|рецепт не стосується", re.I)
 
 def real_user(x):
@@ -83,6 +93,13 @@ def verdict(d):
                 "і спирайся на прочитане (запис адреси через Edit / Write / git commit — не читання), "
                 "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває. Чужий ефект чи компонент (демо, бібліотека) — "
                 "`python3 tools/claude-code/refsite.py <адреса> <тека>`: сирці першими, техніки, шейдери, час кадру, кліп (EquipLens S67).")
+    try: uc = unclassed(d, msg)
+    except Exception: uc = []
+    if uc:
+        return ("Ворота «посилання без класу» (EquipLens S67, Konst 09.12: «щоб не переплутав, що посилання інформативне, або навпаки»): "
+                f"чужа адреса {', '.join(uc[:2])} — у відповіді рядок «посилання: <домен> — зразок | довідка | наше: …». "
+                "Зразок (чужий ефект, компонент, демо, щоб узяти прийом) — `python3 tools/claude-code/refsite.py <адреса> <тека>`, висновок «брати чи ні» і FX-N; "
+                "довідка (стаття, документація, новина) — прочитано, що з неї взяли; наше (прев'ю, наш репо) — що там перевірено.")
     if not PLAN.search(msg): return None
     rc = recipes(msg)
     if rc and not SYNTH.search(msg):
@@ -112,6 +129,13 @@ def selftest():
     T = lambda name: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': {}}]}}
     D = lambda msg, msgs, act=False: {'last_assistant_message': msg, 'transcript_path': tr(msgs), 'stop_hook_active': act}
     plan = 'Ось план.\n## План\n1. …\n**Мікроскоп:** числа …'
+    UR = {'type': 'user', 'message': {'content': 'глянь ефект https://fx.example.dev/docs/select'}}
+    UO = {'type': 'user', 'message': {'content': 'прев\'ю https://head-equiplens.konstandre.workers.dev/'}}
+    RS = TI('Bash', {'command': 'python3 tools/claude-code/refsite.py https://fx.example.dev/docs/select /tmp/x'})
+    cases_link = [('клас: refsite прочитав, класу нема → block', D('Розібрав.', [UR, RS]), True),
+                  ('клас: refsite + «посилання: … — зразок» → тиша', D('посилання: fx.example.dev — зразок: шийка, брати.', [UR, RS]), False),
+                  ('клас: «посилання: … — довідка» → тиша', D('посилання: example.com — довідка: взяли порядок.', [UL, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
+                  ('клас: наша адреса (workers.dev Konst) → класу не треба', D('Глянув.', [UO, TI('WebFetch', {'url': 'https://head-equiplens.konstandre.workers.dev'})]), False)]
     cases = [('план без пошуку → block', D(plan, [U, T('Bash')]), True),
              ('план з WebSearch у цьому ході → тиша', D(plan, [U, T('WebSearch'), T('Bash')]), False),
              ('пошук лише в МИНУЛОМУ ході не рахується → block', D(plan, [U, T('WebSearch'), U, T('Bash')]), True),
@@ -128,16 +152,17 @@ def selftest():
              ('кирилична «А27» = A27 → block', D(plan + '\nЗа А27 — без руху.', [U, T('WebSearch')]), True),
              ('SYN-1 т3: адреса Konst, жоден інструмент її не відкрив → block', D('Готово.', [UL, T('Bash')]), True),
              ('SYN-1 т3: був WebSearch, а адресу Konst не відкрито → block (тертя)', D('Готово.', [UL, TI('WebSearch', {'query': 'adobe harness'})]), True),
-             ('SYN-1 т3: WebFetch саме цієї адреси → тиша', D('Готово.', [UL, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
-             ('SYN-1 т3: агент web-fetch з адресою в prompt → тиша', D('Готово.', [UL, TI('Agent', {'prompt': 'прочитай https://example.com/guide/ch04 і підсумуй'})]), False),
+             ('SYN-1 т3: WebFetch саме цієї адреси → тиша', D('Готово. посилання: example.com — довідка: так.', [UL, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
+             ('SYN-1 т3: агент web-fetch з адресою в prompt → тиша', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Agent', {'prompt': 'прочитай https://example.com/guide/ch04 і підсумуй'})]), False),
              ('SYN-1 т3: «не читав — …» → тиша', D('Готово. Не читав — Konst дав як приклад, не як джерело.', [UL, T('Bash')]), False),
              ('SYN-1 т3: адреса лише в МИНУЛОМУ повідомленні → тиша', D('Готово.', [UL, T('WebSearch'), U, T('Bash')]), False),
              ('аудит 1: адресу лише вписано в самері через Edit → block', D('Готово.', [UL, TI('Edit', {'new_string': 'див. https://example.com/guide/ch04'})]), True),
              ('аудит 1: git commit з адресою в повідомленні → block', D('Готово.', [UL, TI('Bash', {'command': 'git commit -m "https://example.com/guide/ch04"'})]), True),
-             ('аудит 1: curl саме цієї адреси → тиша', D('Готово.', [UL, TI('Bash', {'command': 'curl -s https://example.com/guide/ch04/'})]), False),
-             ('аудит 6: адреса в **жирному** і WebFetch її → тиша', D('Готово.', [{'type': 'user', 'message': {'content': 'глянь **https://example.com/guide/ch04**'}}, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
+             ('аудит 1: curl саме цієї адреси → тиша', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Bash', {'command': 'curl -s https://example.com/guide/ch04/'})]), False),
+             ('аудит 6: адреса в **жирному** і WebFetch її → тиша', D('Готово. посилання: example.com — довідка: так.', [{'type': 'user', 'message': {'content': 'глянь **https://example.com/guide/ch04**'}}, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
              ('аудит 3: битий транскрипт — ворота рецепта живі → block', {'last_assistant_message': plan + '\nЗа A66 — тінь.', 'transcript_path': '/nonexistent/x.jsonl', 'stop_hook_active': False}, True)]
     bad = 0
+    cases += cases_link
     for name, d, want in cases:
         ok = (verdict(d) is not None) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
     print(f'─── plan-web selftest: {len(cases) - bad}/{len(cases)} ───'); return 1 if bad else 0
