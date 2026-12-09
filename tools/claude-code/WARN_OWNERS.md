@@ -24,3 +24,5 @@
 | lens-governance | `QR-Lens не адаптоване` | QR-Lens `QRL-24` — гейти з фіксованими паузами → подія (`pw_quiet`, PW-2); черга `QR-Lens:lens/QR_Lens_CHERGA.md` (ключ був `qr-lens…` — регістр не збігався з рядком старту, хибне «без власника»; QR CC-20, 06.12) | 06.12.2026 | 05.01.2027 |
 | EquipLens | `EquipLens_CHERGA.md на стелі` | ⓘ прополка черги — на переїзді S62 (закрите ✅ — геть, довгі рядки — «стан + вказівник»); рядки вже з вказівниками (`Ф3-6` 520 Б — склад у `EquipLens:lens/AURORA-1_brief.md` §3) — EquipLens S61 | 06.12.2026 | 20.12.2026 |
 | EquipLens | `самері [0-9.]+ ≥ 80%` | ⓘ живе самері S61 — нове S62 на переїзді (`EquipLens:sessions/README.md`) — EquipLens S61 | 06.12.2026 | 20.12.2026 |
+| lens-governance | `середовище ≠ аркушу` | Konst — середовище → Edit → Setup script: §3 `tools/claude-code/ENVIRONMENT.md` цілком (v8 з `13cb2ec`, паралельна сесія 09.12); агент сам не пише в налаштування поза репо — EquipLens S67 | 09.12.2026 | 16.12.2026 |
+| lens-governance | `живе середовище без рядка версії` | Konst — та сама дія (setup script §3 v8, рядок версії); EquipLens S67 | 09.12.2026 | 16.12.2026 |
