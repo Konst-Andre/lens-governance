@@ -20,6 +20,7 @@
 #          python3 refsite.py selftest [--inject]           (зуби: локальна сторінка-фікстура; --inject вимикає журнал rAF → мусить ЗЛОВИТИ)
 # Сценарій: формат clip.py ({"url", "name", "device" | "viewport", "steps": [...]}; клік текстом — "text=Choose a speed") +
 #   "engines": ["chromium", "webkit"] (типово обидва) · "themes": ["dark", "light"] (типово обидва) · "video": false — без кліпу.
+# pause-ok: паузи тут — вікна заміру часу кадру (журнал rAF рахує справжній час кроку) і крок тягнення 16 мс; подією їх не замінити (PW-2).
 # Потребує: Python Playwright з Chromium і WebKit (у хмарному контейнері — /opt/pw-browsers), ffmpeg для кліпу.
 import sys, os, json, re, pathlib, statistics, urllib.request, urllib.parse, threading, http.server, functools, tempfile, subprocess
 
