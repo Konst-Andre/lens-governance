@@ -18,6 +18,7 @@ fi
 
 # база
 git fetch -q origin main 2>/dev/null || true
+[ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 60 git fetch -q --unshallow origin 2>/dev/null   # повна історія — до боргу аудиту (`audit_class.py debt` читає всі записи журналу) і до doc_health M10–M11 (git blame); аудит sonnet 09.12
 echo "база: $(git branch --show-current) HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-parse --short origin/main 2>/dev/null) (origin/main попереду на $(git rev-list --count HEAD..origin/main 2>/dev/null))"
 
 # мережа · змінні · гейт · аудит
@@ -36,11 +37,13 @@ INSTR="CLAUDE.md tools/claude-code/PROFILE.md tools/claude-code/REPO_FRAME.md to
 debt=0; dfiles=""; oldest=""; dsha=""
 dl=$(python3 tools/claude-code/audit_class.py debt . "$AUDITF" $INSTR 2>/dev/null)
 if [ -n "$dl" ]; then debt=$(echo "$dl" | grep -c .); dsha=$(echo "$dl" | cut -f1 | tr '\n' ' '); dfiles=$(echo "$dl" | cut -f4 | tr '\n' ' ')
-  oldest=$(echo "$dl" | cut -f2 | sort -n | head -1); dcl=$(echo "$dl" | cut -f3 | sort -n | tail -1); fi
+  oldest=$(echo "$dl" | cut -f2 | sort -n | head -1); dcl=$(echo "$dl" | cut -f3 | sort -n | tail -1)
+  ah=$(python3 tools/claude-code/audit_class.py hint . $dsha 2>/dev/null); fi   # ⓘ «кандидат у клас 0» — як шаблон (аудит sonnet 09.12: dsha був мертвий)
 # клас і моделі — у самому рядку (Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель — пройде час, теж забуду»); канон — AUDIT_template «Коли і скільки»
 case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → opus high, 1 прохід на файл (≈ \$1,3–3)";; esac
 if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
   aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн. ($dmod; файли із зовнішніми фактами — + Haiku medium третім ≈ \$0,2; запуск — лише словом Konst)"
+  [ -n "${ah:-}" ] && aud="$aud · ⓘ $ah"
   { [ "$nf" -ge 5 ] || [ "$age" -ge 7 ]; } && aud="$aud — ПОРА пакет за класом (lens-governance:tools/claude-code/templates/AUDIT_template.md)"; fi
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт --gov: $gate · $aud"
 echo "$gout" | awk '/^\[G[0-9]+\]/{h=$0} /^  ⚠/{sub(/^[[:space:]]+/,""); sub(/^⚠ /,""); print "⚠ гейт: " h " — " $0}' | cut -c1-300   # текст ⚠ гейта окремим рядком — власника шукає warn_owner
@@ -67,7 +70,6 @@ bash tools/claude-code/audit_prompts.sh dead   # мертві фонові пр�
 
 # документи — ціна читання в Claude Code (DOC-1: щосесійні ≤ 200 рядків · старт ≤ 25 КБ · розділ ≤ 16 КБ · > 80 КБ з маршрутом); цілісність — гейт
 # свіжість рецептів (doc_health M10–M11) міряє git blame — на обрізаному клоні хмарної сесії (AE S129: 52 коміти) вона мовчить → добрати історію (≈ 800 комітів, секунди)
-[ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 60 git fetch -q --unshallow origin 2>/dev/null
 python3 tools/claude-code/doc_health.py .
 python3 tools/claude-code/cookbook_check.py --quiet . | grep -E '^(⚠|✗)' | sed 's/^/кукбук: /'   # мапа §3 ≡ томи, номери wsd (FAB-1 K6); ✓ мовчить
 python3 tools/claude-code/shots_check.py .   # примірка: ядро публічне — тека shots/ тут ✗ (знімки з реальними даними лише в приватному репо продукту)

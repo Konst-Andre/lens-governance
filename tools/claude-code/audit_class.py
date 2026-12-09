@@ -13,10 +13,11 @@ review depth», 25.11.2026); поріг тривіальної правки — 
 
   python3 audit_class.py hint <репо> <sha>…   → рядок «кандидат у клас 0: …» або нічого (exit 0 завжди)
   python3 audit_class.py debt <репо> <журнал аудиту> <файл|тека>…   → борг аудиту ПО ФАЙЛАХ (AUD-6, ядро SYN1_0912 09.12.2026):
-      рядок на коміт боргу «sha<TAB>час<TAB>клас<TAB>файли»; кличуть `tools/env_check.sh` ядра і шаблон `tools/claude-code/templates/env_check_template.sh`.
+      рядок на коміт боргу «sha<TAB>час<TAB>клас<TAB>файли»; кличуть `tools/env_check.sh` ядра (завжди) і шаблон `tools/claude-code/templates/env_check_template.sh` (коли ядро поруч, інакше — старий лічильник «усе після коміту журналу»).
       Запис журналу знімає борг лише з файлів, названих бектиками в його жирному заголовку «**дд.мм.рррр …**»; запис без переліку
       (і старий рядок таблиці «| рррр-мм-дд») — з усіх, як раніше; коміт журналу без нового запису (правка шапки) — ні з чого.
-      Подія: запис S67 про `tools/claude-code/hooks/plan-web.sh` обнулив борг і 5 рядкам `tools/claude-code/CLAUDE_CODE.md`.
+      Подія: запис S67 про `tools/claude-code/hooks/plan-web.sh` зняв борг і з усього іншого, зокрема з 5 неаудитованих рядків `tools/claude-code/CLAUDE_CODE.md`.
+      Правка наявного запису (опечатка, ціна) — не новий запис: заголовок з тим самим початком у «-» того ж коміту (аудит sonnet 09.12).
       Не борг: «аудит: клас 0» / «за аудитом» у повідомленні · межа неглибокого клону. Зуб: AC_INJECT=all (кожен запис — «з усіх»).
       Практика (09.12.2026): Reviewable — позначка «переглянуто» на кожен файл, скидається зміною файла (docs.reviewable.io/files) — беремо;
       хеш вмісту (blob) замість коміту — ні: історію ядра не переписують (force — ніколи), коміт запису досить.
@@ -66,9 +67,12 @@ def covers(repo, auditf):
     """→ ({токен-файл: sha найновішого запису}, sha найновішого запису «з усіх» або None)."""
     cov, allc = {}, None
     for a in git(repo, 'log', '--format=%H', '--', auditf).split():
-        for l in git(repo, 'show', '-U0', '--format=', a, '--', auditf).splitlines():
+        dl = git(repo, 'show', '-U0', '--format=', a, '--', auditf).splitlines()
+        old = {l[1:41] for l in dl if l.startswith('-') and not l.startswith('---')}   # правка наявного запису — не новий запис
+        for l in dl:
             if not l.startswith('+') or l.startswith('+++'): continue
             l = l[1:]
+            if l[:40] in old: continue
             if OLDROW.match(l): allc = allc or a; continue
             if not REC.match(l): continue
             head = l.split('**')[1]
@@ -120,7 +124,15 @@ def selftest_debt():
         put('AUDIT.md', '> шапка журналу: найновіша дата', 'правка шапки')
         say(files() == ['B.md'], 'правка шапки журналу без запису → борг не знято')
         put('B.md', 'b3', 'дрібне. Аудит: клас 0')
-        say(files() == ['B.md'], '«аудит: клас 0» — не новий борг, старий лишається')
+        say(len(debt(d, 'AUDIT.md', ['A.md', 'B.md'])) == 1, '«аудит: клас 0» — не новий борг: рядок боргу один (правка B), b3 не додає')
+        s = open(os.path.join(d, 'AUDIT.md')).read().replace('**01.12.2026 · старий запис без переліку**', '**01.12.2026 · старий запис без переліку, ціна $1**')
+        open(os.path.join(d, 'AUDIT.md'), 'w').write(s); g('commit', '-qam', 'правка старого запису')
+        say(files() == ['B.md'], 'правка наявного запису без переліку (ціна) → борг не знято (аудит sonnet 09.12)')
+        put('A.md', 'a4', 'правка A2')
+        say(files() == ['A.md', 'B.md'], 'нова правка A після запису → A знову в борзі')
+        put('AUDIT.md', '| 2026-12-11 | старий рядок таблиці |', 'таблиця')
+        say(files() == [], 'старий рядок таблиці «| рррр-мм-дд» → з усіх')
+        put('B.md', 'b5', 'правка B2')
         put('AUDIT.md', '**10.12.2026 · пакет без переліку**', 'аудит усього')
         say(files() == [], 'запис без переліку → як раніше, з усіх')
     finally:
@@ -156,7 +168,8 @@ def selftest():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: r1 = selftest(); r2 = selftest_debt(); sys.exit(0 if r1 and r2 else 1)
-    if a[:1] == ['debt'] and len(a) >= 4:
+    if a[:1] == ['debt']:
+        if len(a) < 4: print('debt <репо> <журнал> <файл|тека>…', file=sys.stderr); sys.exit(2)   # stdout читають як рядки боргу — usage туди не можна
         r = debt(a[1], a[2], a[3:]); r and print('\n'.join(r)); sys.exit(0)
     if a[:1] == ['hint'] and len(a) >= 3:
         h = hint(a[1], a[2:]); h and print(h); sys.exit(0)
