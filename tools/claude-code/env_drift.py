@@ -74,8 +74,12 @@ def check(sheet_text, environ, settings_text, net):
 
 
 def which(x):
-    import shutil
-    return shutil.which(x)
+    """Програма в PATH або модуль Python верхнього рівня (§4: `shellcheck` — програма, `zxingcpp` — модуль; 09.12.2026, ядро SYN1_0912).
+    find_spec шукає, не імпортуючи (ім'я без крапки; docs.python.org «importlib.util.find_spec», 09.12.2026)."""
+    import importlib.util, shutil
+    if shutil.which(x): return True
+    try: return importlib.util.find_spec(x) is not None
+    except (ImportError, ValueError): return False
 
 
 def probe():
@@ -97,11 +101,13 @@ def selftest():
              ("settings.json нема → ⚠ setup script не спрацював", env, None, net, 1, "не спрацював"),
              ("мережа впала → ⚠", env, st, {"github.com": False}, 1, "мережа"),
              ("LENS_PROFILE=0 → ⚠", dict(env, LENS_PROFILE="0"), st, net, 1, "LENS_PROFILE не 1"),
-             ("інструмента з §4 нема → ⚠", env, st, net, 1, "інструментів нема")]
+             ("інструмента з §4 нема → ⚠", env, st, net, 1, "інструментів нема"),
+             ("модуль Python з §4 є (`json`) → не ⚠", env, st, net, 0, None)]
     sheet_tools = sheet + "\n## 4 · Інструменти\n\n- `no-such-tool-xyz` — тест\n"
     bad = 0
     for name, e, s, n, want_n, want_s in cases:
-        w, o = check(sheet_tools if name.startswith("інструмента") else sheet, e, s, n)
+        sh = sheet_tools if name.startswith("інструмента") else sheet + "\n## 4 · Інструменти\n\n- `json` — модуль\n" if name.startswith("модуль") else sheet
+        w, o = check(sh, e, s, n)
         good = (len(w) == want_n and (want_s is None or any(want_s in x for x in w))
                 and not any("s3cr3t-value" in x for x in w + o))   # значення секрету — ніколи у виводі
         bad += not good

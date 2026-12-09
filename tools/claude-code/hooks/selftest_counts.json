@@ -14,7 +14,7 @@
  "doc_health.py selftest": 77,
  "doc_prune.py selftest": 16,
  "env-remind.sh selftest": 10,
- "env_drift.py selftest": 7,
+ "env_drift.py selftest": 8,
  "extract_check.py selftest": 6,
  "frame_init.sh selftest": 5,
  "fx_state.py selftest": 6,

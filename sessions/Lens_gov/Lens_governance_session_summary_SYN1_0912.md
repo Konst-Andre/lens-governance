@@ -10,7 +10,7 @@
 **0.1 · Відкрите — по порядку:**
 1. `SYN-1` — крок 2: одна ознака 💡 (`handoff-remind` ⟂ `konst-miss` розходяться на «нового … нема» / «нічого нового»), тексти розбіжності — зуби т7 у `tools/claude-code/syn_selftest.py` → §2 виконано → закриття.
 1а. `memory-guard` хибне (журнал гачків 09.12): «ні» зі стартового повідомлення переїзду, яке дослівно є в самері → тиша, + тест — окремий крок.
-1б. `tools/claude-code/xray_selftest.mjs` 41 < 42 у хмарі: нема `zxing-cpp` (пункт QR → ⚠), аркуш `tools/claude-code/ENVIRONMENT.md` пакета не знає — рішення Konst (скрипт середовища чи число).
+1б. ✅ 09.12 `zxing-cpp` (Konst «так з підсиленням»): аркуш `tools/claude-code/ENVIRONMENT.md` v7, `tools/claude-code/env_drift.py` звіряє й модулі Python; середовище PWA_WEB — `update_environment` (підтвердження Konst); резервний акаунт — рядок для вставки в чаті.
 2. ⏰ 15.12 суддя «заява = доказ» Г1 (`kernel/Lens_REV-7_brief.md` §0) · ⏰ 16.12 звірка суддів `konst-yes-stop` і `rejected-guard` (`kernel/Lens_SYN-1_brief.md` §0).
 3. Борг аудиту на старті — коміти інших сесій (EquipLens S66–S67, `tools/claude-code/CLAUDE_CODE.md` Рентген): клас і моделі — у рядку `tools/env_check.sh`; запуск — словом Konst (sonnet і haiku — можна без питання за словом 07.12, opus — лише з «так»).
 4. Текст «звірка з ядром» для сесій продуктів — у Konst (дано в чаті 07.12, хід 34 попередньої сесії); продукти після звірки пишуть печатку `python3 <ядро>/tools/claude-code/core_sync.py seal .`.
@@ -25,7 +25,8 @@
 | стиснення 1 | — | переказ ✓ (07.12; запис — у попередньому самері) |
 | стиснення 2 | — | переказ ✓ (07.12, звірено з §0 і `git log`) |
 | 1 | `d8ae3a6` | `SYN-1` крок 1: `tools/claude-code/syn_selftest.py` (т1 · т6 · т8), §2 звужено, §3 правило пари, т7 ◐; черга, `CLAUDE_CODE.md`, `selftest_counts.json`; світ — CDC (Microsoft playbook) |
-| 2 | (цей коміт) | повні шляхи `tools/claude-code/syn_selftest.py` (handoff_check), вердикти гачків ходу 1 у журналі, 1а `memory-guard` хибне, 1б `zxing-cpp` |
+| 2 | `4e254ad` | повні шляхи `tools/claude-code/syn_selftest.py` (handoff_check), вердикти гачків ходу 1 у журналі, 1а `memory-guard` хибне, 1б `zxing-cpp` |
+| 3 | (цей коміт) | `zxing-cpp`: аркуш v7, `env_drift` — модулі Python (selftest 8, зуб наживо); борг аудиту розібрано: лічильник обнулив журнал аудиту S67 (`9278355`), неаудитовані — лише 5 рядків-описів `CLAUDE_CODE.md` (опис приладу, не правило) |
 | ходи 25–38 | `5d71e8b` · `277680f` · `bc45359` · `cac6efe` · `dfbf069` · `f87c63a` · `08cfa18` · `2b44127` · `1d9b0f1` · `5573f92` · `c49c515` · `49a5134` | коміти тієї самої сесії: реєстр `doc_drift`, вироки аудитів sonnet, журнал гачків, 💡 мертвий прохід, `promise-guard`, переїзд — по ходах у попередньому самері (архів) |
 
 ## Стартове повідомлення (переїзд)
