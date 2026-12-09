@@ -20,7 +20,7 @@ EXT = r'(?:md|sh|py|mjs|js|json|toml|ya?ml|html|htm|css|xlsx|txt|csv)'
 # шлях: [Репо:]тека/…/файл.розш · тека/ · або гола назва файл.розш (без теки)
 PATH_RE = re.compile(r'(?<![\w/.:<>*-])(?:([A-Za-z][\w.-]*):)?((?:[\w.-]+/)+(?:[\w.-]+\.' + EXT + r')?|[\w.-]+\.' + EXT + r')(?![\w/<>*-])')
 STALE_RE = re.compile(r'цей коміт|чекає вироку', re.I)
-N_BRIEF, Q_ROW = 2, 2000   # (8): «пункт розтягнувся на 2+ сесії» — той самий поріг, що в шаблоні брифу; Q_ROW — як `q_long` гейта ядра (BRIEF-2 5б–5в)
+N_BRIEF, Q_ROW, SPREAD_N, SPREAD_CH = 2, 2000, 3, 400   # (8в): рішення пункту в ≥ SPREAD_N живих файлах, у кожному рядки з id ≥ SPREAD_CH знаків (калібрування EquipLens S69 10.12: брифи 6 з 8 ≥ 3 файли, голі вказівники < 400); (8): «пункт розтягнувся на 2+ сесії» — той самий поріг, що в шаблоні брифу; Q_ROW — як `q_long` гейта ядра (BRIEF-2 5б–5в)
 
 
 def git(repo, *a):
@@ -440,12 +440,24 @@ def check_repo(repo, now=None):
         sums = [p for p in glob.glob(os.path.join(repo, 'sessions', '**', '*summary*.md'), recursive=True) + glob.glob(os.path.join(repo, 'docs', 'summary', '**', '*.md'), recursive=True) + glob.glob(os.path.join(repo, 'archive', 'summaries', '**', '*summary*.md'), recursive=True)]
         briefs = [p for p in glob.glob(os.path.join(repo, '**', '*.md'), recursive=True) if re.search(r'brief|BRIEF|PLAN|_plan', os.path.basename(p)) and '/archive/' not in p]
         btxt = ' '.join(os.path.basename(p) + ' ' + open(p, encoding='utf-8', errors='replace').read().split('\n## ', 1)[0] for p in briefs)   # назва + шапка
+        live_md = {p: open(p, encoding='utf-8', errors='replace').read().splitlines() for p in glob.glob(os.path.join(repo, '**', '*.md'), recursive=True)
+                   if not re.search(r'/(archive|node_modules|journal)/', p) and 'INDEX' not in os.path.basename(p) and 'JOURNAL' not in os.path.basename(p).upper()}
         cand = []
         for i in ids:
             n = sum(1 for p in sums if re.search(r'(?<![\w-])' + re.escape(i) + r'(?![\w.])', open(p, encoding='utf-8', errors='replace').read()))
             row = next((l for l in qt.splitlines() if re.match(r'^\|\s*\*{0,2}`' + re.escape(i) + '`', l)), '')   # «бриф не треба: <чому>» у рядку черги — відповідь на цей ⚠ (18.10.2026: без неї ⚠ висів вічно)
-            if n >= N_BRIEF and 'бриф не треба' not in row.lower() and not re.search(r'(?<![A-Za-z0-9-])' + re.escape(i) + r'(?![A-Za-z0-9]|\.\d)', btxt): cand.append(f'{i} ({n} самері)')
-        if cand: L.append(('⚠', f'кандидат у бриф — пункт тягнеться ≥ {N_BRIEF} сесії, а брифу нема: ' + ' · '.join(cand[:5]) + ' → tools/claude-code/templates/BRIEF_template.md (з прополкою джерел) або рядок «чому не треба»'))
+            if 'бриф не треба' in row.lower() or re.search(r'(?<![A-Za-z0-9-])' + re.escape(i) + r'(?![A-Za-z0-9]|\.\d)', btxt): continue
+            # (8в) «рішення одного пункту в ≥ 3 місцях» (тригер брифу в CLAUDE.md ядра; Konst EquipLens S69 10.12: «третю умову не перевіряє ніхто — хіба це нормально?»):
+            #      живий .md (без archive/, INDEX, журналів), де рядки з id разом ≥ SPREAD_CH знаків — місце рішення; голий вказівник «див. X-1» коротший. Чат — через правило «з чату в репо тим самим ходом».
+            #      Світ (ADR, 10.12.2026): запис рішення — щоб не відтворювати його з чатів і тікетів; дім один, решта — вказівники.
+            rx = re.compile(r'(?<![\w-])' + re.escape(i) + r'(?![\w.])'); sp = []
+            for p in live_md:
+                ch = sum(len(l) for l in live_md[p] if rx.search(l))
+                if ch >= SPREAD_CH: sp.append(os.path.basename(p))
+            why = ([f'{n} самері'] if n >= N_BRIEF else []) + ([f'рішення в {len(sp)} файлах: ' + ', '.join(sp[:4]) + (f' +{len(sp) - 4}' if len(sp) > 4 else '')] if len(sp) >= SPREAD_N else [])
+            if why: cand.append((len(sp), f'{i} (' + ' · '.join(why) + ')'))
+        cand = [c for _, c in sorted(cand, key=lambda x: -x[0])]
+        if cand: L.append(('⚠', f'кандидат у бриф — пункт тягнеться ≥ {N_BRIEF} сесії або рішення розсипане по ≥ {SPREAD_N} файлах, а брифу нема: ' + ' · '.join(cand[:5]) + ' → tools/claude-code/templates/BRIEF_template.md (з прополкою джерел) або рядок «бриф не треба: чому» у черзі'))
         if not os.path.isdir(os.path.join(repo, 'kernel')) and not glob.glob(os.path.join(repo, 'lens', '*_INDEX.md')):
             lng = [f"{m.group(1)} ({len(l)})" for l in qt.splitlines() for m in [re.match(r'^\|\s*\*{0,2}`([^`]+)`', l)] if m and len(l) > Q_ROW]
             if lng: L.append(('⚠', f'час для брифу — рядок черги > {Q_ROW} знаків (наріс шарами): ' + ' · '.join(lng[:5]) + ' → tools/claude-code/templates/BRIEF_template.md, у черзі — стан і вказівник'))
@@ -1036,6 +1048,10 @@ def selftest():
         ('той самий пункт з «бриф не треба: …» у рядку черги → без «кандидат у бриф»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PX-1` | довгий пункт; **бриф не треба:** два кроки без розвідки | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 PX-1 зроблено частину', 'sessions/P_session_summary_B.md': '§1 PX-1 ще частина', 'sessions/P_session_summary_C.md': '§1 PX-1 і знову'}), '!кандидат у бриф'),
         ('id з літерами (`AE-X`) у самері 2 сесій без брифу → ⚠ «кандидат» (BRIEF-2 5б)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще'}), 'кандидат у бриф'),
         ('чужий бриф лише згадує id у тілі → ⚠ «кандидат» усе одно', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще', 'lens/AE-Y_brief.md': '# Y\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n- далі AE-X\n'}), 'кандидат у бриф'),
+        ('рішення пункту в 3 живих файлах без брифу → ⚠ «розсипане» (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | ' + 'р' * 420 + ' | 01.10 | x |\n', 'lens/A_notes.md': 'SP-1: ' + 'ш' * 420 + '\n', 'lens/MASTER.md': 'SP-1 вирок: ' + 'в' * 420 + '\n'}), 'рішення в 3 файлах'),
+        ('той самий розсип із «бриф не треба» → тиша (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | бриф не треба: ' + 'р' * 420 + ' | 01.10 | x |\n', 'lens/A_notes.md': 'SP-1: ' + 'ш' * 420 + '\n', 'lens/MASTER.md': 'SP-1 вирок: ' + 'в' * 420 + '\n'}), '!рішення в'),
+        ('голі вказівники в 5 файлах → тиша (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | пункт | 01.10 | x |\n', **{f'lens/N{k}.md': 'див. SP-1\n' for k in range(5)}}), '!рішення в'),
+        ('розсип в archive/ не рахується (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | ' + 'р' * 420 + ' | 01.10 | x |\n', 'archive/A.md': 'SP-1: ' + 'ш' * 420 + '\n', 'archive/B.md': 'SP-1: ' + 'в' * 420 + '\n'}), '!рішення в'),
         ('бриф з id у назві → без «кандидат»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще', 'lens/AE-X_brief.md': '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'}), '!кандидат у бриф'),
         ('не-Lens: рядок черги > 2000 → ⚠ «час для брифу» (BRIEF-2 5в)', mk_nl(good_nl, '## Відкрите\n| `AE-W` | ' + 'x' * 2001 + ' | 18.10.2026 | y |\n'), 'час для брифу'),
         ('не-Lens: рядок черги ≤ 2000 → без «час для брифу»', mk_nl(good_nl), '!час для брифу'),
