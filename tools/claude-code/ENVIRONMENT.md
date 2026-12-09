@@ -30,10 +30,11 @@ AE_EDIT_CODE=<код дверей куратора AE — у Konst>   # AE: env_
 - Навички ядра (`/night`) ставить не setup script, а диспетчер `hooks/lens-hooks.sh` на старті (`tools/claude-code/skills/`).
 - `GH_TOKEN` руками не ставити: доступ до GitHub дає під'єднаний GitHub (п.3б там же).
 
-## 3 · Setup script (поле «Setup script»), v7 (09.12.2026: + `zxing-cpp` — QR-пункт `tools/claude-code/xray_selftest.mjs`, Konst «так з підсиленням»; v6 25.11.2026: + Python-Playwright версії образу до старту Claude — Konst: «системне — автоматично», гачок — друга лінія; v5 19.11.2026, AE S157 В-416: + вузькі `permissions.allow` приладам ядра — Auto не відхиляє їх у сесії з одним репо; v4 13.11 — обгортка у файлі, PreCompact пропускає вихід 2; рядки ≤ 200 байт)
+## 3 · Setup script (поле «Setup script»), v8 (09.12.2026: + рядок версії `~/.claude/lens-setup-version` — Konst «шапка досі v5, втрачаю розуміння, яка версія»; `env_drift.py` звіряє заголовок ≡ рядку ≡ хешу тіла ≡ живому, змінив скрипт — `env_drift.py --stamp vN+1`; v7 09.12.2026: + `zxing-cpp` — QR-пункт `tools/claude-code/xray_selftest.mjs`, Konst «так з підсиленням»; v6 25.11.2026: + Python-Playwright версії образу до старту Claude — Konst: «системне — автоматично», гачок — друга лінія; v5 19.11.2026, AE S157 В-416: + вузькі `permissions.allow` приладам ядра — Auto не відхиляє їх у сесії з одним репо; v4 13.11 — обгортка у файлі, PreCompact пропускає вихід 2; рядки ≤ 200 байт)
 
 ```bash
-# Гачки Lens v5 (19.11.2026, AE S157): 9 подій → обгортка ~/.claude/lens-hooks.sh → диспетчер ядра
+# Lens setup script — версія: рядок `echo … > ~/.claude/lens-setup-version` нижче (аркуш: lens-governance:tools/claude-code/ENVIRONMENT.md §3)
+# Гачки Lens (з v5, 19.11.2026, AE S157): 9 подій → обгортка ~/.claude/lens-hooks.sh → диспетчер ядра
 # + вузькі правила дозволу приладам ядра (Auto відхиляв скрипти ядра в сесії з одним репо — EquipLens S36, В-416)
 # Ядро — серед репо сесії або в /tmp/lens-governance (гачки діють і в сесії лише з продуктом)
 pip install -q shellcheck-py 2>/dev/null || true   # shellcheck для сторожа коміту, 22.10.2026
@@ -45,6 +46,7 @@ PWV=$(python3 -c "import json;print(json.load(open('/opt/node-tools/node_modules
 K=https://github.com/Konst-Andre/lens-governance
 [ -d /home/user/lens-governance ] || [ -d /tmp/lens-governance ] || git clone -q --depth 1 $K /tmp/lens-governance || true
 mkdir -p ~/.claude
+echo 'v8 · 09.12.2026 · #5c4128f1' > ~/.claude/lens-setup-version   # версія для env_drift — щоразу з §3
 # Обгортка: збій гачка не блокує Konst (вихід 0), крім PreCompact — його вихід 2 = «стиснення зупинено» (AE S143)
 cat > ~/.claude/lens-hooks.sh <<'SH'
 f=${LENS_HOOKS_SH:-/home/user/lens-governance/tools/claude-code/hooks/lens-hooks.sh}

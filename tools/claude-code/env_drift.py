@@ -11,9 +11,15 @@
   1. змінні з §2 аркуша (рядки НАЗВА=…) — є в середовищі сесії чи ні;
   2. setup script з §3 — чи ~/.claude/settings.json ≡ JSON, який він пише (старий setup script = розбіжність);
   3. мережа — github.com, api.cloudflare.com, pypi.org (HEAD, 4 с);
-  4. профіль з репо — LENS_PROFILE=1, якщо аркуш його вимагає.
+  4. профіль з репо — LENS_PROFILE=1, якщо аркуш його вимагає;
+  5. версія setup script (09.12.2026, Konst: «шапка досі v5 — я втрачаю розуміння, яка версія в мене»): рядок скрипту
+     `echo 'vN · дд.мм.рррр · #хеш' > ~/.claude/lens-setup-version` — (а) заголовок §3 ≡ рядку; (б) хеш тіла скрипту ≡ хешу в рядку
+     (змінив скрипт, а версію не підняв → ⚠ з готовим рядком `--stamp`); (в) живий ~/.claude/lens-setup-version ≡ аркушу.
+     Підсумок друкує версію: «середовище ≡ аркушу … ✓ · setup vN (дата)». Світ (09.12.2026): версія — намір, хеш вмісту — факт,
+     розбіжність — дрейф (R `stamp` «Hashing, Change Detection and Versions»; forjar tripwire drift); не беремо SHA-256 і маніфест на файл — файл один.
 
 Запуск: python3 tools/claude-code/env_drift.py [--sheet <ENVIRONMENT.md>] [--short]   (--short — лише підсумок і ⚠)
+        python3 tools/claude-code/env_drift.py --stamp vN     — готовий рядок версії для §3 (сьогоднішня дата, хеш тіла)
         python3 tools/claude-code/env_drift.py selftest
 """
 import json, os, re, subprocess, sys
@@ -32,9 +38,48 @@ def parse(sheet_text):
     return names, (json.loads(j.group(1)) if j else None)
 
 
-def check(sheet_text, environ, settings_text, net):
+STAMP = re.compile(r"^echo '(v\d+) · (\d{2}\.\d{2}\.\d{4}) · #([0-9a-f]{8})' > ~/\.claude/lens-setup-version[^\n]*$", re.M)
+LIVE_VER = os.path.expanduser("~/.claude/lens-setup-version")
+
+
+def script_of(sheet_text):
+    m = re.search(r"## 3 .*?```bash\n(.*?)```", sheet_text, re.S)
+    return m.group(1) if m else None
+
+
+def body_hash(script):
+    """md5 тіла скрипту без рядка версії (рядки без хвостових пробілів) — перші 8 знаків."""
+    import hashlib
+    body = "\n".join(l.rstrip() for l in STAMP.sub("", script).splitlines() if l.strip())
+    return hashlib.md5(body.encode("utf-8")).hexdigest()[:8]
+
+
+def version(sheet_text, live):
+    """→ (⚠, ✓-рядок або None). Скрипту в аркуші нема — не судимо (тестові аркуші без §3)."""
+    s = script_of(sheet_text)
+    if s is None or not re.search(r"## 3 [^\n]*?\bv\d+", sheet_text): return [], None   # аркуш без версії в заголовку §3 — не судимо
+    m = STAMP.search(s)
+    if not m: return ["⚠ §3 без рядка версії (`echo 'vN · дата · #хеш' > ~/.claude/lens-setup-version`) → `env_drift.py --stamp v<N>`"], None
+    v, d, h = m.groups(); w = []
+    hd = re.search(r"## 3 [^\n]*?\b(v\d+) \((\d{2}\.\d{2}\.\d{4})", sheet_text)
+    if not hd or hd.groups() != (v, d):
+        w.append(f"⚠ заголовок §3 ({' '.join(hd.groups()) if hd else 'без версії'}) ≠ рядку версії скрипту ({v} {d}) — піднімаються разом")
+    if body_hash(s) != h:
+        w.append(f"⚠ §3 змінено, а версію не піднято ({v} {d}) → `python3 tools/claude-code/env_drift.py --stamp v{int(v[1:]) + 1}`: "
+                 "рядок версії й заголовок §3 — тим самим комітом")
+    if live is None:
+        w.append(f"⚠ живе середовище без рядка версії — setup script старший за аркуш ({v}) → Edit → Setup script: §3 цілком")
+    elif live.strip() != f"{v} · {d} · #{h}":
+        w.append(f"⚠ живе середовище {live.strip()} ≠ аркушу {v} · {d} · #{h} → Edit → Setup script: §3 цілком (діє з нової сесії)")
+    return w, f"setup {v} ({d})"
+
+
+def check(sheet_text, environ, settings_text, net, live=None):
     names, want = parse(sheet_text)
     warn, ok = [], []
+    vw, vok = version(sheet_text, live)
+    warn += vw
+    if vok and not vw: ok.append("✓ " + vok)
     miss = [n for n in names if not environ.get(n)]
     if miss:
         warn.append(f"⚠ змінних бракує: {', '.join(miss)} → Edit → Environment variables, рядки: "
@@ -103,6 +148,16 @@ def selftest():
              ("LENS_PROFILE=0 → ⚠", dict(env, LENS_PROFILE="0"), st, net, 1, "LENS_PROFILE не 1"),
              ("інструмента з §4 нема → ⚠", env, st, net, 1, "інструментів нема"),
              ("модуль Python з §4 є (`json`) → не ⚠", env, st, net, 0, None)]
+    sc = "pip install -q x || true\n"
+    def vsheet(ver="v8", date="09.12.2026", body=sc, hv=None, hd=None):
+        line = f"echo '{ver} · {date} · #{hv or body_hash(body)}' > ~/.claude/lens-setup-version   # версія\n"
+        return f"## 3 · Setup script, {hd or ver} ({date}: тест)\n\n```bash\n{line}{body}```\n", f"{ver} · {date} · #{hv or body_hash(body)}"
+    good, live = vsheet()
+    vcases = [("версія: аркуш ≡ живому → ✓ setup v8", good, live, 0, None),
+              ("версія: скрипт змінено, хеш старий → ⚠ «версію не піднято» з --stamp v9", vsheet(hv="0" * 8)[0], live, 2, "--stamp v9"),
+              ("версія: заголовок §3 v7, рядок v8 → ⚠ «піднімаються разом»", vsheet(hd="v7")[0], live, 1, "разом"),
+              ("версія: живе без рядка версії → ⚠ «старший за аркуш»", good, None, 1, "старший"),
+              ("версія: живе v7 ≠ аркушу v8 → ⚠", good, "v7 · 01.12.2026 · #12345678", 1, "≠ аркушу")]
     sheet_tools = sheet + "\n## 4 · Інструменти\n\n- `no-such-tool-xyz` — тест\n"
     bad = 0
     for name, e, s, n, want_n, want_s in cases:
@@ -112,6 +167,11 @@ def selftest():
                 and not any("s3cr3t-value" in x for x in w + o))   # значення секрету — ніколи у виводі
         bad += not good
         print(("✓ " if good else "✗ ") + name)
+    for name, sh, lv, want_n, want_s in vcases:
+        w, o = version(sh, lv)
+        good = len(w) == want_n and (want_s is None or any(want_s in x for x in w)) and (want_n or o == "setup v8 (09.12.2026)")
+        bad += not good; print(("✓ " if good else "✗ ") + name)
+    cases = cases + vcases
     print(f"─── env_drift selftest: {len(cases) - bad}/{len(cases)} ───")
     return 1 if bad else 0
 
@@ -122,10 +182,16 @@ def main():
         return selftest()
     sheet = a[a.index("--sheet") + 1] if "--sheet" in a else os.path.join(HERE, "ENVIRONMENT.md")
     sp = os.path.expanduser("~/.claude/settings.json")
-    w, o = check(open(sheet, encoding="utf-8").read(), os.environ,
-                 open(sp, encoding="utf-8").read() if os.path.exists(sp) else None, probe())
-    name = os.path.relpath(sheet)
-    print(f"середовище ≡ аркушу ({name}) ✓" if not w else f"⚠ середовище ≠ аркушу ({len(w)}) — {name}")
+    st = open(sheet, encoding="utf-8").read()
+    if "--stamp" in a:
+        import datetime
+        v = a[a.index("--stamp") + 1]; s = script_of(st) or ""
+        print(f"echo '{v} · {datetime.date.today():%d.%m.%Y} · #{body_hash(s)}' > ~/.claude/lens-setup-version   # версія для env_drift — щоразу з §3")
+        return 0
+    w, o = check(st, os.environ, open(sp, encoding="utf-8").read() if os.path.exists(sp) else None, probe(),
+                 open(LIVE_VER, encoding="utf-8").read() if os.path.exists(LIVE_VER) else None)
+    name = os.path.relpath(sheet); ver = next((x[2:] for x in o if x.startswith("✓ setup v")), "")
+    print(f"середовище ≡ аркушу ({name}) ✓" + (f" · {ver}" if ver else "") if not w else f"⚠ середовище ≠ аркушу ({len(w)}) — {name}")
     for l in w + ([] if "--short" in a else o):
         print("  " + l)
     return 0
