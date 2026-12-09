@@ -24,9 +24,10 @@ import json, os, re, subprocess, sys, tempfile, glob, time
 STOP_TRIG = re.compile(r"переїжджаємо|переїжджай\w*", re.I)   # Stop: лише оголошення агента, не згадка слова
 REV = re.compile(r"\bревізі[яюї]\b|\bзвір\w*\s+пам.?ят\w*|\bзвірк\w+\s+пам.?ят\w*", re.I)   # ревізія пам'яті без переїзду (AE S109)
 TRIG = re.compile(r"переїжджаємо|переїжджай\w*|переїхати|переїдемо|стартов\w+\s+повідомлен\w*|\bнов[ау]\s+сесі[яю]\b", re.I)   # лише команди: «переїжджаємо / переїхати / стартове / нову сесію»; іменник «переїзд» — розповідь (тричі хибне 10.10), «переїжджає» — опис (G6 «переїжджає в скрипт», хибне 10.10 QR CC-7) — журнал гачків §1
-STARTER = re.compile(r'(?im)^\s*старт\w*\s*:')   # ознака стартового в блоці text — рядок «СТАРТ:» / «Старт:» (є в стартових AE і ядра). AE S139: промпт моделі давав хибний переїзд; AE S140: текст завдання для Fable («гачок старту», «самері … §0») — теж (хибне), тому вже не «старт|самері» будь-де
 HC = os.environ['HC']
-sys.path.insert(0, os.path.dirname(HC)); import handoff_check as HCK   # REV-4: спільні функції ревізії (latest_summary · uncovered_commits · rev_mark)
+sys.path.insert(0, os.path.dirname(HC)); import handoff_check as HCK
+sys.path.insert(0, os.path.join(os.path.dirname(HC), 'hooks')); import signs   # 💡 і стартове — спільні ознаки (SYN-1 т7 · т9)   # REV-4: спільні функції ревізії (latest_summary · uncovered_commits · rev_mark)
+STARTER = signs.STARTER   # ознака стартового — одна на гачки (signs.py, SYN-1 т9 09.12.2026; було тут — «старт…:», AE S139)
 NARR = re.compile(r'(?:\bдо|\bпісля|\bбез|\bперед|\bвід|\bщодо|\bпро)\s+$', re.I)   # «стиснення до ревізії» — розповідь, не команда (хибне AE S143: повний прохід на слово в розповіді)
 def is_rev(pr):
     return any(not NARR.search(pr[max(0, m.start() - 12):m.start()]) for m in REV.finditer(pr))
@@ -223,17 +224,14 @@ def post(d, roots, mark_dir='/tmp'):
     return ("Гачок «пам'ять після коміту» (AE S109) — handoff_check знайшов нове:\n" + '\n'.join(new)[:4000] +
             "\n✗ — виправ наступним комітом; ⚠ — звір: опис не відстає від коду? рішення / прилад / правило мають дім?")
 
-PROP = re.compile(r'💡\s*\**\s*Пропоную\s*\**\s*:?\s*\**\s*(.+)', re.S)
 WORD = re.compile(r'[А-Яа-яЇїІіЄєҐґA-Za-z]{6,}')
 latest_summary = HCK.latest_summary   # REV-4: одна функція з handoff_check.py (і revision, і цей гачок)
 def idea_missing(msg, rs):
     """HOOK-3.3 (пропуск Konst AE S136): відповідь-переїзд із «💡 Пропоную», а ні стартове в ній, ні §0 найновішого самері не мають рядка «💡 …» з її суттю
     (≥ 2 спільних слів від 6 літер з першого речення 💡) → суть 💡, інакше None. Правило — AE CLAUDE.md «Самері», «💡 на переїзді» (Konst S135)."""
-    m = PROP.search(msg)
-    if not m: return None
-    idea = m.group(1).strip()
-    if re.match(r'(ідей|нових|нового|нічого)\b[^.!?\n]{0,50}?\bнема', idea, re.I): return None   # чесне «ідей нема» — не 💡; «нового поза твоїм питанням нема» теж (хибне AE S146)
-    first = re.split(r'(?<=[.!?])\s', idea, 1)[0][:400]
+    idea = signs.idea(msg)   # SYN-1 т7: одна ознака 💡 і «ідей нема» (AE S146 «нового поза твоїм питанням нема» — там же)
+    if not idea: return None   # чесне «ідей нема» — не 💡; «нового поза твоїм питанням нема» теж (хибне AE S146)
+    first = re.split(r'(?<=[.!?])\s', idea, maxsplit=1)[0][:400]
     words = {w.lower() for w in WORD.findall(first)}
     if len(words) < 2: return None
     texts = [b for b in re.findall(r'```text(.*?)```', msg, re.S)]

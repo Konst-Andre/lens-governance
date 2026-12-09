@@ -19,6 +19,7 @@ import datetime, hashlib, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REG = os.environ.get('LENS_REJECTED') or os.path.join(os.path.dirname(HERE), 'REJECTED_IDEAS.md')
 IDEA = re.compile(r'💡\s*\**\s*Пропоную(.*?)(?=\n\s*(?:пам.ять:|- `[█▏▎▍▌▋▊▉ ])|\Z)', re.S)   # кінець — «пам'ять:» або плашка маркера; «- `id`» пункту 💡 — не кінець
+sys.path.insert(0, HERE); import signs   # 💡 — одна ознака (SYN-1 т7, 09.12.2026); кінець блоку — свій IDEA нижче
 REVIEWED = re.compile(r'реєстр відхилених:\s*переглянуто', re.I)
 
 
@@ -40,6 +41,7 @@ def rows(path=REG):
 def judge(msg, reg, today=None):
     """→ рядок реєстру, з яким збіглась 💡, або None."""
     if os.environ.get('REJ_INJECT') == '1': return None
+    if not signs.idea(msg or ''): return None   # «ідей нема» — не 💡 (signs.py)
     m = IDEA.search(msg or '')
     if not m or REVIEWED.search(m.group(1)): return None
     block = m.group(1).lower(); today = today or datetime.date.today()

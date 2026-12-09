@@ -15,6 +15,8 @@
   т1  doc_prune → Lens_validate G17 «зник без сліду»       (зуб: без машинного рядка прополки — ✗)
   т8  doc_prune → route_check (карта маршруту, «далі»)      (зуб: лишився не той ✅ — ✗ «далі → нема»)
   т6  selftest_all report → handoff_check (рядки ⚠ selftest) (зуб: число в selftest_counts ще старе — ⚠ є)
+  т7  ознака 💡: konst-miss (yes, справжній .sh) · rejected-guard · handoff-remind ≡ hooks/signs.py (зуб: дві колишні розбіжності)
+  т9  ознака «стартове»: memory-guard (stop, справжній .sh) · handoff-remind ≡ signs.is_starter (зуб: «ні» поза стартовим → block)
 Нова пара «прилад пише — інший судить» — рядком сюди тим самим комітом (SYN-1 §3).
 """
 import contextlib, io, json, os, shutil, subprocess, sys, tempfile
@@ -121,13 +123,69 @@ def t6():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ───────── т7: одна ознака 💡 — konst-miss (yes) · rejected-guard · handoff-remind ─────────
+HOOKS = os.path.join(HERE, 'hooks')
+
+
+def _hook(name, mode, payload):
+    """Справжній гачок `.sh`, як його кличе Claude Code: HOOK_IN зі stdin, вихід — JSON або тиша."""
+    r = subprocess.run(['bash', os.path.join(HOOKS, name), mode], input=json.dumps(payload, ensure_ascii=False),
+                       capture_output=True, text=True, timeout=60)
+    return r.stdout.strip()
+
+
+def _transcript(path, turns):
+    with open(path, 'w', encoding='utf-8') as f:
+        for role, text in turns:
+            f.write(json.dumps({'type': role, 'message': {'role': role, 'content': [{'type': 'text', 'text': text}]}}, ensure_ascii=False) + '\n')
+
+
+def t7():
+    import signs, importlib.util
+    spec = importlib.util.spec_from_file_location('rejected_guard', os.path.join(HOOKS, 'rejected-guard.py'))
+    rg = importlib.util.module_from_spec(spec); spec.loader.exec_module(rg)
+    tmp = tempfile.mkdtemp(prefix='syn7_'); bad = []
+    try:
+        for text, want in signs.IDEAS:
+            tp = os.path.join(tmp, 't.jsonl'); _transcript(tp, [('user', 'план?'), ('assistant', 'Звіт.\n' + text), ('user', 'приймаю з підсиленням')])
+            km = bool(_hook('konst-miss.sh', 'yes', {'prompt': 'приймаю з підсиленням', 'transcript_path': tp}))
+            rj = rg.judge(text, [{'review': None, 'groups': [['нема']]}]) is not None   # реєстр «нема» — хибний збіг на «ідей нема»
+            if km != want: bad.append(f'konst-miss «{text[:30]}»: {km}')
+            if rj and not want: bad.append(f'rejected-guard «{text[:30]}»: збіг на не-ідеї')
+        src = open(os.path.join(HOOKS, 'handoff-remind.sh'), encoding='utf-8').read() + open(os.path.join(HOOKS, 'konst-miss.sh'), encoding='utf-8').read()
+        own = [l for l in src.splitlines() if 'Пропоную' in l and 're.compile' in l]   # своя копія ознаки 💡 — дрейф
+        return [('т7 konst-miss і rejected-guard судять 9 текстів 💡 як signs.idea (дві колишні розбіжності — серед них)', not bad, bad[:3]),
+                ('т7 handoff-remind і konst-miss без своєї копії виразу 💡 (беруть signs)', not own and 'signs.idea(' in src, own[:1])]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ───────── т9: одна ознака «стартове» — memory-guard ⟂ handoff-remind ─────────
+def t9():
+    import signs
+    tmp = tempfile.mkdtemp(prefix='syn9_')
+    try:
+        W(os.path.join(tmp, 'sessions', 'X_session_summary_S1_T.md'), '# S\n\n## Стартове повідомлення (переїзд)\n\n```text\n' + signs.START_TODAY + '\n```\n')
+        git_commit(tmp)
+        def mg(first):
+            tp = os.path.join(tmp, 't.jsonl'); _transcript(tp, [('user', first), ('assistant', 'План готовий.')])
+            return bool(_hook('memory-guard.sh', 'stop', {'transcript_path': tp, 'cwd': tmp}))
+        src = open(os.path.join(HOOKS, 'handoff-remind.sh'), encoding='utf-8').read()
+        return [('т9 memory-guard: стартове SYN1_0912 (без «старт:», ≡ блоку самері) → тиша (хибне 09.12)', not mg(signs.START_TODAY)),
+                ('т9 зуб: те саме «Fable — ні» поза стартовим → memory-guard block', mg('Добре. Fable — ні, opus — так.')),
+                ('т9 handoff-remind бере ознаку стартового з signs (не свою)', 'STARTER = signs.STARTER' in src)]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def selftest():
     cases = []
-    for t in (t1, t8, t6):
+    for t in (t1, t8, t6, t7, t9):
         try: cases += t()
         except Exception as e: cases.append((f'{t.__name__}: впав — {type(e).__name__}: {e}', False))
     bad = 0
-    for n, ok in cases: bad += not ok; print(f'{"✓" if ok else "✗"} {n}')
+    for c in cases:
+        n, ok = c[0], c[1]; bad += not ok; print(f'{"✓" if ok else "✗"} {n}' + (f' — {c[2]}' if not ok and len(c) > 2 and c[2] else ''))
     print(f'─── syn_selftest: {len(cases) - bad}/{len(cases)} ───'); return 1 if bad else 0
 
 
