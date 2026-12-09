@@ -20,7 +20,7 @@
 #      «після стиснення» / «чекаю стиснення» / «відкладаю до стиснення» (поза «…» і кодом; «після скиду» — ні: це ліміт) → block «працюй далі». Зуб: PG_INJECT=8.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
-# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
+# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
 # Подія Stop (режим shadow, В-377 «так» Konst 14.11.2026 — тінь 2 сесії, далі блок при ≤ 1 хибній на 10 ходів): «заява дії = доказ» — у звіті
 #   «записав · закомітив · запушив · виправив · додав · зробив · готово · зроблено · ✅» (не в лапках «…», не в коді, не «не …», не «у ході N» / «S1xx»)
 #   → хоч один хеш коміту, що є в git і народився після останнього справжнього повідомлення Konst (transcript_path); «запушив» → він уже в origin/*;
@@ -235,6 +235,10 @@ def claim_verdict(d):
         roots = [r for r in repos() if pre and os.path.basename(r).lower() == pre.lower()] if pre else repos()
         if pre and not roots: roots = repos()   # префікс — не назва репо сесії: шукати в усіх
         cands = [path] if os.path.isabs(path) else [os.path.join(r, path) for r in roots]
+        if '/' not in path and INJ != '9':   # голе ім'я (`HOOK_JOURNAL_2026-11.md:400`) — файл у підтеці; одне таке ім'я в репо → він (хибне тіні 09.12, ядро SYN1_0912)
+            for r in roots:
+                hit = [l for l in subprocess.run(['git', '-C', r, 'ls-files'], capture_output=True, text=True).stdout.splitlines() if os.path.basename(l) == path]
+                if len(hit) == 1: cands.append(os.path.join(r, hit[0]))
         ok = any(os.path.isfile(c) and sum(1 for _ in open(c, encoding='utf-8', errors='replace')) >= n for c in cands)
         if not ok: return ('bad-ref', f"посилання `{m.group(0).strip('`')}` — такого рядка нема в жодному репо сесії")
     lines = [l for l in plain(msg).split('\n') if VERB.search(l) and not PAST.search(l)]
@@ -364,6 +368,8 @@ def selftest_claim():
     c('claim: `Репо:файл:рядок` існує → тиша', C, 'Див. `Repo:f.txt:2`.', None)
     c('claim: `файл:рядок` за кінцем файла → bad-ref', C, 'Див. `f.txt:99`.', 'bad-ref')
     c('claim: `файл:рядок` файла нема → bad-ref', C, 'Див. `nope.md:1`.', 'bad-ref')
+    sh('mkdir -p d && printf "a\\nb\\n" > d/g.txt && git add d && git commit -qm sub')
+    c('claim: голе ім\'я `g.txt:2` файла в підтеці → тиша (хибне тіні 09.12; зуб PG_INJECT=9)', C, 'Див. `g.txt:2`.', None)
     sh('echo 3 >> f.txt; git commit -qam local'); loc = sh('git rev-parse --short HEAD')
     c('claim: «запушив» + новий, але не в origin → unpushed', C, f'Закомітив і запушив `{loc}`.', 'unpushed')
     c('claim: «закомітив» + новий не в origin → тиша (push не заявлено)', C, f'Закомітив `{loc}`.', None)

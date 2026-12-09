@@ -576,6 +576,23 @@ def shallow_line(repo):
     return ('ⓘ', f'історія: не перевірено — клон обрізаний (shallow, у вікні {n} комітів): (9) свіжість брифів · (13б) стартове ⟂ §0 · (14) «id уже був» '
                   'бачать лише вікно → git fetch --depth=1000 origin main, тоді ревізія ще раз')
 
+def shadow_tally(sid, mine, d='/tmp'):
+    """💡 ядро SYN1_0912 (Konst 09.12 «приймаю з підсиленням»): тінь `promise-guard` пише вироки в /tmp/lens-shadow-<сесія>.tsv — гине з контейнером.
+    Переїзд вимагає рядок «тінь promise-guard — …» серед рядків сесії в журналі гачків і друкує його готовим (агент лише вставляє).
+    Чому: тінь судді Г1 3 тижні «збирала дані», яких ніхто не переносив (`archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` §7).
+    Практика (09.12.2026): лічильники тіні не переживають перемикання в блок (docs-fairvisor.pages.dev «Shadow Mode»), правило має тривкий
+    звіт по днях і версіях (docs.lithic.com «Analytics and Observability») — беремо тривкий запис; окреме сховище — ні: журнал гачків і є ним."""
+    f = os.path.join(d, f'lens-shadow-{sid}.tsv') if sid else ''
+    if not f or not os.path.isfile(f): return []
+    rows = [l.rstrip('\n').split('\t') for l in open(f, encoding='utf-8', errors='replace') if l.strip()]
+    out = []
+    for name in sorted({r[1] for r in rows if len(r) > 2}):
+        rr = [r for r in rows if len(r) > 2 and r[1] == name]
+        out.append(f"{name}: ходів {len(rr)} · не тиша {sum(r[2] != 'тиша' for r in rr)}")
+    if not out or any('тінь promise-guard' in l for l in mine): return []
+    return [('✗', 'тінь promise-guard без рядка в журналі гачків (tsv гине з контейнером) — встав у рядок сесії: «тінь promise-guard — ' + ' | '.join(out) + '»')]
+
+
 INFO_HOOKS = {'ctx-watch'}   # рядок лічильника контексту щоходу — інформація, вердикту не потребує (AE S144)
 
 def hooks_journal(repos):
@@ -601,6 +618,7 @@ def hooks_journal(repos):
     key = 'session_' + tail[:16] if tail else None   # 8 знаків не унікальні: сесії одного акаунта мають спільний початок — рядки S60 давали S61 «вердикти є» (EquipLens S61, 05.12)
     mine = [l for l in open(k, encoding='utf-8').read().splitlines() if key and key in l]
     miss = [h for h in sorted(by) if h not in INFO_HOOKS and not any(h in l for l in mine)]
+    crash = crash + shadow_tally(sid, mine)
     if not miss: return crash + [('✓', msg + ' — вердикти в журналі гачків є')]
     if mine: return crash + [('✗', msg + f' — без вердикту: {", ".join(miss)} (рядки сесії `{key}` є, але цих гачків не названо) — дописати в tools/claude-code/hooks/HOOK_JOURNAL.md §1')]
     return crash + [('✗', msg + f' — вердиктів нема: розібрати (справжнє · хибне · дубль · пропуск) у tools/claude-code/hooks/HOOK_JOURNAL.md §1, ідентифікатор `session_{tail[:16] if tail else "?"}`; хибне чи пропуск — виправити гачок + тест')]
@@ -1105,6 +1123,15 @@ def selftest():
                              ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', '✓')]:
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    # 💡 tally тіні (09.12): tsv тіні є, рядка «тінь promise-guard» у рядках сесії нема → ✗ з готовим рядком; є — тиша; зуб HC_INJECT=shadow
+    shp = f"/tmp/lens-shadow-{os.environ['CLAUDE_CODE_SESSION_ID']}.tsv"; open(shp, 'w').write('t\tclaim\tтиша\t\nt\tclaim\tclaim-no-hash\tx\n')
+    for name, body, want in [('тінь є, рядка tally нема → ✗ з готовим рядком', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', True),
+                             ('тінь є, рядок «тінь promise-guard — …» є → тиша', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` · тінь promise-guard — claim: ходів 2 | x |\n', False)]:
+        open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body)
+        if os.environ.get('HC_INJECT') == 'shadow' and os.path.exists(shp): os.remove(shp)
+        got = any('тінь promise-guard без рядка' in t and 'claim: ходів 2 · не тиша 1' in t for _, t in hooks_journal([prod])); ok = got == want
+        print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    os.path.exists(shp) and os.remove(shp)
     os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = sid0
     os.remove(log)
     # ріст журналу: свіжий і короткий → ✓; рядок 40 дн. → ⚠ ротація; довгий рядок → ⚠; дата «з майбутнього» = минулий рік
