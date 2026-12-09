@@ -103,13 +103,13 @@ archive/
   тому старі посилання «Cookbook A45» дійсні для томів. Піднімати лише
   для археології (звірка, чи щось загубилось при розпилі).
 
-### `archive/summaries/` — 134 файли, усі в підтеці `Lens_gov/`
+### `archive/summaries/` — 147 файлів, усі в підтеці `Lens_gov/`
 
 Самері продуктів (StockCheck · Фармастор · QR Lens · EquipLens · Drive Lens · KPI Lens) виїхали в `archive/summaries/`
 своїх репо (Р-3, переїзд 24.09–06.10.2026). Перелік, що стояв тут до виїзду (89 рядків, лише продуктові),
 — історія git цього файла до ХІД-8 (`315ad49`).
 
-### `archive/summaries/Lens_gov/` — 134 файли *(заведено G-C3 17.09.2026; самері · тексти кроків · скрипти пакетів; кожен файл названий — звірено 06.10.2026)*
+### `archive/summaries/Lens_gov/` — 147 файлів *(заведено G-C3 17.09.2026; самері · тексти кроків · скрипти пакетів; кожен файл названий — звірено 06.10.2026)*
 
 - `Lens_session_summary_governance_A.md` · governance A (31.07)
 - `Lens_session_summary_governance_B.md` · governance B
@@ -247,6 +247,7 @@ archive/
 - `Lens_governance_session_summary_HC_DVOJE_DVEREJ.md` · 06.10.2026 · Lens governance · H-C («двоє дверей» — Claude Code і Project): витіснене самері AUDIT 23.11 з `sessions/Lens_gov/` (G10, коміт `d9be410`; рядок додала сесія EquipLens S42 — G19 IDX-13)
 - `Lens_kernel_BRIEF_REV-5_closed.md` · 07.12.2026 · Lens governance · закритий бриф `REV-5` (ревізія без дір: печатка «машина + іспит», `handoff_exam.py`, Л0–Л5; AE S155–S156 → ядро REV7_0612)
 - `Lens_kernel_BRIEF_WARN-1_closed.md` · 07.12.2026 · Lens governance · закритий бриф `WARN-1` (⚠ старту з власником: `warn_owner.py` + `tools/claude-code/WARN_OWNERS.md`; EquipLens S41–S45 → ядро REV7_0612)
+- `Lens_kernel_BRIEF_REV-7_closed.md` · 09.12.2026 · Lens governance · закритий бриф `REV-7` (дірки ревізії й гачків EquipLens S61: Д1–Д9 · Г1–Г10 за 05–09.12; Г1 — суддя «заява = доказ» у блоці 09.12, тінь без тривкого запису — урок §7) — ядро SYN1_0912
 - `Lens_kernel_BRIEF_FAB-1_closed.md` · 07.12.2026 · Lens governance · закритий бриф `FAB-1` (Fable 5.2 — розвідка каркаса ядра одним проходом: 23 ставки прийнято 18.11, 22 виконано, F6 «не робимо»; AE S138–S153 → ядро AUDIT_0712)
 - `Lens_kernel_BRIEF_EXAM-3R_closed.md` · 07.12.2026 · Lens governance · закритий бриф `EXAM-3R` (іспит нового агента — швидко й без втрати знахідок: пакет-вхід `EXAM_PACK` ціна −60…75 %, ходи −40 %, вада 2/2; знімок HEAD, «≤ 2 прогони», «Свідомо лишено»; EquipLens S48–S57 → ядро AUDIT_0712; §7 — підсумок)
 - `Lens_governance_session_summary_REV7_0612.md` · 07.12.2026 · Lens governance · самері сесії ядра «пакет `REV-7` §5-б» (06–07.12.2026, 3 стиснення; передано сесії AUDIT_0712)
