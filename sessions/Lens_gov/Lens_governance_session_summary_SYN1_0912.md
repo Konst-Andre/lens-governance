@@ -1,6 +1,6 @@
 # Lens — самері сесії ядра «SYN-1: тест обох приладів» · 09.12.2026 (SYN-1 і REV-7 закрито 09.12)
 
-живе доки: вироки аудиту й 💡 tally тіні (§0 п. 3, 5) не закриють чи не передадуть наступній сесії ядра — тоді в archive/summaries/Lens_gov/.
+живе доки: 💡 tally тіні й борг аудиту `AUD-6` (§0 п. 3, 5) не закриють чи не передадуть наступній сесії ядра — тоді в archive/summaries/Lens_gov/.
 дім: lens-governance/sessions/Lens_gov/ · відкрито: 09.12.2026 переїздом із `archive/summaries/Lens_gov/Lens_governance_session_summary_AUDIT_0712.md` (2 стиснення, межа предмета) · Claude Code (хмара), лише ядро; продукти — лише читання.
 
 ## §0 · ВІДКРИТЕ
@@ -10,10 +10,10 @@
 **0.1 · Відкрите — по порядку (сесія ядра 15.12):**
 1. ✅ 09.12 К1: Г1 — `CLAIM_BLOCK = True` (`tools/claude-code/hooks/promise-guard.sh`), `REV-7` закрито → `archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` §7.
 2. ✅ 09.12 К2: `SYN-1` — звірка суддів (`konst-yes-stop`: сито `NOIDEA` у `tools/claude-code/hooks/konst-miss.sh`; `rejected-guard` — як є), бриф закрито → `archive/summaries/Lens_gov/Lens_kernel_BRIEF_SYN-1_closed.md` §7.
-3. ✅ 09.12 К3: `AUD-6` «Борг аудиту по файлах» — `tools/claude-code/audit_class.py debt` (запис журналу знімає борг лише з файлів свого заголовка; selftest 5/5, `AC_INJECT=all` → 2/5), кличуть `tools/env_check.sh` і шаблон `tools/claude-code/templates/env_check_template.sh` (без ядра поруч — старий лічильник); на ядрі ≡ старому (2 коміти, 1 файл). Аудит sonnet клас 1 `tools/claude-code/hooks/promise-guard.sh` · `tools/claude-code/hooks/konst-miss.sh` — запущено 09.12 (слово Konst), вироки — наступним ходом. Таймер 17:55 (`trig_01MLspwyiKHuPN9NbivfAnwC`) — доверши, що лишиться.
+3. ✅ 09.12 К3: `AUD-6` «Борг аудиту по файлах» — `tools/claude-code/audit_class.py debt` (запис журналу знімає борг лише з файлів свого заголовка; selftest 5/5, `AC_INJECT=all` → 2/5), кличуть `tools/env_check.sh` і шаблон `tools/claude-code/templates/env_check_template.sh` (без ядра поруч — старий лічильник); на ядрі ≡ старому (2 коміти, 1 файл). ✅ 09.12 аудит sonnet клас 1 `tools/claude-code/hooks/promise-guard.sh` · `tools/claude-code/hooks/konst-miss.sh` — 11 знахідок, застосовано 9, №4 → 💡 tally, №6 — «Вирішено» (`kernel/Lens_AUDIT.md` 09.12). **Борг аудиту клас 1 `AUD-6`:** `tools/env_check.sh` · `tools/claude-code/templates/env_check_template.sh` · `tools/claude-code/audit_class.py` — модель і запуск — слово Konst.
 4. Текст «звірка з ядром» для сесій продуктів — у Konst (дано в чаті 07.12, хід 34 попередньої сесії; у репо тексту нема — процедура: `tools/claude-code/ADOPT.md` «А · звірка», прилад `tools/claude-code/core_sync.py`); продукти після звірки пишуть печатку `python3 <ядро>/tools/claude-code/core_sync.py seal .`.
 
-5. 💡 Konst 09.12 «приймаю з підсиленням»: тінь без тривкого запису — мертва → `tools/claude-code/handoff_check.py` на переїзді вимагає рядок tally тіні (`bash tools/claude-code/hooks/promise-guard.sh tally`) у журналі гачків; після К1 у тіні лишився лише `mark-numbers` — обсяг звужено (підсилення — звіт 09.12).
+5. 💡 Konst 09.12 «приймаю з підсиленням»: тінь без тривкого запису — мертва → `tools/claude-code/handoff_check.py` на переїзді вимагає рядок tally тіні (`bash tools/claude-code/hooks/promise-guard.sh tally`) у журналі гачків; тінь `shadow()` і далі рахує ходи всім трьом суддям — знаменник запобіжника Г1 (аудит sonnet 09.12 №6; рішення — «Вирішено» `kernel/Lens_AUDIT.md`).
 
 **Свідомо лишено (іспит не піднімає)**
 - тіньові tsv у `/tmp` гинуть із контейнером · `tools/claude-code/hooks/promise-guard.sh` «рядком у журнал гачків щосамері» · тривке — рядок tally у журналі гачків, tsv лише проміжний; іспит haiku піднімав двічі (025cd87, 7f34d27) · 09.12.2026
@@ -55,13 +55,14 @@
 | 17 | `4c1d4f5` | Г1 → блок, `REV-7` закрито й в архіві; лічильник `kernel/Lens_ARCHIVE_INDEX.md` 134 → 147 (дрейф був до правки, звірено `git ls-files`); журнал гачків — 2 рядки |
 | 18 | `6d7b242` | `SYN-1`: звірка суддів, сито `NOIDEA` (`konst-yes-stop`), бриф → архів, рядок-слід черги; журнал гачків — рядок |
 | 19 | `7f5081e` | журнал гачків — вердикти `commit-gate` · `handoff-remind`; §0 п. 3 — стоп за лімітом |
-| 20 | (К3) | `AUD-6`: `audit_class.py debt`, обидва `env_check`, черга (рядок-слід); світ — Reviewable (позначка на файл) |
+| 20 | `f0f925e` | `AUD-6`: `audit_class.py debt`, обидва `env_check`, черга (рядок-слід); світ — Reviewable (позначка на файл) |
+| 21 | (аудит) | таймер 17:55: вироки аудиту sonnet — 9 правок двох гачків, тести +5, рядок «Вирішено», запис журналу аудиту |
 | ходи 25–38 | `5d71e8b` · `277680f` · `bc45359` · `cac6efe` · `dfbf069` · `f87c63a` · `08cfa18` · `2b44127` · `1d9b0f1` · `5573f92` · `c49c515` · `49a5134` | коміти тієї самої сесії: реєстр `doc_drift`, вироки аудитів sonnet, журнал гачків, 💡 мертвий прохід, `promise-guard`, переїзд — по ходах у попередньому самері (архів) |
 
 ## Стартове повідомлення (переїзд)
 
 ```text
 Ядро lens-governance, гілка main. Самері — sessions/Lens_gov/Lens_governance_session_summary_SYN1_0912.md, §0 — що відкрите.
-Старт: §0 п. 3 і 5 — вироки аудиту sonnet (tools/claude-code/hooks/promise-guard.sh · tools/claude-code/hooks/konst-miss.sh) · 💡 tally тіні на переїзді (tools/claude-code/handoff_check.py). REV-7, SYN-1, AUD-6 — ✅ 09.12.
+Старт: §0 п. 5 — 💡 tally тіні на переїзді (tools/claude-code/handoff_check.py) · борг аудиту клас 1 AUD-6 (§0 п. 3, модель — слово Konst). REV-7, SYN-1, AUD-6, аудит гачків — ✅ 09.12.
 Попередня сесія SYN1_0912 виконала SYN-1 §2 (tools/claude-code/hooks/signs.py, tools/claude-code/syn_selftest.py) і дала середовищу версію (setup v8). Межі: продукти лише читання, Fable — ні, кожен крок — коміт + read-back.
 ```
