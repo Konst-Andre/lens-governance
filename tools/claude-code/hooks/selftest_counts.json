@@ -49,6 +49,7 @@
  "run-guard.sh selftest": 16,
  "shots_check.py selftest": 16,
  "shots_same.py selftest": 3,
+ "syn_selftest.py selftest": 6,
  "ui-guard.sh selftest": 32,
  "ui-review-gate.sh selftest": 61,
  "ui_lint.mjs selftest": 61,
