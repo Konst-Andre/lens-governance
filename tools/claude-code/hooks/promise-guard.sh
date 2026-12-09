@@ -188,7 +188,8 @@ PAST = re.compile(r"у\s+ході\s+\d+|(?<![\w-])S\d{2,3}(?![\w-])", re.I)   # 
 ANYHASH = re.compile(r"(?<![\w/#.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)([0-9a-f]{7,12}|[0-9a-f]{40})(?![\w/.-])")   # і літера, і цифра: не число, не слово
 TICKHASH = re.compile(r"`([0-9a-f]{7,12}|[0-9a-f]{40})`")   # у бектиках — будь-який (S147: ≈ 4 % коротких хешів — самі цифри, голими їх не впізнати)
 DIGEST = re.compile(r"(?i)\b(md5|sha-?1|sha-?256|crc32?)\b[^0-9a-f`\n]{0,24}`?[0-9a-f]{7,64}`?|`?[0-9a-f]{7,64}`?(?=[^`\n]{0,24}\b(md5|sha-?1|sha-?256|crc32?)\b)")   # EquipLens S62: md5 сторінки прев'ю (`180506db8014`) — не коміт; хибне «хеш з голови»
-def hashes(body): body = DIGEST.sub(' ', body); return list(dict.fromkeys(TICKHASH.findall(body) + ANYHASH.findall(body)))[:10]
+PREVIEW = re.compile(r"\[([0-9a-f]{7,12})\]\(https?://\1-[^)\s]+\)")   # EquipLens S68: [e0f14181](https://e0f14181-<воркер>.workers.dev) — версія прев'ю Cloudflare, не коміт; хибне «хеш з голови»
+def hashes(body): body = DIGEST.sub(' ', PREVIEW.sub(' ', body)); return list(dict.fromkeys(TICKHASH.findall(body) + ANYHASH.findall(body)))[:10]
 REF = re.compile(r"`(?:([A-Za-z][\w.-]*):)?((?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]{1,8}):(\d+)(?:[-–]\d+)?`")
 MLINE = re.compile(r"(?mi)^[\s>*_`-]*пам['’ʼ]ять\s*[:—-]\s*(.+)$")
 MNONE = re.compile(r"(?i)нового\s+нема")
@@ -364,6 +365,8 @@ def selftest_claim():
     c('claim: «S145: додав» → тиша', C, 'S145: додав гачок.', None)
     c('claim: дієслово в коді → тиша', C, 'Сторож шукає `записав`.', None)
     c('claim: хеш з голови → fake-hash', C, 'Прилад `d00df00d1` дав ✓.', 'fake-hash')
+    c('claim: версія прев\'ю [e0f14181](https://e0f14181-x.workers.dev) → тиша (хибне EquipLens S68)', C, 'Відкрий [e0f14181](https://e0f14181-equiplens.konstandre.workers.dev).', None)
+    c('claim: той самий хеш посиланням не на прев\'ю → fake-hash', C, 'Коміт [e0f14181](https://github.com/x/y/commit/e0f14181).', 'fake-hash')
     c('claim: `файл:рядок` існує → тиша', C, 'Див. `f.txt:3`.', None)
     c('claim: `Репо:файл:рядок` існує → тиша', C, 'Див. `Repo:f.txt:2`.', None)
     c('claim: `файл:рядок` за кінцем файла → bad-ref', C, 'Див. `f.txt:99`.', 'bad-ref')
