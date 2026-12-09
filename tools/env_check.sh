@@ -31,17 +31,12 @@ last=$(grep -E "^(\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}|\*\*[0-9]{2}\.[0-9]{2}\.20[0-9
 if [ -n "$last" ]; then days=$(( ( $(date +%s) - $(date -d "$last" +%s) ) / 86400 )); [ "$days" -gt 30 ] && aud="аудит правил: $days дн. — ПОРА" || aud="аудит правил: $days дн. тому"; else aud="аудит правил: журналу нема"; fi
 AUDITF="kernel/Lens_AUDIT.md"
 INSTR="CLAUDE.md tools/claude-code/PROFILE.md tools/claude-code/REPO_FRAME.md tools/claude-code/ADOPT.md tools/claude-code/CLAUDE_CODE.md tools/claude-code/templates tools/cloudflare/CLOUDFLARE.md kernel/wsd tools/PREVIEW.md tools/claude-code/SHOTS.md tools/claude-code/VERSIONS.md tools/claude-code/ACCOUNT_MOVE.md kernel/Lens_stagebench_manifest.md"
-# AUD-2 · AUD-4 (19.10.2026): борг пакетного аудиту — коміти в інструкціях ПІСЛЯ останнього коміту журналу аудиту (той самий день теж видно).
-# Не борг: позначка «аудит: клас 0» / «за аудитом» у будь-якому рядку повідомлення (будь-який регістр) · межа неглибокого клону — $GIT_DIR/shallow,
-# по одному коміту в рядку; без батька її дифф «додає» всі файли (git-scm.com/docs/shallow, 18.10.2026; AE S90 — хибні 22 файли).
-# «ПОРА» — ≥ 5 файлів у борзі або найстаріший коміт боргу ≥ 7 дн. (числа — пропозиція AUD-4 08.10, «так» Konst 19.10; переглянути після 2–3 пакетів).
-shallow="$(git rev-parse --git-path shallow)"; jc=$(git log -1 --format=%H -- "$AUDITF" 2>/dev/null); debt=0; dfiles=""; oldest=""
-[ -n "$jc" ] && for h in $(git rev-list "$jc"..HEAD -- $INSTR 2>/dev/null); do
-  grep -qx "$h" "$shallow" 2>/dev/null && continue
-  git show -s --format=%B "$h" | grep -qiE 'аудит: клас 0|за аудитом' && continue
-  debt=$((debt+1)); dfiles="$dfiles $(git show --name-only --format= "$h" -- $INSTR | tr '\n' ' ')"; oldest=$(git show -s --format=%ct "$h")
-  acl=$(git show -s --format=%B "$h" | grep -oiE 'аудит: клас [12]' | grep -oE '[12]' | head -1); [ "${acl:-1}" -gt "${dcl:-0}" ] && dcl=${acl:-1}
-done
+# AUD-6 (ядро SYN1_0912, 09.12.2026): борг — ПО ФАЙЛАХ; обчислення — `tools/claude-code/audit_class.py debt` (правила й зуб — там):
+# запис журналу знімає борг лише з файлів, названих у його заголовку; без переліку — з усіх (як AUD-2 · AUD-4 19.10.2026).
+debt=0; dfiles=""; oldest=""; dsha=""
+dl=$(python3 tools/claude-code/audit_class.py debt . "$AUDITF" $INSTR 2>/dev/null)
+if [ -n "$dl" ]; then debt=$(echo "$dl" | grep -c .); dsha=$(echo "$dl" | cut -f1 | tr '\n' ' '); dfiles=$(echo "$dl" | cut -f4 | tr '\n' ' ')
+  oldest=$(echo "$dl" | cut -f2 | sort -n | head -1); dcl=$(echo "$dl" | cut -f3 | sort -n | tail -1); fi
 # клас і моделі — у самому рядку (Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель — пройде час, теж забуду»); канон — AUDIT_template «Коли і скільки»
 case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → opus high, 1 прохід на файл (≈ \$1,3–3)";; esac
 if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
