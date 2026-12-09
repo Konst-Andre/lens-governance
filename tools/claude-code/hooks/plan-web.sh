@@ -81,7 +81,8 @@ def verdict(d):
         return ("Ворота «джерело Konst не прочитане» (SYN-1 тертя 3): в останньому повідомленні Konst є адреса, а в цьому ході її не прочитав жоден "
                 f"інструмент: {', '.join(miss[:3])}. Прочитай (WebFetch чи агент web-fetch; приватне — gh чи read_artifact), вписавши цю адресу у виклик, "
                 "і спирайся на прочитане (запис адреси через Edit / Write / git commit — не читання), "
-                "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває.")
+                "або одним рядком «не читав — <чому>». Пошук WebSearch цього не закриває. Чужий ефект чи компонент (демо, бібліотека) — "
+                "`python3 tools/claude-code/refsite.py <адреса> <тека>`: сирці першими, техніки, шейдери, час кадру, кліп (EquipLens S67).")
     if not PLAN.search(msg): return None
     rc = recipes(msg)
     if rc and not SYNTH.search(msg):
