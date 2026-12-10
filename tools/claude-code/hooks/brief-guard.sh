@@ -26,6 +26,7 @@ if [ "$mode" = selftest ]; then
 - **Стан:** y" | bash "$me" pre | grep -c deny); chk "новий бриф із шаблону → тиша" "$r" 0
   r=$(j Write "$t/r" "$t/r/docs/briefs/X_brief.md" "# стара форма" | bash "$me" pre | grep -c deny); chk "правка наявного брифу → тиша" "$r" 0
   r=$(j Write "$t/r" "$t/r/archive/briefs/Z_brief.md" "# Z" | bash "$me" pre | grep -c deny); chk "archive/ → тиша" "$r" 0
+  r=$(j Write "$t/r" "$t/r/sessions/P_session_summary_S70_BRIEFS.md" "# S70" | bash "$me" pre | grep -c deny); chk "самері з «BRIEF» у тезі → тиша (EquipLens S70)" "$r" 0
   r=$(j Write "$t/r" "$t/r/docs/plan_X.md" "# X
 ## §0 Коротко
 ## §1 Навіщо
@@ -51,7 +52,7 @@ python3 -c '
 import json, sys, os, re, subprocess
 mode = sys.argv[1]; d = json.load(sys.stdin); ti = d.get("tool_input") or {}
 BRIEF = re.compile(r"(/briefs/[^/]+\.md$|_brief\.md$|BRIEF[^/]*\.md$)")
-def live(p): return BRIEF.search(p) and "/archive/" not in p and "templates/" not in p
+def live(p): return BRIEF.search(p) and "/archive/" not in p and "templates/" not in p and "session_summary" not in p
 if mode == "pre":
     if d.get("tool_name") != "Write": sys.exit(0)
     p = str(ti.get("file_path", "")); c = str(ti.get("content", ""))

@@ -2,7 +2,7 @@
  "Lens_validate.py selftest": 6,
  "audit_class.py selftest": 13,
  "audit_prompts.sh selftest": 5,
- "brief-guard.sh selftest": 12,
+ "brief-guard.sh selftest": 13,
  "clip.py selftest": 15,
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 65,
