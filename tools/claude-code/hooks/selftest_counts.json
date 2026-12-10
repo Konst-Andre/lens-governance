@@ -58,5 +58,5 @@
  "version_check.py selftest": 6,
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
- "xray_selftest.mjs selftest": 43
+ "xray_selftest.mjs selftest": 44
 }

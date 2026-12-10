@@ -177,6 +177,12 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
     const real = errs.filter(e => !e.includes('рентген-перевірка'));
     say(real.length === 0, `${tag}: помилки сторінки — ${real.join(' | ')}`);
     console.log(`· ${tag}: відбиток ${await p.evaluate(() => window.__xray.print)}`);
+    // ПРОМАХ (EquipLens S69; останнім — рядок журналу робить панель вищою, а «Дотики» б'ють у фіксовану точку): клік на кнопку без дотику по ній — +1; дотик + клік на тій самій — 0; клавіатура (detail 0) — 0; --inject — injectMiss (сліпий)
+    const pm = await p.evaluate(inj => { const X = window.__xray; X.testUntrusted = true; if (inj) X.injectMiss = true; const b = document.body.appendChild(document.createElement('button')); b.textContent = 'Тест';
+      const ck = d => b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: d })), m0 = X.miss;
+      ck(1); const a = X.miss - m0; b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); ck(1); const s = X.miss - m0 - a; ck(0); const k = X.miss - m0 - a - s;
+      X.testUntrusted = false; X.injectMiss = false; b.remove(); return { a, s, k }; }, inj);
+    say(pm.a === 1 && pm.s === 0 && pm.k === 0, `${tag} ПРОМАХ: клік без дотику ${pm.a} (мусить 1) · дотик + клік ${pm.s} (0) · клавіатура ${pm.k} (0)`);
     await ctx.close();
   }
   await br.close();

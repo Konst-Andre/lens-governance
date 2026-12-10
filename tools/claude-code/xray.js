@@ -235,7 +235,7 @@ html.xr-bounds body *:not([id^="xr-"]):not([id^="xr-"] *){outline:1px solid #FF2
   function clock(){ cancelAnimationFrame(raf); if (!(lvl && on('clock'))) return; frames = 0; drops = 0; last = 0;
     const tick = t => { frames++; if (last && t - last > 25) drops++; const d = last ? t - last : 0; last = t; const c = root && root.querySelector('.xr-c');
       if (tapN > 0 && d) { tapD.push(Math.round(d)); tapN--; }
-      if (c) c.textContent = `${((t - T0) / 1000).toFixed(3)} с\nкадр ${frames} · Δ ${d.toFixed(1)} мс\nпропусків ${drops}` + (tapD && tapD.length ? ` · дотик ≤${Math.max(...tapD)}` : ''); raf = requestAnimationFrame(tick); };
+      if (c) c.textContent = `${((t - T0) / 1000).toFixed(3)} с\nкадр ${frames} · Δ ${d.toFixed(1)} мс\nпропусків ${drops}` + (tapD && tapD.length ? ` · дотик ≤${Math.max(...tapD)}` : '') + (miss ? ` · промах ${miss}` : ''); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick); }
   /* «дотик» (EquipLens S63, 💡 «приймаю з підсиленням» Konst 06.12): Δ 8 кадрів після дотику по сторінці — вирок «гальмує на старті» одним знімком (у годиннику — найдовший, «дотик ≤N» у третьому рядку: четвертий рядок робив годинник вищим, і він накривав сторінку — xray_head «Що це?»; усі 8 — у QR)
      (записи «Теми» XS: 78·52·46·25 мс — заминка, яку око бачило, а запис екрана губив); у QR — поле tap. Дотик по Рентгену не рахується. */
@@ -244,6 +244,18 @@ html.xr-bounds body *:not([id^="xr-"]):not([id^="xr-"] *){outline:1px solid #FF2
     const d = document.createElement('i'); d.className = 'xr-t'; d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px'; root.appendChild(d); setTimeout(() => d.remove(), 720);
     if (e.type === 'pointerdown') note('дотик', `${Math.round(e.clientX)}, ${Math.round(e.clientY)}`); }
   addEventListener('pointerdown', touch, { capture: true, passive: true });
+  /* «промах» (EquipLens S69, 💡 «приймаю з підсиленням» Konst 10.12): клік прийшов на кнопку, а дотик (pointerdown) — ні на неї. Safari дотягує клік до найближчої
+     кнопки, а дотик — ні (blink-dev «touch adjustment»; WebKit 139221, 10.12.2026): код, що чекає pointerdown (крапля капсули — роса «Теми»), мовчить. Лічильник —
+     у третьому рядку годинника, у журналі — «промах · <що>». Не рахує: клавіатуру (detail 0 або pointerType "" — клік-PointerEvent нового Chrome; WebKit 281430:
+     ознаки клавіатури різняться між рушіями), програмний click() (isTrusted false), дотик по Рентгену, пару label → поле. testUntrusted — селфтест; injectMiss — зуб. */
+  let lastPd = null, miss = 0;
+  const hit = el => el && el.closest ? el.closest('button,a[href],[role="button"],[role="tab"],[role="menuitem"],label,input,select,textarea,summary') : null;
+  document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('[id^="xr-"]')) return; lastPd = { el: hit(e.target), t: performance.now() }; }, { capture: true, passive: true });
+  document.addEventListener('click', e => { const X = window.__xray || {}; if ((!e.isTrusted && !X.testUntrusted) || e.detail === 0 || e.pointerType === '' || X.injectMiss) return;
+    if (e.target.closest && e.target.closest('[id^="xr-"]')) return; const ib = hit(e.target); if (!ib) return;
+    const pd = lastPd && performance.now() - lastPd.t < 1500 ? lastPd.el : null; lastPd = null; const lb = pd && pd.closest('label');
+    if (pd && (pd === ib || pd.contains(ib) || ib.contains(pd) || (lb && lb.control === ib))) return;
+    miss++; note('промах', (ib.getAttribute('aria-label') || ib.textContent || ib.tagName).trim().slice(0, 30) + (pd ? ' (дотик — на ' + (pd.getAttribute('aria-label') || pd.tagName) + ')' : ' (дотик — повз кнопку)')); }, { capture: true });
   let mv = 0; addEventListener('pointermove', e => { const n = performance.now(); if (n - mv > 60) { mv = n; touch(e); } }, { capture: true, passive: true });
   function overlay(){ let h = '';
     if (on('ruler')) { h += '<i class="xr-r"></i>'; for (let y = 50; y < innerHeight; y += 50) h += `<span class="xr-n" style="top:${y}px">${y}</span>`; }
@@ -297,6 +309,6 @@ ${d.map(([n, rows]) => `<details data-n="${esc(n)}"${openNow.has(n) || (!openNow
   document.addEventListener('visibilitychange', () => note('видимість', document.visibilityState));
   addEventListener('pageshow', e => note('сторінка показана', e.persisted ? 'з кешу' : 'нова'));
   note('старт', `${innerWidth}×${innerHeight}`);
-  window.__xray = { get ticks(){ return ticks; }, get skips(){ return skips; }, mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, text, qrData, data, draw,
+  window.__xray = { get ticks(){ return ticks; }, get skips(){ return skips; }, get miss(){ return miss; }, mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, text, qrData, data, draw,
     errors: errs, log, FEAT, print, KNOWN, get lvl(){ return lvl; }, get picking(){ return picking; }, get state(){ return S; }, set injectNoTap(v){ noTap = !!v; if (noTap) { tapD = null; tapN = 0; } }, get tap(){ return tapD; }, set injectShift(v){ shift = v; if (root) root._k = ''; draw(true); } };
 })();
