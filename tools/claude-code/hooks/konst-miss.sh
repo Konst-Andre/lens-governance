@@ -124,6 +124,11 @@ WORDS = [   # слово Konst → прилад, про який агент му
     ('icon', re.compile(r"(?<![\w'’])(іконк\w*|значок|значк\w*|icons?|фавікон\w*|favicon)(?![\w'’])", re.I),
      "Konst говорить про іконку / значок. Нагадай сам про прилад lens-governance:tools/claude-code/pwa_icon.py і запропонуй, як робити — "
      "манеру (look: glass-1 · glass-2026) обирає Konst — покажи аркуш обох; правило й подробиці: lens-governance:kernel/cookbook/Lens_cookbook_INDEX.md, рядок «зробимо іконку» (A75); проби — примірка в shots/ продукту."),
+    # Konst 10.12.2026 (сесія без репо session_01NZGxE3FLYf): іспит haiku на «прогрій на 6» — агент не знав правила й не шукав. Наказова форма або «прогрів … вікна»; «прогрів скла» (A130) — ні.
+    ('warm', re.compile(r"(?<![\w'’])(прогрій\w*|розігрій\w*)(?![\w'’])|(прогр|розігр)\w*\s+(?:\S+\s+)?(вікн|ліміт)\w*|пінг\w*\s+(?:\S+\s+)?вікн\w*", re.I),
+     "Konst просить прогріти вікно ліміту 5 год (слово-команда = «так» на одноразовий пінг). Правило — lens-governance:tools/claude-code/CLAUDE_CODE.md "
+     "«Сесія і ліміти» → «Вікно ліміту» (5) «Прогрів вікна» (греп «Прогрів вікна»): resetsAt (list_events) → create_trigger у середовищі Window-Ping, "
+     "haiku, скид або названий київський час + 3 хв → звіт рядком «пінг HH:MM → вікно до HH:MM». Розмова ПРО прогрів — не команда."),
 ]
 ICON_UI = re.compile(r"\s+(?:\S+\s+)?(таб\w*|чіп\w*|пункт\w*|острів\w*|кнопк\w*|меню|панел\w*|капсул\w*|лінз\w*)", re.I)   # значок + (≤ 1 слово) + елемент інтерфейсу
 ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|apple-touch|фавікон|favicon|\bapp\b", re.I)
@@ -216,8 +221,11 @@ def selftest():
           ('слово: «значки табів після політу двоять» → тиша (елемент UI, хибне S63)', {'session_id': 'w4', 'prompt': 'значки табів після політу починають двоїти'}, False),
           ('слово: «значок застосунку з табами» → нагадування (є слово застосунку)', {'session_id': 'w5', 'prompt': 'значок застосунку як у табів'}, True),
           ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False)]
+    wc += [('прогрів: «прогрій на 6» → нагадування про правило', {'session_id': 'w7', 'prompt': 'прогрій на 6'}, True),
+           ('прогрів: «розігрій вікно на ранок» → нагадування', {'session_id': 'w8', 'prompt': 'розігрій вікно на ранок'}, True),
+           ('прогрів: «прогрів скла на iOS» (A130) → тиша', {'session_id': 'w9', 'prompt': 'прогрів скла на iOS досі блимає'}, False)]
     for name, d, want in wc:
-        r = word(d); ok = (r is not None and 'pwa_icon' in r) == want if want else r is None; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
+        r = word(d); need = 'Прогрів вікна' if name.startswith('прогрів') else 'pwa_icon'; ok = (r is not None and need in r) if want else r is None; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
     __import__('shutil').rmtree(md2, ignore_errors=True); cases = cases + wc
     print(f'─── konst-miss selftest: {len(cases) - bad}/{len(cases)} ───'); return 1 if bad else 0
 
