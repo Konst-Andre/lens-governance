@@ -16,7 +16,7 @@
 #   Stop-суду не було): останнє повідомлення Konst — прийняття 💡 (той самий yes() на звіт перед ним), а у відповіді нема «Підсилення» → block один раз
 #   на одне повідомлення Konst (позначка /tmp/lens-kmstop-<сесія>; stop_hook_active не годиться — першим міг блокувати memory-guard). Слово «Підсилення» — мінімум, що судить машина; повноту ①–⑦ — ні (не виміряти).
 # Режим word (Konst 26.11, EquipLens S47): слово Konst → прилад, про який нагадати сам (таблиця WORDS; раз на сесію на слово).
-# Зуби: bash konst-miss.sh selftest — 18 випадків пропусків (KM_INJECT=start — цитати стартового не прибирає → 1 ✗) + 23 прийняття (один — на файлі розмови; KM_INJECT=noidea — сито «голе так + відмова / питання» вимкнено → 5 ✗, SYN-1 09.12) + 5 суду Stop + 6 слів (разом — selftest_counts.json).
+# Зуби: bash konst-miss.sh selftest — 18 випадків пропусків (KM_INJECT=start — цитати стартового не прибирає → 1 ✗) + 23 прийняття (один — на файлі розмови; KM_INJECT=noidea — сито «голе так + відмова / питання» вимкнено → 5 ✗, SYN-1 09.12) + 5 суду Stop + 14 слів (разом — selftest_counts.json).
 mode="${1:-run}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN LENS_HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # signs.py — спільні ознаки (SYN-1 т7 · т9)
@@ -125,10 +125,11 @@ WORDS = [   # слово Konst → прилад, про який агент му
      "Konst говорить про іконку / значок. Нагадай сам про прилад lens-governance:tools/claude-code/pwa_icon.py і запропонуй, як робити — "
      "манеру (look: glass-1 · glass-2026) обирає Konst — покажи аркуш обох; правило й подробиці: lens-governance:kernel/cookbook/Lens_cookbook_INDEX.md, рядок «зробимо іконку» (A75); проби — примірка в shots/ продукту."),
     # Konst 10.12.2026 (сесія без репо session_01NZGxE3FLYf): іспит haiku на «прогрій на 6» — агент не знав правила й не шукав. Наказова форма або «прогрів … вікна»; «прогрів скла» (A130) — ні.
-    ('warm', re.compile(r"(?<![\w'’])(прогрій\w*|розігрій\w*)(?![\w'’])|(прогр|розігр)\w*\s+(?:\S+\s+)?(вікн|ліміт)\w*|пінг\w*\s+(?:\S+\s+)?вікн\w*", re.I),
-     "Konst просить прогріти вікно ліміту 5 год (слово-команда = «так» на одноразовий пінг). Правило — lens-governance:tools/claude-code/CLAUDE_CODE.md "
-     "«Сесія і ліміти» → «Вікно ліміту» (5) «Прогрів вікна» (греп «Прогрів вікна»): resetsAt (list_events) → create_trigger у середовищі Window-Ping, "
-     "haiku, скид або названий київський час + 3 хв → звіт рядком «пінг HH:MM → вікно до HH:MM». Розмова ПРО прогрів — не команда."),
+    ('warm', re.compile(r"(?<![\w'’])(прогрій\w*|розігрій\w*)(?![\w'’])|(?<![\w'’])(прогр[іи]|розігр[іи])\w*\s+(?:\S+\s+)?(вікн|ліміт)\w*|(?<![\w'’])пінг\w*\s+(?:\S+\s+)?вікн\w*", re.I),
+     "Схоже, Konst просить прогріти вікно ліміту 5 год. Команда (= «так» на одноразовий пінг) — лише на початку повідомлення чи окремим рядком; "
+     "розмова про прогрів — ні, сумнів → одне питання. Правило — lens-governance:tools/claude-code/CLAUDE_CODE.md «Сесія і ліміти» → «Вікно ліміту» (5) "
+     "«Прогрів вікна» (греп «Прогрів вікна»): resetsAt (list_events) → create_trigger у середовищі Window-Ping (скид або названий київський час + 3 хв) "
+     "→ update_trigger model haiku → звіт рядком «пінг HH:MM → вікно до HH:MM»."),
 ]
 ICON_UI = re.compile(r"\s+(?:\S+\s+)?(таб\w*|чіп\w*|пункт\w*|острів\w*|кнопк\w*|меню|панел\w*|капсул\w*|лінз\w*)", re.I)   # значок + (≤ 1 слово) + елемент інтерфейсу
 ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|apple-touch|фавікон|favicon|\bapp\b", re.I)
@@ -142,7 +143,7 @@ def word(d):
         if not rx.search(p): continue
         if key == 'icon' and not ICON_APP.search(p) and all(ICON_UI.match(p[m.end():]) for m in rx.finditer(p)): continue   # «значки табів» — елемент інтерфейсу, не іконка застосунку (хибне EquipLens S63)
         mk = os.path.join(md, f'lens-kmword-{sid}-{key}')
-        if os.path.exists(mk) and os.environ.get('KM_INJECT') != 'word': continue
+        if key != 'warm' and os.path.exists(mk) and os.environ.get('KM_INJECT') != 'word': continue   # «прогрій» — повторна команда (раз на вікно 5 год), не раз на сесію (аудит 10.12 №7)
         open(mk, 'w').close(); out.append(msg)
     return '\n\n'.join(out) or None
 
@@ -223,7 +224,11 @@ def selftest():
           ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False)]
     wc += [('прогрів: «прогрій на 6» → нагадування про правило', {'session_id': 'w7', 'prompt': 'прогрій на 6'}, True),
            ('прогрів: «розігрій вікно на ранок» → нагадування', {'session_id': 'w8', 'prompt': 'розігрій вікно на ранок'}, True),
-           ('прогрів: «прогрів скла на iOS» (A130) → тиша', {'session_id': 'w9', 'prompt': 'прогрів скла на iOS досі блимає'}, False)]
+           ('прогрів: «прогрів скла на iOS» (A130) → тиша', {'session_id': 'w9', 'prompt': 'прогрів скла на iOS досі блимає'}, False),
+           ('прогрів: «прогріти вікно о шостій» (гілка 2) → нагадування', {'session_id': 'w10', 'prompt': 'прогріти вікно о шостій'}, True),
+           ('прогрів: «пінг вікна на 7» (гілка 3) → нагадування', {'session_id': 'w11', 'prompt': 'пінг вікна на 7'}, True),
+           ('прогрів: «який прогрес по ліміту» → тиша (не «прогр[іи]»)', {'session_id': 'w12', 'prompt': 'який прогрес по ліміту'}, False),
+           ('прогрів: «прогрій на 7» удруге в сесії → нагадування (повторна команда)', {'session_id': 'w7', 'prompt': 'прогрій на 7'}, True)]
     for name, d, want in wc:
         r = word(d); need = 'Прогрів вікна' if name.startswith('прогрів') else 'pwa_icon'; ok = (r is not None and need in r) if want else r is None; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
     __import__('shutil').rmtree(md2, ignore_errors=True); cases = cases + wc
