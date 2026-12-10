@@ -34,6 +34,12 @@
 #        Суд — відносний: у переході між двома спокоями один кадр забирає ≤ max-share усієї зміни різкості (типово 0,3). Перший запис: XS 16:54:48 Пт1 —
 #        «Тема» звичайно — 100 % за кадр, меню світле — 92 %, «Тема» ×4 — 75 % ✗; закриття ×4 — 4–7 % ✓. Суд — у дБ (10·lg дисперсії). Квадрат — на тексті сторінки ПІД підкладкою (без тексту різкості нема — ⚠ «мало текстури»).
 #        Навпаки до tone: «бац» живе на швидкості ока — вирок дає ЗВИЧАЙНИЙ запис (на ×4 той самий стрибок — 12–24 %), ×4 — форма кривої. Квадрат — поза панеллю. Третій замір кожного запису руху поруч з tone і пропусками (кукбук A130).
+#   python3 device_frames.py sharp <відео> --bands N --area x,y,w,h [--area …] [--from S] [--to S] [--rest MS] [--max-share 0.3] [--csv файл]
+#        sharp ПО СМУГАХ (EquipLens S71, 💡 S70 «приймаю з підсиленням»): кожна зона — N горизонтальних смуг, суд sharp — на кожну, вирок — найгірша;
+#        місце — «% висоти зони» (одиниця суддів браузера «ряд p % уздовж маски» — модель ⟂ запис смуга до смуги). Навіщо: стрибок у вузькій смузі
+#        квадрат цілком розчиняє в середньому (selftest 8б: квадрат rc 0, смуги — ✗). Зони — лише НАД і ПІД панеллю: смуга, яку перетинає панель, міняє
+#        різкість разом з нею → хибний ✗. Смуга без текстури чи без переходу — ⓘ «без суду» (практика: латки з низькою дисперсією пропускають —
+#        патенти оцінки розмиття по латках US 11776235 · US 9497468, пошук 10.12.2026); 2D-латки не беремо: підкладка рухається по вертикалі.
 #   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
 #        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
@@ -362,17 +368,9 @@ def lap_var(g):
     g = g.astype(np.float32); L = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
     return float(L.var())
 
-def cmd_sharp(path, roi, t0=None, t1=None, rest=150, max_share=0.3, csv=None, quiet=False):
-    """Різкість квадрата в кожному кадрі → спокої й переходи → вирок «без стрибка розмиття» (EquipLens S59)."""
-    p, s = cmd_probe(path, quiet=True)
-    if roi is None: print("✗ потрібен --roi x,y,w,h — квадрат на тексті сторінки під підкладкою"); return 2, []
-    import math
-    raw = [(t, lap_var(f)) for t, f in iter_frames(path, p, t0, t1, ev(roi))]
-    rows = [(t, 10 * math.log10(v + 1)) for t, v in raw]   # дБ: дисперсія падає в рази вже від 2 px розмиття — око бачить «у рази», не в одиницях
-    if len(rows) < 3: print("✗ кадрів у вікні нема"); return 2, rows
-    if csv:
-        with open(csv, "w") as fh:
-            fh.write("t,var,dB\n"); [fh.write(f"{t:.3f},{r:.2f},{v:.2f}\n") for (t, v), (_, r) in zip(rows, raw)]
+def sharp_judge(rows, rest=150, max_share=0.3, quiet=False):
+    """Ряд (t, дБ) → спокої й переходи → (rc, найбільша частка кроку за кадр, переходів). rc 2 — нема з чим судити (мало кадрів, текстури чи спокоїв)."""
+    if len(rows) < 3: print("✗ кадрів у вікні нема"); return 2, 0.0, 0
     # спокій — відтинок ≥ rest мс, де різкість у смузі ±max(1, 8 %) (шум HEVC)
     pl, i = [], 0
     while i < len(rows):
@@ -384,25 +382,92 @@ def cmd_sharp(path, roi, t0=None, t1=None, rest=150, max_share=0.3, csv=None, qu
         if (rows[j][0] - rows[i][0]) * 1000 >= rest: seg = rows[i:j + 1]; pl.append((i, j, sum(v for _, v in seg) / len(seg))); i = j + 1
         else: i += 1
     if not quiet: print(f"кадрів {len(rows)} · спокоїв {len(pl)}: " + " · ".join(f"{rows[a][0]:.2f}–{rows[b][0]:.2f} с різкість {v:.0f}" for a, b, v in pl))
-    if pl and max(v for *_, v in pl) < 13: print(f"⚠ мало текстури в квадраті (різкість спокою ≤ {max(v for *_, v in pl):.0f} дБ) — постав квадрат на текст сторінки під підкладкою"); return 2, rows
-    if len(pl) < 2: print(f"⚠ спокоїв {len(pl)} — переходу між двома спокоями нема (вікно --from/--to, --rest)"); return 2, rows
-    bad = blind = n = 0
+    if pl and max(v for *_, v in pl) < 13: print(f"⚠ мало текстури в квадраті (різкість спокою ≤ {max(v for *_, v in pl):.0f} дБ) — постав квадрат на текст сторінки під підкладкою"); return 2, 0.0, 0
+    if len(pl) < 2: print(f"⚠ спокоїв {len(pl)} — переходу між двома спокоями нема (вікно --from/--to, --rest)"); return 2, 0.0, 0
+    bad = blind = n = 0; worst = 0.0
     dts = sorted(b[0] - a[0] for a, b in zip(rows, rows[1:])); med = dts[len(dts) // 2] if dts else 1 / 60
     for (a0, a1, va), (b0, b1, vb) in zip(pl, pl[1:]):
         tot = abs(vb - va)
         if tot < 6: continue   # < 6 дБ (різкість змінилась менш ніж учетверо) — не перехід розмиття   # різкість майже не змінилась — не перехід розмиття
         n += 1; seg = rows[a1:b0 + 1]
         steps = [(seg[k + 1][0], abs(seg[k + 1][1] - seg[k][1]), seg[k + 1][0] - seg[k][0]) for k in range(len(seg) - 1)]
-        t, d, gap = max(steps, key=lambda x: x[1]); share = d / tot
+        t, d, gap = max(steps, key=lambda x: x[1]); share = d / tot; worst = max(worst, share)
         gaps = [g for _, _, g in steps if g > 1.5 * med]
         if gaps: blind += 1; print(f"⚠ кадри випали в переході {seg[0][0]:.3f}–{seg[-1][0]:.3f} с (найдовший проміжок {max(gaps) * 1000:.0f} мс) — стрибок око бачить ще більшим; вирок — звичайний запис, ×4 — лише форма кривої")
         line = f"перехід {seg[0][0]:.3f}–{seg[-1][0]:.3f} с: різкість {va:.0f} → {vb:.0f} дБ, найбільший крок за кадр {share * 100:.0f} % о {t:.3f} с (межа {max_share * 100:.0f} %)"
         if share > max_share: bad += 1; print(f"✗ стрибок розмиття — {line}")
         elif not quiet: print(f"✓ {line}")
     print(f"─── sharp: {'✗ стрибків ' + str(bad) if bad else '✓ без стрибка'} · переходів розмиття {n}{f' · сліпих плям {blind} (⚠)' if blind else ''} ───")
-    return (1 if bad else 0), rows
+    return (1 if bad else 0), worst, n
 
-def synth_sharp(out, jump=False):
+
+def cmd_sharp(path, roi, t0=None, t1=None, rest=150, max_share=0.3, csv=None, quiet=False):
+    """Різкість квадрата в кожному кадрі → спокої й переходи → вирок «без стрибка розмиття» (EquipLens S59)."""
+    p, s = cmd_probe(path, quiet=True)
+    if roi is None: print("✗ потрібен --roi x,y,w,h — квадрат на тексті сторінки під підкладкою"); return 2, []
+    import math
+    raw = [(t, lap_var(f)) for t, f in iter_frames(path, p, t0, t1, ev(roi))]
+    rows = [(t, 10 * math.log10(v + 1)) for t, v in raw]   # дБ: дисперсія падає в рази вже від 2 px розмиття — око бачить «у рази», не в одиницях
+    if csv:
+        with open(csv, "w") as fh:
+            fh.write("t,var,dB\n"); [fh.write(f"{t:.3f},{r:.2f},{v:.2f}\n") for (t, v), (_, r) in zip(rows, raw)]
+    rc, _, _ = sharp_judge(rows, rest, max_share, quiet)
+    return rc, rows
+
+def _crop_origin(p, roi):
+    """Лівий верхній кут вирізки так само, як його округлює iter_frames (затиск у кадр, парні)."""
+    x, y = max(0, min(roi[0], p["w"] - 2)), max(0, min(roi[1], p["h"] - 2))
+    return x // 2 * 2, y // 2 * 2
+
+def cmd_sharp_bands(path, areas, nb, t0=None, t1=None, rest=150, max_share=0.3, csv=None, quiet=False):
+    """sharp по смугах (EquipLens S71, 💡 S70: стрибок у вузькій смузі розчиняється в середньому квадрата): кожна зона ріжеться на nb
+    горизонтальних смуг, різкість кожної — свій ряд дБ, суд — той самий sharp_judge; вирок — найгірша смуга; місце смуги — % висоти зони
+    (та сама одиниця, що «ряд p % уздовж маски» суддів браузера, напр. EquipLens scrim_head.js). Зони — лише над / під панеллю."""
+    import io, contextlib
+    p, s = cmd_probe(path, quiet=True)
+    if not areas: print("✗ потрібна --area x,y,w,h (або --roi) — зона на тексті сторінки поза панеллю"); return 2, {}
+    if nb < 1: print("✗ --bands ≥ 1"); return 2, {}
+    for a in areas:
+        if a[3] // nb < 8: print(f"✗ зона {a}: смуга {a[3] // nb} px < 8 — менше смуг або вища зона"); return 2, {}
+    ux0, uy0 = min(a[0] for a in areas), min(a[1] for a in areas)
+    U = (ux0, uy0, max(a[0] + a[2] for a in areas) - ux0, max(a[1] + a[3] for a in areas) - uy0)
+    ox, oy = _crop_origin(p, U)
+    spans = []   # (мітка, x0, x1, y0, y1 — у вирізці; y0, y1 — пікселі запису; % зони від, до)
+    for ai, (x, y, w, h) in enumerate(areas, 1):
+        bh = h // nb
+        for k in range(nb):
+            y0 = y + k * bh; y1 = y + (k + 1) * bh if k < nb - 1 else y + h
+            spans.append((f"{ai}.{k + 1}", x - ox, x - ox + w, y0 - oy, y1 - oy, y0, y1, round(100 * (y0 - y) / h), round(100 * (y1 - y) / h)))
+    ser = {sp[0]: [] for sp in spans}
+    for t, f in iter_frames(path, p, t0, t1, U):
+        for lab, x0, x1, y0, y1, *_ in spans: ser[lab].append((t, 10 * math.log10(lap_var(f[max(0, y0):y1, max(0, x0):x1]) + 1)))
+    if csv:
+        labs = [sp[0] for sp in spans]
+        with open(csv, "w") as fh:
+            fh.write("t," + ",".join(f"dB_{l}" for l in labs) + "\n")
+            for i, (t, _) in enumerate(ser[labs[0]]): fh.write(f"{t:.3f}," + ",".join(f"{ser[l][i][1]:.2f}" for l in labs) + "\n")
+    res = []
+    for sp in spans:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rc, worst, n = sharp_judge(ser[sp[0]], rest, max_share, quiet=True)
+        res.append((sp, rc, worst, n, buf.getvalue()))
+    judged = [r for r in res if r[1] in (0, 1) and r[3] > 0]
+    skip = len(res) - len(judged)
+    for sp, rc, worst, n, out in res:
+        where = f"смуга {sp[0]} · y {sp[5]}–{sp[6]} px ({sp[7]}–{sp[8]} % зони)"
+        if rc == 1: print(f"✗ {where}: найбільший крок за кадр {worst * 100:.0f} % (межа {max_share * 100:.0f} %), переходів {n}")
+        elif not quiet:
+            why = "мало текстури" if "мало текстури" in out else "переходу нема" if (rc == 2 or n == 0) else ""
+            print(f"{'ⓘ' if why else '✓'} {where}: " + (why or f"найбільший крок {worst * 100:.0f} %, переходів {n}"))
+        gap = [l for l in out.splitlines() if "кадри випали" in l]
+        if gap and not quiet: print("   " + gap[0])
+    if not judged: print(f"⚠ жодна з {len(res)} смуг не має переходу розмиття з текстурою — зона на тексті під підкладкою? вікно --from/--to?"); return 2, ser
+    bad = sum(1 for r in judged if r[1] == 1); top = max(judged, key=lambda r: r[2])
+    print(f"─── sharp смугами: {'✗ стрибків у смугах ' + str(bad) if bad else '✓ без стрибка'} з {len(judged)} · найгірша {top[0][0]} ({top[0][7]}–{top[0][8]} % зони) {top[2] * 100:.0f} %"
+          f"{f' · без суду {skip} (мало текстури / переходу нема)' if skip else ''} ───")
+    return (1 if bad else 0), ser
+
+def synth_sharp(out, jump=False, band=None):
     """Запис 200×200, 60 к/с: текстура (смуги) різка → розмивається за 24 кадри до blur 2 (дно ≈ 20 дБ — як справжня підкладка 8–23 дБ) → спокій → назад. jump — перший кадр бере 85 % розмиття (як Пт1 на XS)."""
     from PIL import Image, ImageFilter
     import random
@@ -414,7 +479,13 @@ def synth_sharp(out, jump=False):
     ramp = [((k + 1) / 24) for k in range(24)]
     if jump: ramp = [.85] + [.85 + .15 * (k + 1) / 23 for k in range(23)]
     seq = [0] * 40 + ramp + [1] * 40 + [1 - (k + 1) / 24 for k in range(24)] + [0] * 40
-    for i, a in enumerate(seq): Image.blend(base, base.filter(ImageFilter.GaussianBlur(2)), a).convert("RGB").save(d / f"s{i:03d}.png")
+    if band:   # band=(y0, y1): у цій смузі перший кадр бере 85 % розмиття, решта кадру розмивається рівно (S71: стрибок вузької смуги)
+        bseq = [0] * 40 + [.85] + [.85 + .15 * (k + 1) / 23 for k in range(23)] + [1] * 40 + [1 - (k + 1) / 24 for k in range(24)] + [0] * 40
+    blur = base.filter(ImageFilter.GaussianBlur(2))
+    for i, a in enumerate(seq):
+        im = Image.blend(base, blur, a)
+        if band: im.paste(Image.blend(base, blur, bseq[i]).crop((0, band[0], 200, band[1])), (0, band[0]))
+        im.convert("RGB").save(d / f"s{i:03d}.png")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "s%03d.png"), "-pix_fmt", "yuv420p", "-crf", "18", "-c:v", "libx264", out], check=True)
     shutil.rmtree(d, ignore_errors=True)
 
@@ -556,6 +627,15 @@ def selftest():
     print(f"{'✓' if g8 else '✗'} sharp без хибного ✗: рівне розмиття і назад — rc {res['even'][0]}"); ok &= g8
     print(f"{'✓' if c8 else '✗'} зуб «розмиття бац» (85 % за кадр): {'ЗЛОВИВ' if c8 else 'ПРОПУСТИВ'} (rc {res['jump'][0]})"); ok &= c8
     if not (g8 and c8): print("".join(v[1] for v in res.values())[:1200])
+    # 8б · sharp смугами (S71): стрибок лише в смузі 20–60 px (≈ чверть зони 20–180) — квадрат цілком розчиняє його, смуги ловлять; рівне — без хибного ✗
+    vb = os.path.join(d, "s_band.mp4"); synth_sharp(vb, band=(20, 60)); buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rcw, _ = cmd_sharp(vb, (20, 20, 160, 160)); rcb, _ = cmd_sharp_bands(vb, [(20, 20, 160, 160)], 4)
+        rce, _ = cmd_sharp_bands(os.path.join(d, "s_even.mp4"), [(20, 20, 160, 160)], 4)
+    ob = buf.getvalue(); cb = rcb == 1 and "✗ смуга 1.1" in ob and "✗ смуга 1.3" not in ob; gb = rce == 0
+    print(f"{'✓' if gb else '✗'} sharp смугами без хибного ✗: рівне розмиття, 4 смуги — rc {rce}"); ok &= gb
+    print(f"{'✓' if cb else '✗'} зуб «стрибок вузької смуги»: смуги {'ЗЛОВИЛИ (смуга 1.1)' if cb else 'ПРОПУСТИЛИ'} (rc {rcb}) · квадрат цілком — rc {rcw} ({'пропустив — тому й смуги' if rcw == 0 else 'теж зловив'})"); ok &= cb
+    if not (gb and cb): print(ob[:1500])
     # tone --anchor (EquipLens PRO15-1 → ядро, 06.12): дрейф руки ±6 px, якір веде латки; без спалаху — ✓, спалах +12 — ✗
     ra = []
     for fl in (0, 12):
@@ -664,6 +744,9 @@ def main(a):
         return 1 if tone_anchor_judge(rows, opt["ref"], f("tol") or 4.0) else 0
     if a[0] == "tone":
         rc, _ = cmd_tone(pos[0], roi, f("from"), f("to"), f("rest") or 400, f("tol-l") or 6.0, f("tol-bg") or 4.0, opt.get("csv")); return rc
+    if a[0] == "sharp" and ("bands" in opt or "area" in opt):   # sharp по смугах (EquipLens S71): --area можна кілька — над і під панеллю
+        areas = [tuple(int(float(v)) for v in a[j + 1].split(",")) for j in range(len(a) - 1) if a[j] == "--area"] or ([roi] if roi else [])
+        rc, _ = cmd_sharp_bands(pos[0], areas, int(opt.get("bands", 1)), f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
     if a[0] == "sharp":
         rc, _ = cmd_sharp(pos[0], roi, f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
     if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)))
