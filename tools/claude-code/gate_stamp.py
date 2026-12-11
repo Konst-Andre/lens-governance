@@ -12,8 +12,17 @@
 # Запуск:  gate_stamp.py write <репо> <код>   (у кінці env_check; ENV_INJECT — не пише)
 #          gate_stamp.py prepush <репо>        (stdin git pre-push: «<лок. ref> <лок. sha> <віддал. ref> <віддал. sha>»)
 #          gate_stamp.py install <репо>        (.git/hooks/pre-push; кличе session-start продукту)
-#          gate_stamp.py selftest              (тимчасове репо: зелена ✓ · змінене дерево ✗ · код 1 ✗ · нема печатки ✗ · інша гілка ✓)
-import json, os, subprocess, sys, tempfile, shutil, time
+#          gate_stamp.py quick <репо> <читачі…> (на початку env_check: друкує базу швидкого режиму або exit 1 з причиною)
+#          gate_stamp.py selftest              (тимчасове репо: зелена ✓ · змінене дерево ✗ · код 1 ✗ · нема печатки ✗ · інша гілка ✓ · швидкий режим ✓ / ✗)
+# Швидкий режим (💡 «час гейтів» (а), «так» Konst S71 і 11.12.2026, EquipLens S74): повний env_check — ≈ 12 хв, з них більшість — браузерні
+#   гейти, а правка самері чи черги їх не зачіпає. `quick` дозволяє env_check пропустити БРАУЗЕРНІ гейти (усі інші біжать), коли від дерева
+#   останньої ПОВНОЇ зеленої печатки змінено лише `*.md` і назву жодного з них не згадано в коді гейтів-читачів (аргументи `quick` —
+#   pathspec git; пошук за ім'ям файлу без теки, бо шлях часто складають з частин: build_smoke.js — path.join(…, 'EquipLens_head_valuesLOCK.md');
+#   рядок без коментаря). Печатка швидкого прогону несе `base` — дерево повної; `prepush` звіряє ще раз: від `base` — лише `.md`.
+#   Практика: path filter — GitHub Actions `paths-ignore: ['**.md']` (docs.github.com «Workflow syntax», 12.12.2026) пропускає збірку на
+#   правці документів; беремо, але не наосліп: гейти документів і всі небраузерні — щоразу, .md, згаданий у коді читача, — повний прогін.
+#   Межа: ім'я, складене зі змінних, пошук не бачить (прийнятий ризик; ENV_FULL=1 — повний прогін руками).
+import json, os, re, subprocess, sys, tempfile, shutil, time
 
 ME = os.path.abspath(__file__)
 Z = '0' * 40
@@ -37,10 +46,40 @@ def work_tree(repo):
     finally:
         if os.path.exists(tmp): os.remove(tmp)
 
-def write(repo, code):
+def write(repo, code, base=None):
     s = {'tree': work_tree(repo), 'code': int(code), 'head': git(repo, 'rev-parse', 'HEAD').stdout.strip(), 'time': int(time.time())}
+    if base: s['base'] = base
     with open(stamp_path(repo), 'w') as f: json.dump(s, f)
     return s
+
+def code_part(t):
+    """Рядок без коментаря (# чи // на початку або після пробілу; /* і * на початку) — ім'я в коментарі файл не читає."""
+    if re.match(r'\s*(/\*|\*)', t): return ''
+    return re.split(r'(?:^|\s)(?:#|//|/\*)', t, maxsplit=1)[0]
+
+def uncommented(text):
+    """Текст без блокових коментарів /* … */ (лише ті, що відкриваються на початку чи після пробілу: 'tools/*.js' — не коментар;
+    рядки лишаються на місцях) і без рядкових (`code_part`)."""
+    text = re.sub(r'(?:^|(?<=\s))/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
+    return '\n'.join(code_part(l) for l in text.split('\n'))
+
+def changed(repo, a, b):
+    return [n for n in git(repo, 'diff', '--name-only', '--no-renames', a, b).stdout.split('\n') if n]
+
+def quick(repo, readers):
+    """(база, рядок) — швидкий режим дозволено; (None, причина) — ні."""
+    try: s = json.load(open(stamp_path(repo)))
+    except Exception: return None, 'печатки нема'
+    if s['code'] != 0: return None, f"остання печатка червона (exit {s['code']})"
+    base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
+    other = [n for n in names if not n.endswith('.md')]
+    if other: return None, 'від повної печатки змінено не лише .md: ' + ', '.join(other[:3])
+    for n in names:
+        b = os.path.basename(n)
+        for f in git(repo, 'grep', '-l', '-F', '-e', b, '--', *readers).stdout.splitlines():
+            for i, l in enumerate(uncommented(open(os.path.join(repo, f), errors='replace').read()).split('\n'), 1):
+                if b in l: return None, f'{n} читає гейт ({f}:{i})'
+    return base, f'швидкий режим: від повної зеленої печатки {base[:7]} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1)'
 
 def prepush(repo, lines):
     try: s = json.load(open(stamp_path(repo)))
@@ -55,6 +94,9 @@ def prepush(repo, lines):
             return 1, f"✗ push у main зупинено: останній env_check — exit {s['code']} (червоний): виправ ✗, тоді env_check && push"
         if s['tree'] != tree:
             return 1, f"✗ push у main зупинено: коміт {p[1][:7]} — не те дерево, що судив env_check (печатка {s['tree'][:7]}, коміт {tree[:7]}): правка після гейта — прожени env_check знову"
+        if s.get('base'):
+            other = [n for n in changed(repo, s['base'], tree) if not n.endswith('.md')]
+            if other: return 1, '✗ push у main зупинено: печатка швидкого режиму, а від повної змінено не лише .md (' + ', '.join(other[:3]) + ') — ENV_FULL=1 bash tools/env_check.sh'
     return 0, ''
 
 HOOK = '#!/bin/sh\n# поставив lens-governance:tools/claude-code/gate_stamp.py install — push у main лише з зеленою печаткою env_check\nexec python3 "{me}" prepush "$(git rev-parse --show-toplevel)"\n'
@@ -90,6 +132,19 @@ def selftest():
         h = git(r, 'rev-parse', 'HEAD').stdout.strip()
         case('видалення ref (нульовий SHA) → не стереже', prepush(r, [f'(delete) {Z} refs/heads/main {h}'])[0] == 0)
         case('install → .git/hooks/pre-push з викликом prepush', install(r).startswith('✓') and 'prepush' in open(os.path.join(r, '.git/hooks/pre-push')).read())
+        open(os.path.join(r, 'a.txt'), 'w').write('4'); git(r, 'commit', '-qam', 'e'); write(r, 0)
+        open(os.path.join(r, 'g.js'), 'w').write("/* шапка: x.md\n   y.md у блоці */ glob('t/*.js'); read(join('d', 'v.md'))  // x.md лише в коментарі\n"); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'g'); write(r, 0)
+        open(os.path.join(r, 'n.md'), 'w').write('нотатка'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'md')
+        b, why = quick(r, ['*.js']); case('лише .md після повної зеленої → швидкий режим дозволено', b is not None)
+        write(r, 0, b); case('печатка швидкого режиму того дерева → push ✓', push() == 0)
+        open(os.path.join(r, 'x.md'), 'w').write('x'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'x')
+        case('ще .md, ім\'я лише в коментарі гейта → швидкий ✓ (база — та сама повна)', quick(r, ['*.js'])[0] == b)
+        os.makedirs(os.path.join(r, 'd')); open(os.path.join(r, 'd', 'v.md'), 'w').write('числа'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'v')
+        case('.md, який читає гейт (ім\'я в коді, шлях з частин) → швидкий ✗ (зуб: читач)', quick(r, ['*.js'])[0] is None)
+        git(r, 'reset', '-q', '--hard', 'HEAD~1'); open(os.path.join(r, 'a.txt'), 'w').write('5'); git(r, 'commit', '-qam', 'k')
+        case('від повної змінено код → швидкий ✗ (зуб: не лише .md)', quick(r, ['*.js'])[0] is None)
+        write(r, 0, b); case('печатка зі старою базою, а від бази змінено код → push ✗ (зуб: prepush звіряє базу)', push() == 1)
+        write(r, 1); case('печатка червона → швидкий ✗', quick(r, ['*.js'])[0] is None)
         write(r, 0); bare = os.path.join(d, 'o.git'); subprocess.run(['git', 'init', '-q', '--bare', bare]); git(r, 'remote', 'add', 'o', bare)
         case('справжній git push: зелена печатка того дерева → проходить', git(r, 'push', '-q', 'o', 'HEAD:main').returncode == 0)
         open(os.path.join(r, 'a.txt'), 'w').write('3'); git(r, 'commit', '-qam', 'd')
@@ -100,12 +155,14 @@ def selftest():
 
 if __name__ == '__main__':
     a = sys.argv[1:]
-    if a[:1] == ['write'] and len(a) == 3:
-        s = write(a[1], a[2]); print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}"); sys.exit(0)
+    if a[:1] == ['write'] and len(a) in (3, 4):
+        s = write(a[1], a[2], a[3] if len(a) == 4 else None); print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
     if a[:1] == ['prepush'] and len(a) == 2:
         c, msg = prepush(a[1], sys.stdin.read().splitlines())
         if msg: print(msg, file=sys.stderr)
         sys.exit(c)
+    if a[:1] == ['quick'] and len(a) >= 2:
+        b, why = quick(a[1], a[2:] or ['*.js']); print(b if b else why); print(why, file=sys.stderr) if b else None; sys.exit(0 if b else 1)
     if a[:1] == ['install'] and len(a) == 2: print(install(a[1])); sys.exit(0)
     if a[:1] == ['selftest']: sys.exit(selftest())
     print('gate_stamp.py write <репо> <код> | prepush <репо> | install <репо> | selftest'); sys.exit(2)
