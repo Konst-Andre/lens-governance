@@ -9,7 +9,8 @@
 #   документа Apple нема (discussions.apple.com 255521367 · 254475509, 01.12.2026) → частоту НЕ припускаємо: міряємо з pts кожного файла.
 # Запуск:
 #   python3 device_frames.py probe <відео>                                   частота з pts · паузи · роздільність · DPR
-#   python3 device_frames.py sheet <відео> <вихід.webp> [--from S] [--to S] [--roi x,y,w,h] [--n 12]
+#   python3 device_frames.py sheet <відео> <вихід.webp> [--from S] [--to S] [--roi x,y,w,h] [--n 12] [--every K [--gain G] [--cols C] [--tw PX]]
+#        --every K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i · мс), до 240 плиток; --gain — контраст для тонкого скла на темному (EquipLens S72)
 #                                                                             плитка кадрів, що змінюються, з часом (очі агента: 1 картинка)
 #   python3 device_frames.py track <відео> --ref T,x,y,w,h [--roi x,y,w,h] [--from S] [--to S] [--still S [--tol PX]] [--csv файл]
 #        --ref  шаблон — вирізка кадру в момент T (с) у пікселях запису (напр., значок у спокої наприкінці)
@@ -280,32 +281,44 @@ def cmd_jitter(path, ref, anchor=None, t0=None, t1=None, tol=1.0, max_rev=2, csv
         if strip: print(f"ⓘ фотофініш {strip}: стовпчик x = {cx/dpr:.0f} CSS px з кожного кадру, час — вправо")
     return rc, rows
 
-def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12):
+def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12, every=None, gain=None, cols=None, tw0=360):
+    """every=None — кадри, що змінюються (≤ n); every=K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i) — «кожен кадр відрізка оком»
+    (EquipLens S72: розбір відриву краплі по кадрах, номер ↔ лічильник Рентгена на екрані); gain=G — підсилення контрасту (x − чорне)·G:
+    тонке скло на темному тлі інакше не видно; стеля 240 плиток на аркуш — довше вікно ріж --from/--to (практика: підпис кадру — до плитки,
+    довге — кількома аркушами, sequence-pro.pages.dev «ffmpeg contact sheet», 11.12.2026; drawtext не беремо — шрифт-файл, PIL уже є)."""
     from PIL import Image, ImageDraw
     import numpy as np
-    p, s = cmd_probe(path, quiet=True)
-    # кадри, що змінюються (як mpdecimate): середня різниця з попереднім вибраним > 0,5 — потоком, у зменшеному вигляді (360 px)
+    p, s = cmd_probe(path, quiet=True); idx = {t: i for i, t in enumerate(p["ts"])}
     F, ts, last, total, tail = [], [], None, 0, None
-    for t, f in iter_frames(path, p, t0, t1, roi, gray=False, scale_w=360):
-        total += 1; f16 = f.astype(np.int16)
+    for t, f in iter_frames(path, p, t0, t1, roi, gray=False, scale_w=tw0):
+        total += 1
+        if every:
+            if (total - 1) % every == 0: F.append(f); ts.append(t)
+            continue
+        f16 = f.astype(np.int16)   # кадри, що змінюються (як mpdecimate): середня різниця з попереднім вибраним > 0,5
         if last is None or float(np.abs(f16 - last).mean()) > 0.5: F.append(f); ts.append(t); last = f16
         else: tail = (t, f)
     if not F: print("✗ кадрів у вікні нема"); return 2
     if tail and tail[0] > ts[-1]: F.append(tail[1]); ts.append(tail[0])
     keep = list(range(len(F)))
-    if len(keep) > n: keep = sorted(set([keep[round(k * (len(keep) - 1) / (n - 1))] for k in range(n)]))
+    if every:
+        if len(keep) > 240: print(f"⚠ кадрів {len(keep)} > 240 — плитка лише з перших 240; ріж вікно --from/--to"); keep = keep[:240]
+    elif len(keep) > n: keep = sorted(set([keep[round(k * (len(keep) - 1) / (n - 1))] for k in range(n)]))
     global FONT
     try: from PIL import ImageFont; FONT = ImageFont.load_default(size=14)
     except Exception: FONT = None
-    h, w = F[0].shape[:2]; sc = min(1.0, 360 / w, 360 / h)
-    tw, th = max(1, int(w * sc)), max(1, int(h * sc)); cols = min(4, len(keep)); rws = math.ceil(len(keep) / cols)
+    h, w = F[0].shape[:2]; sc = min(1.0, tw0 / w, tw0 / h) if not every else min(1.0, tw0 / w)
+    tw, th = max(1, int(w * sc)), max(1, int(h * sc)); cols = cols or min(10 if every else 4, len(keep)); rws = math.ceil(len(keep) / cols)
     sheet = Image.new("RGB", (cols * (tw + 4) + 4, rws * (th + 22) + 4), (24, 24, 28)); d = ImageDraw.Draw(sheet)
     for k, i in enumerate(keep):
-        im = Image.fromarray(F[i].astype("uint8")).resize((tw, th), Image.LANCZOS)
+        a = F[i]
+        if gain: a = np.clip((a.astype(np.int16) - int(a.min())) * gain, 0, 255)
+        im = Image.fromarray(a.astype("uint8")).resize((tw, th), Image.LANCZOS)
         x = 4 + (k % cols) * (tw + 4); y = 4 + (k // cols) * (th + 22)
-        sheet.paste(im, (x, y + 18)); d.text((x + 2, y + 2), f"{ts[i]*1000:.0f} ms", fill=(235, 235, 235), font=FONT)
+        sheet.paste(im, (x, y + 18)); d.text((x + 2, y + 2), (f"#{idx.get(ts[i], '?')} · " if every else "") + f"{ts[i]*1000:.0f} ms", fill=(235, 235, 235), font=FONT)
     sheet.save(out, quality=88)
-    print(f"✓ плитка {out}: {len(keep)} кадрів із {total} ({'усі змінюються' if len(keep) == total else 'кадри, що змінюються'}), {sheet.size[0]}×{sheet.size[1]} px")
+    what = f"кожен {every}-й кадр" if every else ('усі змінюються' if len(keep) == total else 'кадри, що змінюються')
+    print(f"✓ плитка {out}: {len(keep)} кадрів із {total} ({what}), {sheet.size[0]}×{sheet.size[1]} px")
     return 0
 
 def cmd_tone(path, roi, t0=None, t1=None, rest=400, tol_l=6.0, tol_bg=4.0, csv=None, quiet=False):
@@ -588,6 +601,14 @@ def selftest():
     with contextlib.redirect_stdout(buf): rc4 = cmd_sheet(v, sh, roi=(0, 0, 1170, 360))
     good4 = rc4 == 0 and os.path.getsize(sh) > 1000
     print(f"{'✓' if good4 else '✗'} плитка кадрів: {buf.getvalue().strip()[:90]}"); ok &= good4
+    # 4б · плитка «кожен кадр» (S72): кількість плиток ≡ кадрам вікна, номер кадру в підписі; зуб — крок 2 дає вдвічі менше
+    p4, _ = cmd_probe(v, quiet=True); nall = sum(1 for _ in iter_frames(v, p4, 0.1, 0.4, (0, 0, 64, 64)))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): cmd_sheet(v, sh, 0.1, 0.4, (0, 0, 1170, 360), every=1, gain=2)
+    o1 = buf.getvalue(); buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): cmd_sheet(v, sh, 0.1, 0.4, (0, 0, 1170, 360), every=2)
+    o2 = buf.getvalue(); good4b = f"{nall} кадрів із {nall} (кожен 1-й" in o1 and f"{(nall + 1) // 2} кадрів із {nall} (кожен 2-й" in o2
+    print(f"{'✓' if good4b else '✗'} плитка «кожен кадр»: вікна {nall} кадрів → {o1.strip()[2:40]} · крок 2 → {o2.strip()[2:24]}"); ok &= good4b
     # 5 · «смуга-тремтіння»: панель стоїть, тло їде — ✓ (прокрутка не тремтіння); плавний виїзд в один бік — ✓; смикання — ✗
     ref, anc = (0.0, 50, 230, 400, 120), (0.0, 20, 30, 110, 110)
     res = {}
@@ -749,7 +770,7 @@ def main(a):
         rc, _ = cmd_sharp_bands(pos[0], areas, int(opt.get("bands", 1)), f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
     if a[0] == "sharp":
         rc, _ = cmd_sharp(pos[0], roi, f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
-    if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)))
+    if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)), int(opt["every"]) if "every" in opt else None, float(opt["gain"]) if "gain" in opt else None, int(opt["cols"]) if "cols" in opt else None, int(opt.get("tw", 360)))
     if a[0] == "track":
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
         rc, _ = cmd_track(pos[0], ref, roi, f("from"), f("to"), f("still"), f("tol") or 0.5, opt.get("csv"), dpr); return rc
