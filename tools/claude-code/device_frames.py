@@ -10,7 +10,7 @@
 # Запуск:
 #   python3 device_frames.py probe <відео>                                   частота з pts · паузи · роздільність · DPR
 #   python3 device_frames.py sheet <відео> <вихід.webp> [--from S] [--to S] [--roi x,y,w,h] [--n 12] [--every K [--gain G] [--cols C] [--tw PX]]
-#        --every K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i · мс), до 240 плиток; --gain — контраст для тонкого скла на темному (EquipLens S72)
+#        --every K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i · мс), до 240 плиток; --gain — контраст для тонкого скла (EquipLens S72); один діапазон на весь аркуш, світла — від білого (S73)
 #                                                                             плитка кадрів, що змінюються, з часом (очі агента: 1 картинка)
 #   python3 device_frames.py track <відео> --ref T,x,y,w,h [--roi x,y,w,h] [--from S] [--to S] [--still S [--tol PX]] [--csv файл]
 #        --ref  шаблон — вирізка кадру в момент T (с) у пікселях запису (напр., значок у спокої наприкінці)
@@ -281,6 +281,16 @@ def cmd_jitter(path, ref, anchor=None, t0=None, t1=None, tol=1.0, max_rev=2, csv
         if strip: print(f"ⓘ фотофініш {strip}: стовпчик x = {cx/dpr:.0f} CSS px з кожного кадру, час — вправо")
     return rc, rows
 
+def gain_map(frames, gain):
+    """Одне підсилення на ВЕСЬ аркуш (EquipLens S73): чорна (біла) точка — перцентиль 1 (99) усіх плиток разом, не мінімум кожної плитки —
+    інакше темна пляма в одній плитці (тінь кулі) зсуває її тло й дає хибне «блимання» між плитками (`tone` тла — рівно ± 1,5).
+    Світла тема (медіана > 128) — підсилення від білої точки вниз: (біле − x)·G, інакше все пересвічується в біле.
+    Практика: розтяг контрасту окремо по кадрах блимає (FFmpeg normalize — «may flicker», 11.12.2026) → один діапазон на серію; згладження в часі не беремо — аркуш не відео."""
+    import numpy as np
+    allv = np.concatenate([f.reshape(-1) for f in frames]); lo, hi, med = (float(np.percentile(allv, q)) for q in (1, 99, 50))
+    if med > 128: return lambda a: np.clip(255 - (hi - a.astype(np.float32)) * gain, 0, 255)
+    return lambda a: np.clip((a.astype(np.float32) - lo) * gain, 0, 255)
+
 def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12, every=None, gain=None, cols=None, tw0=360):
     """every=None — кадри, що змінюються (≤ n); every=K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i) — «кожен кадр відрізка оком»
     (EquipLens S72: розбір відриву краплі по кадрах, номер ↔ лічильник Рентгена на екрані); gain=G — підсилення контрасту (x − чорне)·G:
@@ -309,10 +319,11 @@ def cmd_sheet(path, out, t0=None, t1=None, roi=None, n=12, every=None, gain=None
     except Exception: FONT = None
     h, w = F[0].shape[:2]; sc = min(1.0, tw0 / w, tw0 / h) if not every else min(1.0, tw0 / w)
     tw, th = max(1, int(w * sc)), max(1, int(h * sc)); cols = cols or min(10 if every else 4, len(keep)); rws = math.ceil(len(keep) / cols)
+    gmap = gain_map([F[i] for i in keep], gain) if gain else None
     sheet = Image.new("RGB", (cols * (tw + 4) + 4, rws * (th + 22) + 4), (24, 24, 28)); d = ImageDraw.Draw(sheet)
     for k, i in enumerate(keep):
         a = F[i]
-        if gain: a = np.clip((a.astype(np.int16) - int(a.min())) * gain, 0, 255)
+        if gain: a = gmap(a)
         im = Image.fromarray(a.astype("uint8")).resize((tw, th), Image.LANCZOS)
         x = 4 + (k % cols) * (tw + 4); y = 4 + (k // cols) * (th + 22)
         sheet.paste(im, (x, y + 18)); d.text((x + 2, y + 2), (f"#{idx.get(ts[i], '?')} · " if every else "") + f"{ts[i]*1000:.0f} ms", fill=(235, 235, 235), font=FONT)
@@ -609,6 +620,15 @@ def selftest():
     with contextlib.redirect_stdout(buf): cmd_sheet(v, sh, 0.1, 0.4, (0, 0, 1170, 360), every=2)
     o2 = buf.getvalue(); good4b = f"{nall} кадрів із {nall} (кожен 1-й" in o1 and f"{(nall + 1) // 2} кадрів із {nall} (кожен 2-й" in o2
     print(f"{'✓' if good4b else '✗'} плитка «кожен кадр»: вікна {nall} кадрів → {o1.strip()[2:40]} · крок 2 → {o2.strip()[2:24]}"); ok &= good4b
+    # 4в · підсилення — одне на аркуш (S73): тло двох однакових плиток, одна з темною плямою, після підсилення однакове; зуб — старе «мінімум плитки» дає різне;
+    #      світла плитка (230 з деталлю 215) не пересвічується в біле
+    import numpy as np
+    A = np.full((20, 20, 3), 40, np.uint8); B = A.copy(); B[0, 0] = 0; g = gain_map([A, B], 2)
+    old = lambda a: np.clip((a.astype(np.int16) - int(a.min())) * 2, 0, 255)
+    same = abs(float(g(A)[5:, 5:].mean()) - float(g(B)[5:, 5:].mean())) < 0.5; tooth = abs(float(old(A)[5:, 5:].mean()) - float(old(B)[5:, 5:].mean())) > 10
+    Lt = np.full((20, 20, 3), 230, np.uint8); Lt[8:12, 8:12] = 215; gl = gain_map([Lt], 2)(Lt); light = float(gl[10, 10, 0]) < 240 and float(gl[0, 0, 0]) > 200
+    good4c = same and tooth and light
+    print(f"{'✓' if good4c else '✗'} підсилення одне на аркуш: тло плиток рівне ({'так' if same else 'ні'}) · зуб «мінімум плитки» — {'ЗЛОВИВ' if tooth else 'ПРОПУСТИВ'} · світла не біла ({'так' if light else 'ні'})"); ok &= good4c
     # 5 · «смуга-тремтіння»: панель стоїть, тло їде — ✓ (прокрутка не тремтіння); плавний виїзд в один бік — ✓; смикання — ✗
     ref, anc = (0.0, 50, 230, 400, 120), (0.0, 20, 30, 110, 110)
     res = {}
