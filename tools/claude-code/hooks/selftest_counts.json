@@ -9,7 +9,7 @@
  "core_sync.py selftest": 10,
  "ctx_watch.py selftest": 46,
  "deadlines.py selftest": 11,
- "device_frames.py selftest": 16,
+ "device_frames.py selftest": 17,
  "doc_drift.py selftest": 13,
  "doc_health.py selftest": 81,
  "doc_prune.py selftest": 16,
