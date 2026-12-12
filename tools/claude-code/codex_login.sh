@@ -15,4 +15,5 @@ nohup codex login --device-auth >"$L" 2>&1 &
 for i in $(seq 1 20); do sleep 1; grep -q "https://" "$L" 2>/dev/null && grep -qE '[A-Z0-9]{4}-[A-Z0-9]{4,5}' "$L" && break; done
 u=$(sed 's/\x1b\[[0-9;]*m//g' "$L" | grep -oE 'https://[^ ]+' | head -1); c=$(sed 's/\x1b\[[0-9;]*m//g' "$L" | grep -oE '\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b' | head -1)
 [ -n "$u" ] && [ -n "$c" ] || { echo "✗ код не прийшов за 20 с — $(sed 's/\x1b\[[0-9;]*m//g' "$L" | tail -3 | tr '\n' ' ')"; exit 1; }
-echo "ПОСИЛАННЯ: $u"; echo "КОД: $c"; echo "діє 15 хв · відкривати тапом у застосунку Claude, не в Safari · після входу: codex login status"
+echo "ПОСИЛАННЯ: $u"; echo "КОД: $c"; echo "діє 15 хв — до $(TZ=Europe/Kyiv date -d '+15 min' +%H:%M) за Києвом · відкривати тапом у застосунку Claude, не в Safari · після входу: codex login status"
+echo "агенту: посилання (markdown) і код (окремим code block) — у чат цим ходом; сповіщення — лише дубль: «push requested» ≠ доставлено (CLAUDE_CODE.md «Що Konst робить руками»)"
