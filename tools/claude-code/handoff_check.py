@@ -227,6 +227,12 @@ def session_transcript():
     """Журнал сесії Claude Code: LENS_TRANSCRIPT або найсвіжіший ~/.claude/projects/*/*.jsonl (поточна сесія пише в нього просто зараз)."""
     p = os.environ.get('LENS_TRANSCRIPT')
     if p: return p if os.path.isfile(p) else None
+    # Журнал САМЕ цієї сесії — файл <CLAUDE_CODE_SESSION_ID>.jsonl (звірено локально 12.12.2026; змінна є в оточенні Bash, в офіційному довіднику
+    # ще нема — github anthropics/claude-code #24371, тому запасний шлях лишається). «Найсвіжіший» брав журнал дочірнього `claude -p` (іспит,
+    # аудит, Haiku сторожа пишуть поруч і свіжіші) — «слова Konst» читали промпт дитини як слова Konst (EquipLens S74–S75: «зі слідом 0 · ⚠ 68»).
+    sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
+    own = glob.glob(os.path.expanduser(f'~/.claude/projects/*/{glob.escape(sid)}.jsonl')) if sid else []
+    if own: return max(own, key=os.path.getmtime)
     xs = glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl'))
     return max(xs, key=os.path.getmtime) if xs else None
 
@@ -1191,9 +1197,17 @@ def selftest():
     # REV-1: одна точка ревізії — revision (вивід + чек-лист + мітка, повтор на тому самому HEAD — тиша) · gate (лише ✗) · клон лише для читання — не репо сесії
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev'); rg = os.path.dirname(mk(good)); rd = os.path.dirname(mk(good, dirty=True)); once = os.path.join(tf, 'once')
     t1, _ = revision(rg, once); t2, _ = revision(rg, once)
+    _home, _lt, _sid = os.environ.get('HOME'), os.environ.pop('LENS_TRANSCRIPT', None), os.environ.get('CLAUDE_CODE_SESSION_ID')
+    th = tempfile.mkdtemp(); os.makedirs(th + '/.claude/projects/a'); os.makedirs(th + '/.claude/projects/b')
+    open(th + '/.claude/projects/a/OWN.jsonl', 'w').write('{}\n'); time.sleep(0.05); open(th + '/.claude/projects/b/CHILD.jsonl', 'w').write('{}\n')
+    os.environ.update(HOME=th, CLAUDE_CODE_SESSION_ID='OWN'); own_tr = session_transcript()
+    os.environ['HOME'] = _home or ''; os.environ['LENS_TRANSCRIPT'] = _lt or ''
+    if _sid is None: os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
+    else: os.environ['CLAUDE_CODE_SESSION_ID'] = _sid
     rsh = os.path.dirname(mk('# S\n## §0 ВІДКРИТЕ\n- далі\n## §6 Стартове\n```text\nСтарт: bash tools/env_check.sh → самері.\n```\n')); tsh, _ = revision(rsh)
     ro = os.path.dirname(mk(good, dirty=True)); open(os.path.join(ro, 'Prod', '.git', 'lens-readonly'), 'w').close()
-    rcases = [('revision: тінь START-1 — блок «стартове (тінь)» з ⓘ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній)', 'стартове (тінь, START-1)' in tsh and 'env_check.sh' in tsh),
+    rcases = [('журнал сесії — свій (<CLAUDE_CODE_SESSION_ID>.jsonl), не свіжіший дочірній claude -p (S75: «слова Konst» читали промпт дитини)', (own_tr or '').endswith('/a/OWN.jsonl')),
+              ('revision: тінь START-1 — блок «стартове (тінь)» з ⓘ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній)', 'стартове (тінь, START-1)' in tsh and 'env_check.sh' in tsh),
               ('revision: повний вивід + чек-лист «що без дому» + мітка для сторожа стиснення', 'Звіт Konst — таблиця' in t1 and '— Prod' in t1 and os.path.exists(os.environ['LENS_REV_MARK'])),
               ('revision: той самий HEAD удруге (once) → тиша', t2 == ''),
               ('gate: незакомічене → ✗; чисте → нічого', any('незакомічене' in x for x in gate(rd)) and not any('незакомічене' in x for x in gate(rg))),

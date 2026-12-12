@@ -60,9 +60,10 @@ def ask(text):
 
 
 def trail(repo, t):
-    """Текст сліду: повідомлення й дифи комітів цієї сесії + робоче дерево (ще не закомічене теж слід, але ревізія скаже «закоміть»)."""
-    s = hc.git(repo, 'log', f'--grep=session_{t}', '-p', '--format=%B') if t else ''
-    return (s + hc.git(repo, 'diff')).lower()
+    """Текст сліду: повідомлення й дифи комітів цієї сесії + робоче дерево (ще не закомічене теж слід, але ревізія скаже «закоміть»).
+    Слід — у ВСІХ репо сесії (продукт + ядро), не лише в першому: рішення Konst про ядро живуть у комітах ядра (EquipLens S75, 12.12.2026)."""
+    rs = [repo] + [r for r in hc.session_repos(os.path.dirname(os.path.abspath(repo))) if os.path.abspath(r) != os.path.abspath(repo)]
+    return ''.join((hc.git(r, 'log', f'--grep=session_{t}', '-p', '--format=%B') if t else '') + hc.git(r, 'diff') for r in rs).lower()
 
 
 def run(repo='.', dry=False, tr=None):
@@ -73,6 +74,7 @@ def run(repo='.', dry=False, tr=None):
     if dry: return f'повідомлень Konst {len(texts)} · запит ≈ {len(p.encode()) * 10 // 34 // 1000} тис. токенів — моделі не кличу', 0
     ans, cost = ask(p)
     if ans is None: return '✗ відповідь моделі не JSON — звір слова Konst сам (самері §0)', 1
+    if not dd.tail(): return 'ⓘ ключа сесії нема (CLAUDE_CODE_REMOTE_SESSION_ID) — слід у комітах не перевірено', 0   # S75: без ключа всі пункти ставали ⚠ «без сліду»
     joined = dd.norm(' '.join(texts)); tr_text = trail(repo, dd.tail()); L, ok, odd = [], 0, 0
     for a in ans:
         q, keys = dd.norm(a.get('quote')), [k for k in (a.get('keys') or []) if isinstance(k, str) and len(k.strip()) >= 3][:4]
@@ -111,7 +113,7 @@ def auto(repo='.', spawn=True, tr=None):
     if os.path.exists(cp + '.lock'): return ('ⓘ', 'звірка слів Konst (Haiku) йде фоном — наступна ревізія покаже')
     if spawn:
         open(cp + '.lock', 'w').close(); q = shlex.quote
-        sh = f'{q(sys.executable)} {q(os.path.abspath(__file__))} run {q(os.path.abspath(repo))} > {q(cp)}.tmp 2>&1; mv {q(cp)}.tmp {q(cp)}; rm -f {q(cp)}.lock'
+        sh = f'LENS_DD_TAIL={q(dd.tail())} {q(sys.executable)} {q(os.path.abspath(__file__))} run {q(os.path.abspath(repo))} > {q(cp)}.tmp 2>&1; mv {q(cp)}.tmp {q(cp)}; rm -f {q(cp)}.lock'   # ключ сесії — явно (S75: фоном без нього «зі слідом 0»)
         subprocess.Popen(['sh', '-c', sh], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
     return ('ⓘ', f'звірка слів Konst (Haiku) запущена фоном ({len(texts)} повідомлень, ≈ $0.01) — наступна ревізія покаже')
 
@@ -144,6 +146,17 @@ def selftest():
     c('ключ із голосу хибний, але 3 слова цитати є в коміті → слід є (живий прогін 07.12)', 'Підсиль її' not in out and 'зі слідом 2' in out)
     c('сліду нема (ROUTE-1) → ⚠ з цитатою', '⚠ доручення без сліду' in out and 'ROUTE-1 віддай' in out)
     c('цитата, якої Konst не казав → «?», не ⚠', '? «завжди пиши вірші»' in out and '⚠ 1' in out)
+    sib = os.path.join(os.path.dirname(d), f'kw-sib-{os.getpid()}'); os.makedirs(os.path.join(sib, 'sessions'), exist_ok=True)
+    gs = lambda *a: subprocess.run(['git', '-C', sib, *a], capture_output=True, text=True)
+    gs('init', '-q'); gs('config', 'user.email', 't@t'); gs('config', 'user.name', 't'); open(os.path.join(sib, 'q.md'), 'w').write('`ROUTE-1` віддано\n')
+    gs('add', '.'); gs('commit', '-qm', 'ROUTE-1 віддано\n\nClaude-Session: x/session_TEST')
+    out_s, _ = run(d, tr=tr); import shutil; shutil.rmtree(sib, ignore_errors=True)
+    c('слід у сусідньому репо сесії (ядро) — теж слід (S75: шукали лише в першому)', 'ROUTE-1 віддай' not in out_s and 'зі слідом 3' in out_s)
+    _rs = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['LENS_DD_TAIL'] = ''; os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = ''
+    out_n, _ = run(d, tr=tr); os.environ['LENS_DD_TAIL'] = 'TEST'
+    if _rs is None: os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
+    else: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = _rs
+    c('ключа сесії нема → ⓘ «не перевірено», не ⚠ на кожен пункт (S75: фоном «зі слідом 0 · ⚠ 68»)', out_n.startswith('ⓘ ключа сесії нема'))
     model('не можу'); out, rc = run(d, tr=tr); c('відповідь не JSON → ✗, вихід 1', out.startswith('✗') and rc == 1)
     c('журналу нема → ⓘ, не ✓', run(d, tr=os.path.join(d, 'none.jsonl'))[0].startswith('ⓘ'))
     os.environ.update(LENS_DRIFT_DIR=d, LENS_DRIFT_FORCE='1')
