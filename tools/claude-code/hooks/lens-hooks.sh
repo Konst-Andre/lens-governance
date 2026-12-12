@@ -45,6 +45,12 @@ env_all() {   # $1 — ідентифікатор сесії
   local root="${LENS_REPOS_ROOT:-/home/user}" r o="${LENS_ENV_DIR:-/tmp}/lens-env-${1:-nosession}.txt" bad names=""
   [ "${LENS_ENV_AUTO:-1}" = 0 ] && return 0   # вимикач без правки коду: змінна середовища LENS_ENV_AUTO=0 → як раніше, env_check руками
   : > "$o" 2>/dev/null || return 0
+  # START-1 (Konst EquipLens S74 12.12.2026): перший хід — машина, ДО env_check (гейти судять уже перемотане дерево): гілка харнеса ⟂
+  # гілка попередньої сесії (fast-forward сам), «народи S<N+1>», іспит фоном. Лише справжній старт — не тести диспетчера.
+  if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_START_AUTO:-1}" != 0 ]; then
+    local sf; sf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/start_facts.py"
+    timeout 120 python3 "$sf" start "$root" 2>&1 < /dev/null | grep -E '^(──|✓|⚠|✗|ⓘ)' | cut -c1-400 >> "$o"
+  fi
   for r in "$root"/*/; do r="${r%/}"; [ -f "$r/tools/env_check.sh" ] || continue
     [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання (звірка іншого продукту) — не судимо, як handoff-remind
     # тривога — рядок, що ПОЧИНАЄТЬСЯ з ⚠ / ✗, або несе «✗ N» з N > 0, «ПОРА», «треба pull», «розібратись»; підсумки на кшталт «✓19 · ⚠24 · ✗0» — не тривога

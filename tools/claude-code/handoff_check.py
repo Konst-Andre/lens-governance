@@ -941,6 +941,13 @@ def revision(root='/home/user', once=None):
     if ev: txt += '\n— env_check (свіжий прогін)\n' + '\n'.join(f'  {g} {t}' for g, t in ev); bad = bad or any(g == '✗' for g, _ in ev)
     br = branch_lines(rs)   # (18) BR-1: влиті гілки — агент видаляє сам
     if br: txt += '\n— гілки\n' + '\n'.join(f'  {g} {t_}' for g, t_ in br)
+    try:   # START-1: сторож стартового в ТІНІ — лише ⓘ (⏰ 12.01.2027 у черзі ядра: ⚠ або прибрати)
+        import importlib.util as _iu
+        _sp = _iu.spec_from_file_location('start_facts', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'start_facts.py')); _sf = _iu.module_from_spec(_sp); _sp.loader.exec_module(_sf)
+        sl = [x for r in rs for n_, f_ in _sf.summaries(r)[-1:] for x in _sf.lint(f_)]
+        if sl: txt += '\n— стартове (тінь, START-1)\n' + '\n'.join('  ' + x for x in sl)
+    except Exception as e:
+        txt += f'\n  ⓘ стартове (тінь): сторож не відпрацював — {e}'
     miss = uncovered_commits(rs)   # REV-4 (а): те саме, що судить гачок Stop REV-2 на переїзді
     if miss: txt += (f'\n  ✗ коміти сесії без запису в самері — {len(miss)}: ' + ' · '.join(miss[:10]) + (' …' if len(miss) > 10 else '')
                      + ' → рядком §1 самері (що · дім · коміт)')
