@@ -301,6 +301,20 @@ def save_versions(v):
     print(f'ⓘ {versions_path().name} змінено — закоміть у main ядра (довіра до версії переживе контейнер)')
 
 
+def versions_dirty():
+    """№17: файл версій змінено, а не закомічено в ядро — наступний контейнер знову ганятиме пастку (виклик Sol). → команда коміту чи ''."""
+    f = versions_path(); d = str(f.parent)
+    try:
+        tracked = subprocess.run(['git', '-C', d, 'ls-files', '--error-unmatch', f.name], capture_output=True, timeout=10).returncode == 0
+        dirty = subprocess.run(['git', '-C', d, 'status', '--porcelain', '--', f.name], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (subprocess.TimeoutExpired, OSError):
+        return ''
+    if not (tracked and dirty): return ''
+    top = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, timeout=10).stdout.strip()
+    rel = os.path.relpath(str(f), top) if top else f.name
+    return f'git -C {top} pull -q --rebase origin main && git -C {top} add {rel} && git -C {top} commit -m "xreview: довіра до версії Codex" && git -C {top} push origin HEAD:main'
+
+
 def canary_ok(ver=None):
     ver = ver or cli_version()
     return ver not in ('', '?') and load_versions()['good'] == ver
@@ -322,6 +336,9 @@ def setup(_a):
     Konst хоче найновішу → найновіша + пастка перед першим run + відкат до останньої перевіреної (xreview_versions.json)."""
     if os.environ.get('CLAUDE_CODE_REMOTE') != 'true':
         return 0   # локально Codex ставить людина
+    cmd = versions_dirty()
+    if cmd:   # №17: довіра до версії не в git — закомітити в main ядра (процедура — CLAUDE_CODE.md, рядок xreview.py)
+        print(f'⚠ {versions_path().name} змінено, не закомічено — закоміть у main ядра: {cmd}')
     have = cli_version() if shutil.which(CODEX) else None
     try:
         r = subprocess.run(['npm', 'view', '@openai/codex', 'version'], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
@@ -583,6 +600,10 @@ def selftest(_a):
             check('витік (1) — версія в bad, відкат до good', installs == ['1.0.0'] and v['bad'].get('9.9.9') == 'витік межі' and 'відкат до перевіреної Codex 1.0.0' in o)
         finally:
             g.update(keep); os.environ['XREVIEW_ISO'] = '0'; os.environ['PATH'] = os.environ['PATH'].split(':', 1)[1]
+            gd = Path(td, 'kg'); gd.mkdir(); subprocess.run(['git', 'init', '-q', str(gd)], check=True); gv = gd / 'xreview_versions.json'; gv.write_text('{}\n')
+            subprocess.run(['git', '-C', str(gd), 'add', '-A'], check=True); subprocess.run(['git', '-C', str(gd), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'v'], check=True)
+            os.environ['XREVIEW_VERSIONS'] = str(gv); c0 = versions_dirty(); gv.write_text('{"good": "1.0.0", "bad": {}}\n'); c1 = versions_dirty(); os.environ['XREVIEW_VERSIONS'] = str(vf)
+            check('№17: файл версій закомічено — тиша; змінено — команда коміту в main ядра', c0 == '' and 'push origin HEAD:main' in c1 and 'xreview_versions.json' in c1)
             for k in ('XREVIEW_VERSIONS', 'CLAUDE_CODE_REMOTE', 'FAKE_NPM'):
                 os.environ.pop(k, None)
         state_path().unlink(missing_ok=True)

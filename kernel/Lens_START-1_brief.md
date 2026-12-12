@@ -55,7 +55,7 @@ Konst 12.12.2026 (EquipLens S74): «Чи немає у нас в стартов�
 | 4 | №5 — «чия сесія» з трейлера `Claude-Session` (шапка — запасна) ✅ пачка 3; шапка шаблону самері: поле «Гілка харнеса — `…`»; ⓘ, коли його нема ✅ | тест: шаблон → `start_facts` бачить поле ✅ пачка 4 (поле в шапці шаблону) |
 | 5 | №13 — тест диспетчера з підставним `start_facts` / `xreview` (рядки, Traceback, таймаут, вимикач) і тест `revision()` блоку тіні (був тихо порожній — `summaries(r)` від кореня) | start-test 23 · handoff_check 135 | ✅ пачка 3 |
 | 6 | №12 — журнал тіні з git, не з /tmp: `start_facts.py lint-history <репо>` → tsv «дата · самері · ⓘ · вирок» по живих і архівних самері (EquipLens — 156 ⓘ на 12.12) | selftest 25 | ✅ пачка 4 |
-| 7 | №17 — ⚠ брудного `xreview_versions.json` у клоні ядра + процедура коміту в ядро з продуктової сесії | selftest + рядок документа | ☐ |
+| 7 | №17 — ⚠ у `xreview.py setup`, коли `xreview_versions.json` змінено й не закомічено, з командою коміту в `main` ядра; процедура — рядок `xreview.py` `CLAUDE_CODE.md` | xreview selftest 42 | ✅ пачка 5 |
 | 8 | №10 — правило «розійшлись / брудне / main / fetch» в одному домі (рядок `start_facts.py` `CLAUDE_CODE.md`), ⚠ гілки називають його; рядок черги — як є | греп | ✅ пачка 3 |
 | 9 | №20 + самері ядра (а) — `handoff_check.session_tail` (6 копій → 1; bash і вбудований python `promise-guard` — свідомо), `live_summary` і `starter` спільні; формат ядра й `docs/summary/`; вимикачі — у рядку `CLAUDE_CODE.md` | selftest 24 (ядро · docs/summary · зуби ×4) | ✅ пачка 3; SESS-1 для самері ядра — крок 9б |
 | 9б | SESS-1 для самері ядра — `commit_files.py` п.15б: чужа сесія дописує в самері ядра → ✗ | selftest 71 | ✅ пачка 4 |

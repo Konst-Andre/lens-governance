@@ -19,7 +19,7 @@
  "frame_init.sh selftest": 5,
  "fx_state.py selftest": 6,
  "gate_stamp.py selftest": 20,
-  "xreview.py selftest": 41,
+  "xreview.py selftest": 42,
   "review_store.py selftest": 17,
   "start_facts.py selftest": 25,
  "ghlink.py selftest": 8,
