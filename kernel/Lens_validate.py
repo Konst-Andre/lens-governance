@@ -168,6 +168,12 @@ def _in_archive(root, name):
     return R(root, name).replace('\\', '/').startswith(os.path.join(root, 'archive').replace('\\', '/') + '/')
 
 
+def _in_reviews(root, name):
+    """reviews/ — звіти моделей (review_store.py): їхній індекс — reviews/INDEX.md, не Lens_INDEX (XMODEL-1, S74 12.12.2026)."""
+    p = R(root, name).replace('\\', '/')
+    return p.startswith(os.path.join(root, 'reviews').replace('\\', '/') + '/') and name in open(os.path.join(root, 'reviews', 'INDEX.md'), encoding='utf-8').read()
+
+
 def _dup_scan(root):
     seen = {}
     for dp, dns, fns in os.walk(root):
@@ -276,7 +282,7 @@ def gov(root):
         # G3-1: archive/ не судиться (архів не читається, §8; реєстр — ARCHIVE_INDEX) ·
         # README.md — роль теки за Р-7, у кожній теці, не канон-файл
         miss = [f for f in mds if f not in idx and f != 'Lens_INDEX.md'
-                and f != 'README.md' and not _in_archive(root, f)]
+                and f != 'README.md' and not _in_archive(root, f) and not _in_reviews(root, f)]
         summaries = [f for f in miss if 'session_summary' in f]
         rest = [f for f in miss if 'session_summary' not in f]
         if rest:

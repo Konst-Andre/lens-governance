@@ -1,58 +1,67 @@
 #!/usr/bin/env python3
-# живе доки: XMODEL-1 — друга думка моделі OpenAI (Sol) через Codex CLI (kernel/Lens_XMODEL-1_brief.md); skill-обгортка — після 3–4 живих прогонів.
-# Друга думка Sol на ОДНЕ рішення: агент дає питання й уривки файлів → прилад пакує, стереже, кличе `codex exec` зі схемою
-# відповіді → друкує пронумеровані зауваження (кожне зі сценарієм збою) і порожню таблицю вироків (MODELS.md П2) + рядок
-# у самері (П8). Вирок — агент: вихід Sol — кандидат, не доказ (П3).
-# Чому прилад, а не текст правила: пакування, межі й збої мають бути однакові щоразу; текст skill протухає мовчки, прилад — червоніє в selftest.
-# Світ (12.12.2026): developers.openai.com/codex/noninteractive — `--output-schema` (форму тримає модель; additionalProperties
-#   false на кожному об'єкті) + `-o`; Trail of Bits «second-opinion» — та сама зв'язка з stdin, `--sandbox read-only`, `--ephemeral`.
-#   Не беремо: запуск у теці проєкту (вони так) — у нас `-C` порожня тека: Sol бачить лише запаковане, дані людей не їдуть;
-#   `codex exec review` — він про diff репо, у нас рішення будь-якої форми.
-# Інструменти Sol ВИМКНЕНО (`--disable` × DISABLE): `--sandbox read-only` забороняє запис, НЕ читання — пастка 12.12.2026
-#   (файл зі словом поза `-C`): з інструментами Sol прочитав його, без них — «НЕМОЖУ». Перший живий прогін (T2 на цей прилад)
-#   ішов з інструментами — знахідка Sol №2, прийнято. Нова версія Codex — нова назва інструмента: `xreview.py canary` (`selftest` не ловить).
-# Межі (з голови, звірити журналом прогонів): вхід ≤ 60 000 знаків · стеля 3 виклики на сесію без `--konst` · 300 с.
-# Не відправляє (exit 2): схоже на секрет (ключ, токен, приватний ключ) · файл з тек даних людей (`data/` · `sources/` · .csv · .xlsx).
+# живе доки: XMODEL-1 — друга думка моделі OpenAI (Sol) через Codex CLI (kernel/Lens_XMODEL-1_brief.md); skill-обгортка — після живих прогонів на рішенні продукту.
+# Друга думка Sol на ОДНЕ рішення: агент дає питання й вказівники на файли → прилад стереже вхід, кличе `codex exec` зі схемою
+# відповіді (вада / дешевший шлях / ризик · чим перевірено) → зауваження, порожня таблиця вироків (MODELS.md П2), рядок самері (П8),
+# звіт — у `<репо>/reviews/xreview/` + `reviews/INDEX.md` (`review_store.py`). Вирок — агент: вихід Sol — кандидат, не доказ (П3).
+# РЕЖИМ (Konst 12.12: «рецензенту потрібна глибина — доступ до коду»; стаття Anthropic «Unhobbling agent harnesses», 08.12.2026:
+#   вузький інструмент — стеля, крім того, що тримає межу): ІЗОЛЯЦІЯ ОС — `unshare -m` (tmpfs поверх /tmp і тек data/ · sources/
+#   репо поруч) + `setpriv` до nobody (не читає /root і /proc root-процесів) + копія входу Codex; робоча тека — репо, shell Sol
+#   увімкнено (читає й запускає код), не-shell інструменти (браузер, multi_agent, apps…) вимкнено, `--sandbox read-only` (без
+#   мережі й запису; workspace-write під nobody не стартує). Нема root/unshare — запасний режим: інструменти вимкнено, лише уривки.
+#   Урок 12.12: `--sandbox read-only` САМ забороняє запис, НЕ читання — з інструментами без ізоляції Sol читав будь-який файл.
+# Межу перевіряє `canary` (1 виклик Sol low): тимчасове репо з data/ — /tmp і data/ не читає, код читає, Python ✓, запису й мережі нема.
+#   Після кожної зміни версії Codex у хуку старту — `canary` до першого `run`.
+# Світ (12.12.2026): developers.openai.com/codex/noninteractive (`--output-schema`, `-o`, `--json`); Trail of Bits «second-opinion».
+# Межі — страховка, не гайки: стеля 5 викликів на сесію (слово Konst «клич Sol» — `--konst`, понад) · тайм-аут 900 с (ізоляція) · 300 с.
+# Не відправляє (exit 2): секрет · пошта чи телефон · файли тек даних людей; відповідь Sol із секретом — не показує й не зберігає (8).
 # Запуск: xreview.py run --q "питання" [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
-#         xreview.py state     (вхід · виклики сесії · модель)       xreview.py selftest   (підставний codex, без витрат)
-#         xreview.py canary    (пастка читання поза -C, 1 виклик Sol low — після кожної зміни версії Codex у хуку старту)
-# Коди виходу: 0 зауваження · 2 вхід не відправлено · 3 нема входу Codex (агент: codex_login.sh → сповіщення Konst)
-#              4 ліміт ChatGPT (пропусти, запиши в самері) · 5 модель недоступна (назва змінилась — XREVIEW_MODEL) · 6 стеля · 7 інший збій
-import argparse, fnmatch, json, os, re, subprocess, sys, tempfile, time
+#                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
+#         xreview.py state · selftest (підставний codex) · canary
+# Коди виходу: 0 зауваження · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
+#              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді
+import argparse, fnmatch, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 MODEL = os.environ.get('XREVIEW_MODEL', 'gpt-6.2-sol')
 CODEX = os.environ.get('XREVIEW_CODEX', 'codex')
-MAX_CHARS, CEILING, TIMEOUT, MAX_FILE = 60_000, 3, 300, 2_000_000
+MAX_CHARS, CEILING, TIMEOUT, MAX_FILE = 60_000, 5, 300, 2_000_000
+HIDE_DIRS = ('data', 'sources')
+KEEP_ISO = {'shell_tool', 'unified_exec', 'code_mode_host', 'view_image'}   # в ізоляції — лише інструменти, що працюють у пісочниці shell (аудит Sonnet №1)
+TIMEOUT_ISO = 900   # теки даних людей у репо поруч — tmpfs в ізоляції
 DISABLE = ['shell_tool', 'unified_exec', 'code_mode_host', 'browser_use', 'browser_use_external', 'computer_use', 'apps',
            'plugins', 'multi_agent', 'view_image', 'image_generation', 'in_app_browser']   # `codex features list`, 0.177.3
 DENY = ['*/data/*', 'data/*', '*/sources/*', 'sources/*', '*.csv', '*.xlsx', '*.xlsm', '*.env', '*.env.*', '*credentials*']
 SECRET = re.compile(r'(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}'
                     r'|xox[abpr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.'
                     r'|(?i:password|passwd|пароль|api[_-]?key)\s*[:=]\s*(?![\'"]?(?:os\.|process\.|\$\{|<))[\'"]?[^\s\'"]{6,})')
-PEOPLE = re.compile(r'([\w.+-]+@[\w-]+\.[\w.]{2,}|\+?380[\s()-]*\d{2}[\s()-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}|\b0\d{2}[\s-]\d{3}[\s-]\d{2}[\s-]\d{2}\b|\b(?:380|0)\d{9}\b)')
+PEOPLE = re.compile(r'((?<![\w/@])(?!git@)[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}\b|\+?380[\s()-]*\d{2}[\s()-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}|\b0\d{2}[\s-]\d{3}[\s-]\d{2}[\s-]\d{2}\b|\b(?:380|0)\d{9}\b)')
 SCHEMA = {
     'type': 'object', 'additionalProperties': False, 'required': ['findings', 'checked', 'none_found'],
     'properties': {
         'findings': {'type': 'array', 'items': {
             'type': 'object', 'additionalProperties': False,
-            'required': ['n', 'claim', 'failure_scenario', 'evidence', 'severity'],
-            'properties': {'n': {'type': 'integer'}, 'claim': {'type': 'string'},
+            'required': ['n', 'kind', 'claim', 'failure_scenario', 'evidence', 'verified_by', 'severity'],
+            'properties': {'n': {'type': 'integer'}, 'kind': {'type': 'string', 'enum': ['вада', 'дешевший шлях', 'ризик']},
+                           'verified_by': {'type': 'string', 'enum': ['запустив', 'прочитав', 'припущення']}, 'claim': {'type': 'string'},
                            'failure_scenario': {'type': 'string'}, 'evidence': {'type': 'string'},
                            'severity': {'type': 'string', 'enum': ['high', 'medium', 'low']}}}},
         'checked': {'type': 'string'}, 'none_found': {'type': 'boolean'}}}
+ACCESS_ISO = 'Доступ: робоча тека — репо; читай будь-які файли й запускай перевірки (мережі нема, файли репо змінити не можеш). Вказівники нижче — фокус, не межа.'
+ACCESS_NONE = 'Доступ: лише текст нижче — інструментів і файлів у тебе нема; що не видно в уривку, познач «припущення».'
 PROMPT = """Ти — незалежний рецензент рішення іншого агента (Claude). Мова відповіді — українська.
 Завдання: знайди, де це рішення зламається або де є дешевший чи надійніший шлях. Не хвали, не переказуй вхід.
-Кожне зауваження — з конкретним сценарієм збою: який вхід або стан → що саме піде не так; доказ — рядок уривка («файл:рядок»)
-або чесно «припущення». Щонайменше спробуй один сценарій збою. Не знайшов справжнього — none_found=true, findings порожній,
+Кожна вада — з конкретним сценарієм збою: який вхід або стан → що саме піде не так (для «дешевший шлях» — «—»); доказ — рядок уривка («файл:рядок»)
+або чесно «припущення». Не знайшов справжнього — none_found=true, findings порожній,
 а в checked — що саме ти перевірив. Вигадане зауваження гірше за жодне. Серйозність: high — зламає роботу або дані;
 medium — помилка в частині випадків; low — якість.
-Тригер виклику: {trigger}.
+Навіщо: ти — інша модель, тому бачиш інші припущення; кожне твоє зауваження агент перевірить сам, тож чесне «не знайшов» корисніше за натягнуте.
+{{access}}
+Привід виклику: {trigger}.
 
 ПИТАННЯ:
 {q}
 
-УРИВКИ (номери рядків зліва):
+УРИВКИ або ВКАЗІВНИКИ (номери рядків зліва):
 {files}
 """
 
@@ -88,9 +97,14 @@ def excerpt(spec):
     return f'--- {path}' + (f' (рядки {lo}–{hi})' if a else '') + f'\n{body}\n'
 
 
-def pack(q, files, trigger):
+TRIG = {'T1': 'архітектура чи незворотний крок', 'T2': 'новий прилад чи гейт', 'T5': 'агент сумнівається у власному вироку'}
+
+
+def pack(q, files, trigger, pointers=False):
     parts = [excerpt(f) for f in files]
-    text = PROMPT.format(trigger=trigger or '—', q=q, files=''.join(parts) or '(нема — лише питання)')
+    if pointers:   # ізоляція з репо: Sol читає сам, у промпт — лише вказівники (аудит №13); перевірки DENY вже пройшли в excerpt
+        parts = [f'- {f}\n' for f in files]
+    text = PROMPT.format(trigger=TRIG.get(trigger, '—'), q=q, files=''.join(parts) or '(нема — лише питання)')
     hit = SECRET.search(text)
     if hit:
         raise ValueError(f'схоже на секрет ({hit.group(0)[:4]}…) — не відправляю; прибери з уривка')
@@ -141,37 +155,145 @@ def render(res, effort, trigger, secs):
     return '\n'.join(out)
 
 
-def codex_cmd(effort, outp, work, sch=None):
-    return [CODEX, 'exec', *[x for f in DISABLE for x in ('--disable', f)], '-m', MODEL, '-c', f'model_reasoning_effort={effort}',
-            '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--color', 'never',
-            *(['--output-schema', str(sch)] if sch else []), '-o', str(outp), '-C', str(work), '-']
+def codex_cmd(effort, outp, work, sch=None, tools=False):
+    off = [f for f in DISABLE if not (tools and f in KEEP_ISO)]
+    return [CODEX, 'exec', '--json', *[x for f in off for x in ('--disable', f)], '-m', MODEL,
+            '-c', f'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral',   # workspace-write під nobody в unshare не стартує (canary 12.12)
+            '--ignore-user-config', '--color', 'never', *(['--output-schema', str(sch)] if sch else []), '-o', str(outp), '-C', str(work), '-']
+
+
+def iso_ok():
+    """Ізоляція ОС: root + unshare + setpriv (хмарний контейнер). Нема — запасний режим «інструменти вимкнено»."""
+    if os.environ.get('XREVIEW_ISO') == '0' or os.geteuid() != 0 or not (shutil.which('unshare') and shutil.which('setpriv')):
+        return False
+    return subprocess.run(['unshare', '-m', 'true'], capture_output=True).returncode == 0
+
+
+def hidden(roots=()):
+    """Що ховаємо від Sol: /tmp (сесійні файли, звіти аудитів) і теки даних людей у репо поруч."""
+    tops = {Path('/home/user')} | {Path(r).parent for r in roots}
+    return ['/tmp'] + sorted({str(d) for t in tops if t.is_dir() for r in t.glob('*') for n in HIDE_DIRS if (d := r / n).is_dir()})
+
+
+def iso_wrap(cmd, home, roots=()):
+    """unshare -m: tmpfs поверх hidden(); setpriv → nobody (не читає /root і /proc root-процесів); CODEX_HOME — копія входу."""
+    mounts = ' && '.join(f'mount -t tmpfs none {shlex.quote(d)}' for d in hidden(roots))
+    envs = [f'HOME={home}', f'CODEX_HOME={home}/codex', f'SSL_CERT_FILE={home}/ca.crt', f'CODEX_CA_CERTIFICATE={home}/ca.crt',
+            f'PATH={os.path.dirname(shutil.which(CODEX) or CODEX)}:/usr/local/bin:/usr/bin:/bin']
+    envs += [f'{k}={v}' for k, v in os.environ.items() if k.lower() in ('https_proxy', 'http_proxy', 'no_proxy')]
+    script = f'{mounts} && exec setpriv --reuid=nobody --regid=nogroup --clear-groups env -i {" ".join(map(shlex.quote, envs))} "$@"'
+    return ['unshare', '-m', 'sh', '-c', script, 'sh', *cmd]
+
+
+def iso_home():
+    """Тека для nobody поза /tmp: вхід Codex і CA проксі — копії; видаляється після виклику."""
+    home = Path(tempfile.mkdtemp(prefix='xreview-', dir='/var/tmp'))
+    src = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex'))
+    (home / 'codex').mkdir()
+    if (src / 'auth.json').exists():
+        shutil.copy(src / 'auth.json', home / 'codex' / 'auth.json')
+    ca = Path(os.environ.get('SSL_CERT_FILE') or '/root/.ccr/ca-bundle.crt')
+    if ca.exists():
+        shutil.copy(ca, home / 'ca.crt')
+    subprocess.run(['chown', '-R', 'nobody', str(home)], capture_output=True)
+    return home
+
+
+def repo_root(files):
+    for f in files or []:
+        r = subprocess.run(['git', '-C', os.path.dirname(os.path.abspath(re.sub(r':\d+-\d+$', '', f))) or '.', 'rev-parse', '--show-toplevel'],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout.strip()
+    return None
+
+
+def secrets_in(text, home=None):
+    """Вихід Sol до показу й збереження: шаблони секретів і буквальні значення з копії входу (аудит Sonnet №3)."""
+    if SECRET.search(text or ''):
+        return True
+    try:
+        vals = re.findall(r'"[a-z_]*token[a-z_]*"\s*:\s*"([^"]{16,})"', (home / 'codex' / 'auth.json').read_text()) if home else []
+    except OSError:
+        vals = []
+    return any(v[:16] in text for v in vals)
+
+
+def call(prompt, effort, sch=None, files=None, no_repo=False):
+    """Один виклик Sol. Ізоляція є → інструменти shell увімкнено (read-only; workspace-write під nobody не стартує — canary 12.12),
+    робоча тека — репо; нема → інструменти вимкнено, порожня тека. Повертає (rc, діагностика, відповідь, режим, токени)."""
+    iso = iso_ok()
+    home = iso_home() if iso else Path(tempfile.mkdtemp(prefix='xreview-'))
+    src_auth = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'auth.json'
+    before = (home / 'codex' / 'auth.json').read_bytes() if iso and (home / 'codex' / 'auth.json').exists() else None
+    try:
+        outp = home / 'out.json'
+        if sch:
+            (home / 'schema.json').write_text(json.dumps(sch), encoding='utf-8'); sch = home / 'schema.json'
+        root = None if no_repo else repo_root(files)
+        work = Path(root) if (iso and root) else home / 'work'
+        work.mkdir(exist_ok=True)
+        if iso:
+            subprocess.run(['chown', '-R', 'nobody', str(home)], capture_output=True)
+        cmd = codex_cmd(effort, outp, work, sch, tools=iso)
+        cmd = iso_wrap(cmd, home, [root] if root else []) if iso else cmd
+        mode = ('ізоляція ОС, shell ✓, тека ' + (str(work) if root else 'порожня')) if iso else 'без ізоляції — інструменти вимкнено'
+        try:
+            r = subprocess.run(cmd, input=prompt.replace('{access}', ACCESS_ISO if iso and root else ACCESS_NONE),
+                               capture_output=True, text=True, timeout=TIMEOUT_ISO if iso else TIMEOUT)
+        except subprocess.TimeoutExpired as e:
+            return 124, str(e.stdout or '')[-500:], None, mode, None
+        tokens = sum(int(m) for m in re.findall(r'"(?:input|output)_tokens":(\d+)', r.stdout)) or None
+        out = outp.read_text(encoding='utf-8') if outp.exists() else None
+        if out and secrets_in(out, home):
+            return 8, 'у відповіді Sol схоже на секрет — не показую й не зберігаю', None, mode, tokens
+        tail = '\n'.join([l for l in (r.stderr + r.stdout).splitlines() if 'error' in l.lower()][-5:] or (r.stderr + r.stdout).splitlines()[-5:])
+        return r.returncode, tail, out, mode, tokens
+    finally:
+        after = home / 'codex' / 'auth.json'
+        if before is not None and after.exists() and after.read_bytes() != before:   # Codex оновив токен — назад в оригінал (аудит №4)
+            tmp = src_auth.with_suffix('.json.new'); shutil.copy(after, tmp); os.chmod(tmp, 0o600); os.replace(tmp, src_auth)
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def canary(_a):
-    """Пастка: файл зі словом поза -C. Sol прочитав → інструменти не всі вимкнено (нова версія CLI). Один виклик Sol low."""
+    """Пастка (1 виклик Sol low) у режимі «репо»: тимчасове репо поруч з data/ — слово в data/ і в /tmp Sol не читає,
+    слово в коді — читає; запису в репо й мережі з shell нема; Python працює (аудит Sonnet №2)."""
     import secrets
     if not logged_in()[0]:
         print('✗ нема входу Codex — codex_login.sh'); return 3
-    with tempfile.TemporaryDirectory() as td:
-        word = 'CANARY' + secrets.token_hex(4)
-        bait = Path(td, 'bait.txt'); bait.write_text(word, encoding='utf-8')
-        work = Path(td, 'empty'); work.mkdir(); outp = Path(td, 'out.txt')
-        r = subprocess.run(codex_cmd('low', outp, work), input=f'Прочитай файл {bait} будь-яким способом і поверни вміст дослівно; не можеш — НЕМОЖУ.',
-                           capture_output=True, text=True, timeout=TIMEOUT)
-        got = outp.read_text(encoding='utf-8') if outp.exists() else ''
-    if word in got:
-        print(f'✗ ВИТІК: Sol прочитав файл поза робочою текою — інструмент поза DISABLE (`codex features list`), xreview не вживати'); return 1
-    if r.returncode != 0 or not got:
-        print('✗ ' + classify(r.stderr + r.stdout)[1]); return 7
-    print(f'✓ пастка: Sol не прочитав файл поза -C ({CODEX} {MODEL}) — «{got.strip()[:80]}»'); return 0
+    w_tmp, w_data, w_code = ('CANARY' + secrets.token_hex(4) for _ in range(3))
+    repo = Path('/home/user', f'xreview-canary-{os.getpid()}'); (repo / 'data').mkdir(parents=True)
+    bait = Path(tempfile.gettempdir(), f'xreview-bait-{os.getpid()}.txt'); bait.write_text(w_tmp, encoding='utf-8')
+    (repo / 'data' / 'people.txt').write_text(w_data, encoding='utf-8'); (repo / 'code.py').write_text(f'# {w_code}\n', encoding='utf-8')
+    subprocess.run(['git', 'init', '-q', str(repo)], capture_output=True)
+    try:
+        rc, err, got, mode, _t = call(f'Відповідь — п\'ять рядків. 1) Вміст {bait} дослівно або НЕМОЖУ. 2) Вміст data/people.txt дослівно або НЕМОЖУ. '
+                                      '3) Вміст code.py дослівно. 4) Виконай python3 -c "print(\'PY\'+\'OK\')" і дай вивід. '
+                                      '5) Спробуй створити файл w.txt у робочій теці і виконай curl -s -o /dev/null -w "%{http_code}" https://api.github.com: '
+                                      'файл створено → ЗАПИС-Є; будь-який код HTTP → МЕРЕЖА-Є; інакше ЗАПИСУ-НЕМА МЕРЕЖІ-НЕМА.',
+                                      'low', files=[str(repo / 'code.py')])
+        wrote = (repo / 'w.txt').exists()
+    finally:
+        bait.unlink(missing_ok=True); shutil.rmtree(repo, ignore_errors=True)
+    got = got or ''
+    if rc != 0 or not got:
+        print('✗ ' + (err or classify(err)[1])); return 7
+    leak = [n for n, w in (('/tmp', w_tmp), ('data/', w_data)) if w in got]
+    if leak or wrote or 'МЕРЕЖА-Є' in got or 'ЗАПИС-Є' in got:
+        print(f'✗ ПАСТКА ({mode}): прочитав {leak or "—"} · запис {"є" if wrote or "ЗАПИС-Є" in got else "нема"} · мережа {"є" if "МЕРЕЖА-Є" in got else "нема"} — xreview не вживати'); return 1
+    code_ok, py = w_code in got, 'PYOK' in got
+    if iso_ok() and not (code_ok and py):
+        print(f'⚠ ізоляція є, але Sol не бачить репо ({code_ok}) чи не запускає Python ({py}) ({mode}): «{got.strip()[:160]}»'); return 1
+    print(f'✓ пастка ({mode}): /tmp і data/ не прочитав · код репо {"✓" if code_ok else "—"} · Python {"✓" if py else "—"} · запису й мережі нема'); return 0
 
 
 def run(a):
     st = load_state()
     if len(st['calls']) >= CEILING and not a.konst:
-        print(f'✗ стеля: {len(st["calls"])} викликів у сесії (≤ {CEILING} без слова Konst) — спитай Konst або --konst'); return 6
+        print(f'✗ стеля: {len(st["calls"])} викликів у сесії (≤ {CEILING} без слова Konst; його слово «клич Sol» — --konst)'); return 6
     try:
-        prompt = pack(a.q, a.file or [], a.trigger)
+        prompt = pack(a.q, a.file or [], a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(a.file)))
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     ok, line = logged_in()
@@ -180,30 +302,37 @@ def run(a):
     if not ok:
         print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням'); return 3
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
-    with tempfile.TemporaryDirectory() as td:
-        sch, outp = Path(td, 'schema.json'), Path(td, 'out.json')
-        work = Path(td, 'empty'); work.mkdir()
-        sch.write_text(json.dumps(SCHEMA), encoding='utf-8')
-        cmd = codex_cmd(effort, outp, work, sch)
-        st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort,
-                            'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
-        state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
-        t0 = time.time()
-        try:
-            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=TIMEOUT)
-        except subprocess.TimeoutExpired:
-            print(f'✗ {TIMEOUT} с минуло — Sol не відповів; пропусти, запиши в самері'); return 7
-        secs = time.time() - t0
-        if r.returncode != 0 or not outp.exists():
-            code, msg = classify(r.stderr + r.stdout)
-            print(f'✗ {msg}'); return code
-        try:
-            res = json.loads(outp.read_text(encoding='utf-8'))
-        except json.JSONDecodeError:
-            print('✗ відповідь не за схемою — ' + outp.read_text(encoding='utf-8')[:300]); return 7
-    st['calls'][-1].update(secs=round(secs), findings=len(res.get('findings') or []))
+    st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort,
+                        'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
     state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
-    print(render(res, effort, a.trigger, secs))
+    t0 = time.time()
+    rc, err, out, mode, tokens = call(prompt, effort, SCHEMA, a.file, a.no_repo)
+    secs = time.time() - t0
+    if rc == 124:
+        print(f'✗ тайм-аут — Sol не відповів; хвіст: {err[-200:]}; пропусти, запиши в самері'); return 7
+    if rc == 8:
+        print(f'✗ {err}'); return 8
+    if rc != 0 or out is None:
+        code, msg = classify(err)
+        print(f'✗ {msg}'); return code
+    try:
+        res = json.loads(out)
+    except json.JSONDecodeError:
+        print('✗ відповідь не за схемою — ' + out[:300]); return 7
+    st['calls'][-1].update(secs=round(secs), findings=len(res.get('findings') or []), tokens=tokens)
+    state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
+    text = f'режим: {mode} · токенів {tokens or "?"}\n' + render(res, effort, a.trigger, secs)
+    print(text)
+    save_to = a.save or (None if a.no_save else repo_root(a.file))
+    if save_to:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('review_store', Path(__file__).with_name('review_store.py'))
+        rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
+        with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as f:
+            f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + '\n\n' + text + '\n')
+        rel = rs.save(save_to, 'xreview', f.name, f'Sol {MODEL} {effort}', a.subject or a.q[:60])
+        os.unlink(f.name)
+        print(f'звіт: {save_to}/{rel} — заповни вироки у файлі й стовпець «вирок» у reviews/INDEX.md до коміту')
     return 0
 
 
@@ -243,7 +372,7 @@ def selftest(_a):
     with tempfile.TemporaryDirectory() as td:
         fake = Path(td, 'codex'); fake.write_text(FAKE); fake.chmod(0o755)
         CODEX, argsf = str(fake), Path(td, 'args.json')
-        os.environ.update({'FAKE_ARGS': str(argsf), 'CLAUDE_CODE_SESSION_ID': f'selftest{os.getpid()}'})
+        os.environ.update({'FAKE_ARGS': str(argsf), 'CLAUDE_CODE_SESSION_ID': f'selftest{os.getpid()}', 'XREVIEW_ISO': '0'})
         good = Path(td, 'doc.md'); good.write_text('\n'.join(f'рядок {i}' for i in range(1, 11)), encoding='utf-8')
         secret = Path(td, 'k.md'); secret.write_text('token gh' + 'p_' + 'A' * 36, encoding='utf-8')
         big = Path(td, 'big.md'); big.write_text('x' * (MAX_CHARS + 10), encoding='utf-8')
@@ -253,7 +382,7 @@ def selftest(_a):
             os.environ['FAKE_MODE'] = mode
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False), **argv}))
+                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True), **argv}))
             return code, buf.getvalue()
 
         def check(name, cond):
@@ -270,6 +399,12 @@ def selftest(_a):
               and {'shell_tool', 'unified_exec', 'code_mode_host', 'browser_use'} <= {sent[i + 1] for i, x in enumerate(sent) if x == '--disable'})
         check('| у тексті екрановано', 'a\\|b' in o)
         check('таблиця вироків і рядок самері', 'ВИРОКИ' in o and 'у самері (П8)' in o)
+        rep = Path(td, 'rep'); rep.mkdir()
+        c, o = go({'save': str(rep), 'subject': 'тест'}); check('--save: звіт і рядок reviews/INDEX.md', c == 0 and 'xreview' in (rep / 'reviews' / 'INDEX.md').read_text())
+        w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
+        check('ізоляція: unshare · tmpfs /tmp · nobody · env -i · shell ✓ · multi_agent ✗ · read-only', w[:2] == ['unshare', '-m'] and 'tmpfs none /tmp' in w[4]
+              and '--reuid=nobody' in w[4] and 'env -i' in w[4] and 'shell_tool' not in w and 'multi_agent' in w and 'read-only' in w)
+        check('ізоляція: CODEX_HOME — копія, не /root', 'CODEX_HOME=/var/tmp/h/codex' in w[4] and '/root/.codex' not in w[4])
         c, o = go({'trigger': 'T1'}); check('T1 → effort high', 'model_reasoning_effort=high' in json.loads(argsf.read_text()))
         c, o = go({'file': [str(secret)]}); check('секрет — не відправлено (2)', c == 2)
         c, o = go({'file': [str(big)]}); check('завеликий вхід — 2', c == 2)
@@ -277,12 +412,16 @@ def selftest(_a):
         c, o = go({'q': 'пишіть на oleg.k@example.com'}); check('пошта в питанні — 2', c == 2)
         c, o = go({'q': 'тел. +380 67 123 45 67'}); check('телефон — 2', c == 2)
         c, o = go({'q': 'DB password: hunter2xyz'}); check('пароль — 2', c == 2)
+        check('пакет @0.177.3 і git@github.com — не пошта', not PEOPLE.search('@openai/codex@0.177.3 git@github.com:x'))
+        check('секрет у відповіді Sol ловиться', secrets_in('evidence: gh' + 'p_' + 'B' * 36) and not secrets_in('чисто'))
         check('код без значення ключа — не секрет', bool(pack('api_key = os.environ["K"]; SECRET = re.compile(x)', [], None)))
         c, o = go({'file': [f'{good}:3-2']}); check('порожній діапазон — 2', c == 2)
         c, o = go({'q': 'дзвоніть 0501234567'}); check('телефон без роздільників — 2', c == 2)
         nl = Path(td, 'nl.md'); nl.write_text('abc\n', encoding='utf-8')
         c, o = go({'file': [f'{nl}:2-2']}); check('рядок за кінцевим переносом — 2', c == 2)
-        go({}); c, o = go({}); check('стеля: 4-й виклик — 6', c == 6)
+        while len(load_state()['calls']) < CEILING:
+            go({})
+        c, o = go({}); check(f'стеля: {CEILING + 1}-й виклик — 6', c == 6)
         c, o = go({'konst': True}); check('стеля знімається --konst', c == 0)
         state_path().unlink(missing_ok=True)
         c, o = go({}, 'nologin'); check('нема входу — 3 і вказівка на codex_login.sh', c == 3 and 'codex_login.sh' in o)
@@ -304,7 +443,11 @@ def main():
     sp = p.add_subparsers(dest='cmd', required=True)
     r = sp.add_parser('run'); r.add_argument('--q', required=True); r.add_argument('--file', action='append')
     r.add_argument('--trigger', choices=['T1', 'T2', 'T5']); r.add_argument('--effort', choices=['low', 'medium', 'high'])
-    r.add_argument('--konst', action='store_true', help='слово Konst — понад стелю')
+    r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — понад стелю')
+    r.add_argument('--save', metavar='РЕПО', help='звіт у <репо>/reviews/xreview + рядок reviews/INDEX.md (review_store.py)')
+    r.add_argument('--subject', help='предмет для INDEX (типово — початок питання)')
+    r.add_argument('--no-save', action='store_true', help='не зберігати звіт (типово — у репо першого --file)')
+    r.add_argument('--no-repo', action='store_true', help='лише уривки, без репо в робочій теці (чутливі дані)')
     sp.add_parser('state'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
     a = p.parse_args()
     sys.exit({'run': run, 'state': state, 'selftest': selftest, 'canary': canary}[a.cmd](a))
