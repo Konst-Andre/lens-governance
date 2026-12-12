@@ -9,3 +9,4 @@
 | 2026-12-12 | audit | Sonnet high (claude -p, $0,75) | каркас друга думка xreview review_store | прийнято 12 · частково 3 · відхилено 1 | `reviews/audit/2026-12-12_каркас-друга-думка-xreview-review_store.md` |
 | 2026-12-12 | audit | claude-sonnet-5-5 · high ($0,84) | MODELS.md П1 назви моделей | прийнято 3 (правка — після «так» Konst) · поза предметом відхилено 1 | `reviews/audit/2026-12-12_models-md-п1-назви-моделей.md` |
 | 2026-12-12 | audit | claude-sonnet-5-5 · high ($0,75) | дельта каркаса df11c08 setup відкат диспетчер | прийнято 10 · частково 5 — правки після «так» Konst | `reviews/audit/2026-12-12_дельта-каркаса-df11c08-setup-відкат-диспетчер.md` |
+| 2026-12-12 | audit | claude-sonnet-5-5 · high ($1,47) | каркас сесії START-1 xreview review_store | прийнято 18 · частково 2 — правки S74 р.26 і далі | `reviews/audit/2026-12-12_каркас-сесії-start-1-xreview-review_store.md` |

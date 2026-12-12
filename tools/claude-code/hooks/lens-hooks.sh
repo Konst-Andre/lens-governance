@@ -49,7 +49,9 @@ env_all() {   # $1 — ідентифікатор сесії
   # гілка попередньої сесії (fast-forward сам), «народи S<N+1>», іспит фоном. Лише справжній старт — не тести диспетчера.
   if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_START_AUTO:-1}" != 0 ]; then
     local sf; sf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/start_facts.py"
-    timeout 120 python3 "$sf" start "$root" 2>&1 < /dev/null | grep -E '^(──|✓|⚠|✗|ⓘ)' | cut -c1-400 >> "$o"
+    bad="$(timeout 120 python3 "$sf" start "$root" 2>&1 < /dev/null; echo "rc=$?")"   # аудит 3 №2: падіння й таймаут — ✗, не тиша
+    case "$bad" in *Traceback*|*rc=124) bad="✗ перший хід (start_facts) впав чи не вклався в 120 с — python3 <ядро>/tools/claude-code/start_facts.py start";; *) bad="$(printf '%s\n' "$bad" | grep -E '^(──|✓|⚠|✗|ⓘ)' | cut -c1-500)";; esac
+    [ -n "$bad" ] && printf '%s\n' "$bad" >> "$o"
   fi
   for r in "$root"/*/; do r="${r%/}"; [ -f "$r/tools/env_check.sh" ] || continue
     [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання (звірка іншого продукту) — не судимо, як handoff-remind
@@ -74,7 +76,7 @@ env_all() {   # $1 — ідентифікатор сесії
       [ -n "$bad" ] && printf '── %s · reviews ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
     done
   fi
-  [ -n "$names" ] || { rm -f "$o"; return 0; }
+  [ -n "$names" ] || [ -s "$o" ] || { rm -f "$o"; return 0; }   # аудит 3 №1: START-1 і xreview — і без env_check.sh
   awk '/^── /||!s[$0]++' "$o" > "$o.t" 2>/dev/null && mv "$o.t" "$o"   # однаковий рядок двох репо (спільний Cloudflare) — один раз
   [ -s "$o" ] || printf 'env_check: ⚠ / ✗ нема (репо:%s)\n' "$names" >> "$o"
 }

@@ -140,7 +140,7 @@ def logged_in():
     try:
         r = subprocess.run([CODEX, 'login', 'status'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
-        return None, f'codex не встановлено ({CODEX}) — хук старту продукту ставить @openai/codex'
+        return None, f'codex не встановлено ({CODEX}) — python3 <ядро>/tools/claude-code/xreview.py setup'
     except subprocess.TimeoutExpired:
         return None, 'codex login status мовчить 20 с — збій CLI, не вхід; пропусти, запиши в самері'
     except Exception as e:
@@ -331,7 +331,10 @@ def setup(_a):
     bad = load_versions()['bad']
     if not latest:   # аудит №2: збій реєстру — не тиша
         print(f'⚠ Codex: не зміг звірити версію з npm (є {have or "нічого"}) — найновішу не перевірено')
-    elif latest in bad:   # аудит №12: погану версію вдруге не ставимо
+    elif latest in bad:   # аудит №12: погану версію вдруге не ставимо; №15 (аудит 3): нема CLI — ставимо перевірену
+        good = load_versions()['good']
+        if good and have != good and (not have or have in bad) and npm_install(good)[0]:
+            have = cli_version()
         print(f'⚠ Codex: найновіша {latest} провалила пастку ({bad[latest]}) — лишаюсь на {have or "—"}')
     elif have != latest:
         ok, err = npm_install(latest)
@@ -339,7 +342,7 @@ def setup(_a):
             print(f'⚠ Codex: не встановився {latest} (є {have or "нічого"}) — {err}'); return 1
         have = cli_version()
     if not have or have == '?':
-        print('⚠ Codex: не встановлено, npm недоступний — друга думка недоступна'); return 1
+        print('⚠ Codex: не встановлено — друга думка недоступна (npm i -g @openai/codex@<good з xreview_versions.json>)'); return 1
     ok, line = logged_in()
     model = newest(FAMILY)
     if ok is None:   # аудит №3: CLI мовчить — не «нема входу», код Konst не шлемо

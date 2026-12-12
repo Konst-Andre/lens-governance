@@ -20,7 +20,7 @@ KERNEL = Path(__file__).resolve().parents[2]
 SUMMARY = re.compile(r'^(?P<pre>.+_S)(?P<n>\d+)_(?P<tag>[^/]+)\.md$')
 BRANCH = re.compile(r'Гілка харнеса — `([^`]+)`')
 SID = re.compile(r'`session_(\w+)`')
-EXAM = ('claude-haiku-5-5', 'medium', '≤ $0,44')
+EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
 START_MAX = 8          # рядків стартового: шаблон — 4, запас на «Чекає Konst» і продуктове
 MACHINE = {'env_check.sh': 'гейти старту кличе диспетчер', 'ls-remote': 'гілки звіряє start_facts', 'handoff_exam.py run': 'іспит запускає start_facts',
            'xreview.py state': 'Codex звіряє xreview setup', 'git mv': 'витіснення самері називає start_facts', 'codex_login.sh': 'вхід Codex називає xreview setup'}
@@ -51,15 +51,20 @@ def branch_facts(repo, prev):
     cur = git(repo, 'branch', '--show-current').stdout.strip()
     if not prev or prev == cur:
         return []
-    if git(repo, 'fetch', '-q', 'origin', prev).returncode:
-        return [f'ⓘ гілки попередньої сесії `{prev}` на origin нема — звіряти нема з чим']
+    if cur in ('', 'main', 'master'):   # аудит Sonnet 12.12 №19: main = деплой, detached — не перемотуємо
+        return [f'⚠ гілка харнеса «{cur or "detached"}» — не перемотую; попередня — `{prev}`']
+    fr = git(repo, 'fetch', '-q', 'origin', prev)
+    if fr.returncode:   # №3: «нема на origin» ≠ збій мережі
+        if "couldn't find remote ref" in fr.stderr:
+            return [f'ⓘ гілки попередньої сесії `{prev}` на origin нема — звіряти нема з чим']
+        return [f'⚠ git fetch `{prev}` не вдався ({(fr.stderr.strip() or "тайм-аут")[:80]}) — звір руками: git fetch origin {prev}']
     head, other = git(repo, 'rev-parse', 'HEAD').stdout.strip(), git(repo, 'rev-parse', 'FETCH_HEAD').stdout.strip()
     if head == other:
         return [f'✓ гілка харнеса `{cur}` ≡ `{prev}`']
     anc = lambda a, b: git(repo, 'merge-base', '--is-ancestor', a, b).returncode == 0
     n = git(repo, 'rev-list', '--count', f'{head}..{other}').stdout.strip()
     if anc(head, other):
-        if git(repo, 'status', '--porcelain').stdout.strip():
+        if git(repo, 'status', '--porcelain', '--untracked-files=no').stdout.strip():
             return [f'⚠ гілка харнеса позаду `{prev}` на {n} — дерево брудне, fast-forward руками: git merge --ff-only origin/{prev}']
         ok = git(repo, 'merge', '--ff-only', '-q', other).returncode == 0
         return [f'✓ гілку харнеса `{cur}` перемотано до `{prev}` ({n} комітів, {other[:7]}; main не чіпав) — push з першим комітом' if ok
@@ -74,10 +79,11 @@ def repo_facts(repo, sid):
     ss = summaries(repo)
     if not ss:
         return [], False
-    n, f = ss[-1]
-    head = f.read_text(encoding='utf-8', errors='replace')[:3000]
-    prev = BRANCH.search(head); was = SID.search(head)
+    head = ss[-1][1].read_text(encoding='utf-8', errors='replace')[:3000]
+    prev = BRANCH.search(head)
     lines = branch_facts(repo, prev.group(1) if prev else '')
+    ss = summaries(repo); n, f = ss[-1]   # №4 (а): після fast-forward самері могло стати новішим
+    head = f.read_text(encoding='utf-8', errors='replace')[:3000]; was = SID.search(head)
     new = bool(sid) and not (was and was.group(1) == sid)
     if new:
         m = SUMMARY.match(f.name); nxt = f'sessions/{m["pre"]}{n + 1}_<ТЕМА>.md'
@@ -92,13 +98,16 @@ def start(root, launch=True):
     for r in sorted(Path(root).iterdir()):
         if not (r / '.git').exists() or (r / '.git' / 'lens-readonly').exists():
             continue
-        ls, nw = repo_facts(r, sid)
+        try:   # №2: збій одного репо — ✗ рядком, не тиша для всіх
+            ls, nw = repo_facts(r, sid)
+        except Exception as e:
+            ls, nw = [f'✗ перший хід не порахувався: {type(e).__name__}: {str(e)[:120]} — python3 <ядро>/tools/claude-code/start_facts.py start'], False
         new |= nw
         if ls: out.append(f'── {r.name} · перший хід ──'); out += ls
     if new and os.environ.get('LENS_EXAM_AUTO', '1') != '0':
         log = Path(tempfile.gettempdir(), f'lens-exam-auto-{sid or "nosid"}.txt')
         if launch:
-            subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', 'haiku', '--effort', EXAM[1]],
+            subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]} · знімок HEAD до коміту народження; '
                    f'вивід — {log}; далі вироки: handoff_exam.py verdict')
@@ -165,14 +174,19 @@ def selftest():
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_AAA'
             out = start(Path(td, 'root'), launch=False)
             t('та сама сесія (resume) — ні народження, ні іспиту', not any('народи' in l or 'іспит' in l for l in out))
-            sh(r, 'git', 'reset', '-q', '--hard', 'main'); (r / 'y.txt').write_text('2'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_CCC'
+            sh(r, 'git', 'reset', '-q', '--hard', 'main'); (r / 'CLAUDE.md').write_text('брудно'); (r / 'u.txt').write_text('неіндексований — не бруд'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_CCC'
             out = start(Path(td, 'root'), launch=False)
             t('брудне дерево — не перемотує, ⚠ руками', any('дерево брудне' in l for l in out) and not (r / 'x.txt').exists())
             os.environ['LENS_EXAM_AUTO'] = '0'; out = start(Path(td, 'root'), launch=False); os.environ.pop('LENS_EXAM_AUTO')
             t('вимикач LENS_EXAM_AUTO=0 — без іспиту', not any('іспит' in l for l in out))
-            (r / 'y.txt').unlink(); (r / 'z.txt').write_text('3'); sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 'z')
+            sh(r, 'git', 'checkout', '-q', 'CLAUDE.md'); (r / 'z.txt').write_text('3'); sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 'z')
             out = start(Path(td, 'root'), launch=False)
             t('розійшлись — ⚠, нічого не робить', any('розійшлись' in l for l in out))
+            sh(r, 'git', 'checkout', '-q', 'main'); out = start(Path(td, 'root'), launch=False)
+            t('харнес на main — не перемотує (main = деплой)', any('не перемотую' in l for l in out))
+            g = globals()['repo_facts']; globals()['repo_facts'] = lambda *a: 1 / 0
+            out = start(Path(td, 'root'), launch=False); globals()['repo_facts'] = g
+            t('збій репо — ✗ рядком, не тиша', any(l.startswith('✗ перший хід') for l in out))
         finally:
             os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
             if keep: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = keep
