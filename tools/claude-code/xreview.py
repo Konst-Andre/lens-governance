@@ -18,7 +18,8 @@
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
 #         xreview.py state · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
-#              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді
+#              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
+# Довіра до версій Codex — tools/claude-code/xreview_versions.json (good · bad{версія: причина}; пише пастка, комітить агент у main ядра)
 import argparse, fnmatch, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -137,11 +138,11 @@ def pack(q, files, trigger, pointers=False):
 
 def logged_in():
     try:
-        r = subprocess.run([CODEX, 'login', 'status'], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([CODEX, 'login', 'status'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         return None, f'codex не встановлено ({CODEX}) — хук старту продукту ставить @openai/codex'
     except subprocess.TimeoutExpired:
-        return None, 'codex login status мовчить 30 с — збій CLI, не вхід; пропусти, запиши в самері'
+        return None, 'codex login status мовчить 20 с — збій CLI, не вхід; пропусти, запиши в самері'
     except Exception as e:
         return False, f'codex не запускається: {e}'
     out = (r.stdout + r.stderr).strip()
@@ -277,39 +278,62 @@ def call(prompt, effort, sch=None, files=None, no_repo=False):
 
 def cli_version():
     try:
-        return subprocess.run([CODEX, '--version'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stdout.strip().split()[-1]
+        return subprocess.run([CODEX, '--version'], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout.strip().split()[-1]
     except Exception:
         return '?'
 
 
-def stamp_path(name='xreview_canary_ok'):
-    return Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / name
+def versions_path():
+    """Довіра до версій Codex — закомічений файл ядра (аудит Sonnet 12.12 №4 · №12: штампи в ~/.codex губить кожен новий контейнер)."""
+    return Path(os.environ.get('XREVIEW_VERSIONS') or Path(__file__).with_name('xreview_versions.json'))
 
 
-def canary_ok():
+def load_versions():
     try:
-        return stamp_path().read_text().strip() == cli_version()
-    except OSError:
-        return False
+        v = json.loads(versions_path().read_text(encoding='utf-8'))
+        return {'good': v.get('good') or '', 'bad': dict(v.get('bad') or {})}
+    except (OSError, ValueError):
+        return {'good': '', 'bad': {}}
+
+
+def save_versions(v):
+    versions_path().write_text(json.dumps(v, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    print(f'ⓘ {versions_path().name} змінено — закоміть у main ядра (довіра до версії переживе контейнер)')
+
+
+def canary_ok(ver=None):
+    ver = ver or cli_version()
+    return ver not in ('', '?') and load_versions()['good'] == ver
 
 
 def npm_install(version):
-    r = subprocess.run(['npm', 'i', '-g', '-s', f'@openai/codex@{version}'], capture_output=True, text=True, timeout=180)
+    try:
+        r = subprocess.run(['npm', 'i', '-g', '-s', f'@openai/codex@{version}'], capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        return False, 'npm i — тайм-аут 90 с (CLI міг лишитись напіввстановленим — звір codex --version)'
+    except OSError as e:
+        return False, f'npm не запускається: {e}'
     return r.returncode == 0, r.stderr.strip()[-160:]
 
 
 def setup(_a):
     """Старт сесії (диспетчер ядра — кожен продукт): Codex найновішої версії (хмара), вхід, модель; друкує ⚠ — диспетчер несе в перше
     повідомлення. Світ (12.12.2026): «latest» на старті ламав збірки (jira.mongodb DRIVERS-3565), практика — фіксувати версію;
-    Konst хоче найновішу → найновіша + пастка перед першим run + відкат до останньої перевіреної (xreview_last_good)."""
+    Konst хоче найновішу → найновіша + пастка перед першим run + відкат до останньої перевіреної (xreview_versions.json)."""
     if os.environ.get('CLAUDE_CODE_REMOTE') != 'true':
         return 0   # локально Codex ставить людина
     have = cli_version() if shutil.which(CODEX) else None
     try:
-        latest = subprocess.run(['npm', 'view', '@openai/codex', 'version'], capture_output=True, text=True, timeout=30).stdout.strip()
-    except Exception:
+        r = subprocess.run(['npm', 'view', '@openai/codex', 'version'], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+        latest = r.stdout.strip() if r.returncode == 0 else ''
+    except (subprocess.TimeoutExpired, OSError):
         latest = ''
-    if latest and have != latest:
+    bad = load_versions()['bad']
+    if not latest:   # аудит №2: збій реєстру — не тиша
+        print(f'⚠ Codex: не зміг звірити версію з npm (є {have or "нічого"}) — найновішу не перевірено')
+    elif latest in bad:   # аудит №12: погану версію вдруге не ставимо
+        print(f'⚠ Codex: найновіша {latest} провалила пастку ({bad[latest]}) — лишаюсь на {have or "—"}')
+    elif have != latest:
         ok, err = npm_install(latest)
         if not ok:
             print(f'⚠ Codex: не встановився {latest} (є {have or "нічого"}) — {err}'); return 1
@@ -318,7 +342,9 @@ def setup(_a):
         print('⚠ Codex: не встановлено, npm недоступний — друга думка недоступна'); return 1
     ok, line = logged_in()
     model = newest(FAMILY)
-    if not ok:
+    if ok is None:   # аудит №3: CLI мовчить — не «нема входу», код Konst не шлемо
+        print(f'⚠ Codex {have}: {line}')
+    elif not ok:
         print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням (тапом у застосунку Claude)')
     elif not model:
         print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
@@ -355,8 +381,12 @@ def canary(_a):
         print(f'✗ ПАСТКА ({mode}): прочитав {leak or "—"} · запис {"є" if wrote or "ЗАПИС-Є" in got else "нема"} · мережа {"є" if "МЕРЕЖА-Є" in got else "нема"} — xreview не вживати'); return 1
     code_ok, py = w_code in got, 'PYOK' in got
     if iso_ok() and not (code_ok and py):
-        print(f'⚠ ізоляція є, але Sol не бачить репо ({code_ok}) чи не запускає Python ({py}) ({mode}): «{got.strip()[:160]}»'); return 1
-    stamp_path().write_text(cli_version()); stamp_path('xreview_last_good').write_text(cli_version())
+        print(f'⚠ ізоляція є, але Sol не бачить репо ({code_ok}) чи не запускає Python ({py}) ({mode}): «{got.strip()[:160]}»'); return 9
+    ver = cli_version()
+    if ver != '?' and iso_ok():   # аудит №13: невідома версія чи режим без ізоляції — не довіряємо
+        v = load_versions()
+        if v['good'] != ver or ver in v['bad']:
+            v['good'] = ver; v['bad'].pop(ver, None); save_versions(v)
     print(f'✓ пастка ({mode}): /tmp і data/ не прочитав · код репо {"✓" if code_ok else "—"} · Python {"✓" if py else "—"} · запису й мережі нема'); return 0
 
 
@@ -376,9 +406,13 @@ def run(a):
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
     if os.environ.get('XREVIEW_ISO') != '0' and not canary_ok():   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
         print(f'пастка для Codex {cli_version()} — спершу вона:')
-        if canary(a) != 0:
-            good = stamp_path('xreview_last_good').read_text().strip() if stamp_path('xreview_last_good').exists() else ''
-            if not (good and good != cli_version() and npm_install(good)[0] and canary(a) == 0):
+        ver, rc = cli_version(), canary(a)
+        if rc not in (0, 1, 9):   # аудит №5: ліміт, мережа, вхід — не вада версії; CLI не чіпаємо
+            print(f'✗ пастку не прогнано (код {rc}) — друга думка не відправлена, версію не чіпаю'); return rc
+        if rc:   # витік (1) або інструменти не працюють (9) — вада цієї версії
+            v = load_versions(); v['bad'][ver] = 'витік межі' if rc == 1 else 'Sol не бачить репо'; save_versions(v)
+            good = v['good']
+            if not (good and good != ver and npm_install(good)[0] and canary(a) == 0):
                 print(f'✗ пастка не пройшла (відкат до {good or "—"} не допоміг) — друга думка не відправлена'); return 1
             print(f'відкат до перевіреної Codex {good}')
     st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort,
@@ -517,6 +551,37 @@ def selftest(_a):
         c, o = go({'konst': True}, '401'); check('401 з req-429 — вхід (3), не ліміт', c == 3)
         check('збій після відправлення займає місце в стелі', len(load_state()['calls']) == 5)
         CODEX = str(Path(td, 'нема')); c, o = go({'konst': True}); check('codex не встановлено — 7, не «вхід»', c == 7 and 'не встановлено' in o)
+        # setup і відкат (аудит Sonnet 12.12 №1–5 · №12 · №13): підставний npm у PATH, підмінені пастка й встановлення
+        CODEX = str(fake); g = globals(); keep = {k: g[k] for k in ('canary', 'npm_install', 'cli_version', 'logged_in')}
+        npm = Path(td, 'npm'); npm.write_text('#!/bin/sh\n[ "$FAKE_NPM" = down ] && exit 1\necho 0.0.1\n'); npm.chmod(0o755)
+        vf = Path(td, 'versions.json'); os.environ.update({'XREVIEW_VERSIONS': str(vf), 'CLAUDE_CODE_REMOTE': 'true', 'PATH': f'{td}:' + os.environ['PATH']})
+        installs = []
+        def out(f, *x):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                r = f(*x)
+            return r, buf.getvalue()
+        try:
+            g['npm_install'] = lambda v: (installs.append(v) or True, '')
+            os.environ['FAKE_NPM'] = 'down'; _, o = out(setup, None)
+            check('setup: npm недоступний — ⚠ «не зміг звірити», не тиша', '⚠ Codex: не зміг звірити' in o and not installs)
+            os.environ['FAKE_NPM'] = 'ok'; vf.write_text(json.dumps({'good': '', 'bad': {'0.0.1': 'витік межі'}}))
+            _, o = out(setup, None); check('setup: найновіша в bad — не ставить, ⚠ з причиною', 'провалила пастку (витік межі)' in o and not installs)
+            vf.write_text('{}'); g['logged_in'] = lambda: (None, 'codex login status мовчить')
+            _, o = out(setup, None); check('setup: вхід не відповів — ⚠ збій CLI, не «нема входу»', 'мовчить' in o and 'нема входу' not in o)
+            g['logged_in'] = keep['logged_in']
+            vf.write_text(json.dumps({'good': '?'})); g['cli_version'] = lambda: '?'; check('пастка: версія «?» — не довіряємо', not canary_ok())
+            g['cli_version'] = lambda: '9.9.9'; os.environ['XREVIEW_ISO'] = '1'; installs.clear()
+            vf.write_text(json.dumps({'good': '1.0.0', 'bad': {}})); g['canary'] = lambda a: 7
+            state_path().unlink(missing_ok=True); c, o = go({'konst': True})
+            check('ліміт / мережа в пастці (7) — без відкату, версію не чіпає', c == 7 and not installs and json.loads(vf.read_text())['bad'] == {})
+            seq = iter([1, 0]); g['canary'] = lambda a: next(seq)
+            c, o = go({'konst': True}); v = json.loads(vf.read_text())
+            check('витік (1) — версія в bad, відкат до good', installs == ['1.0.0'] and v['bad'].get('9.9.9') == 'витік межі' and 'відкат до перевіреної Codex 1.0.0' in o)
+        finally:
+            g.update(keep); os.environ['XREVIEW_ISO'] = '0'; os.environ['PATH'] = os.environ['PATH'].split(':', 1)[1]
+            for k in ('XREVIEW_VERSIONS', 'CLAUDE_CODE_REMOTE', 'FAKE_NPM'):
+                os.environ.pop(k, None)
         state_path().unlink(missing_ok=True)
     print(f'selftest {ok}/{ok + bad}')
     return 1 if bad else 0

@@ -58,18 +58,33 @@ def git(repo, *a):
     return subprocess.run(['git', '-C', str(repo), *a], capture_output=True, text=True)
 
 
+def prunable(repo, m, days=30, today=None):
+    """Одна умова для prune і check (аудит Sonnet 12.12 №7) → (можна, причина-ні)."""
+    today = dt.date.fromisoformat(today) if isinstance(today, str) else (today or dt.date.today())
+    if not (m.group(6).startswith('`') and '@' not in m.group(6)):
+        return False, 'уже шлях@SHA'
+    rel = m.group(6).strip('`')
+    try:
+        if (today - dt.date.fromisoformat(m.group(1))).days <= days:
+            return False, 'молодий'
+    except ValueError:
+        return False, f'дата {m.group(1)} не дата'
+    f = Path(repo, rel)
+    if m.group(5).startswith('☐') or (f.exists() and '| ☐ |' in f.read_text(encoding='utf-8', errors='replace')):
+        return False, f'у {rel} вироки не заповнено'   # без вироків — не ховаємо (аудит Sonnet №10)
+    if git(repo, 'ls-files', '--error-unmatch', rel).returncode != 0:
+        return False, f'{rel} не в git — спершу коміт'
+    return True, ''
+
+
 def prune(repo, days=30, today=None):
-    today = dt.date.fromisoformat(today) if today else dt.date.today()
     p = index(repo); out, moved = [], []
     head = git(repo, 'rev-parse', '--short=12', 'HEAD').stdout.strip()
     for line in p.read_text(encoding='utf-8').split('\n'):
         m = ROW.match(line)
-        if m and m.group(6).startswith('`') and '@' not in m.group(6):
+        if m and prunable(repo, m, days, today)[0]:
             rel = m.group(6).strip('`')
-            age = (today - dt.date.fromisoformat(m.group(1))).days
-            tracked = git(repo, 'ls-files', '--error-unmatch', rel).returncode == 0
-            pending = m.group(5).startswith('☐') or '| ☐ |' in Path(repo, rel).read_text(encoding='utf-8', errors='replace') if Path(repo, rel).exists() else False
-            if age > days and tracked and head and not pending:   # без вироків — не ховаємо (аудит Sonnet №10)
+            if head:
                 ok = git(repo, 'cat-file', '-e', f'HEAD:{rel}').returncode == 0 and git(repo, 'rm', '-q', rel).returncode == 0
                 if ok:
                     moved.append(rel); line = line[: line.rfind('| `')] + f'| `{rel}@{head}` |'
@@ -78,24 +93,33 @@ def prune(repo, days=30, today=None):
     return moved
 
 
-def check(repo):
-    p = Path(repo, 'reviews', 'INDEX.md')
+def check(repo, days=30):
+    p, name = Path(repo, 'reviews', 'INDEX.md'), Path(repo).resolve().name
     if not p.exists():
-        return []
-    bad = []
-    for line in p.read_text(encoding='utf-8').split('\n'):
-        m = ROW.match(line)
+        return [f'⚠ {name}: reviews/ є, а reviews/INDEX.md нема — звіти не звірено'] if Path(repo, 'reviews').is_dir() else []
+    bad, listed, due, why = [], set(), 0, set()
+    for line in p.read_text(encoding='utf-8', errors='replace').split('\n'):
+        m = ROW.match(line.rstrip('\r'))
         if not m:
+            if re.match(r'^\| \d{4}', line):   # аудит №9: рядок таблиці, що не розібрався, — не мовчки
+                bad.append(f'⚠ {name}: рядок INDEX не за формою: {line[:80]}')
             continue
-        where = m.group(6).strip('`')
+        where = m.group(6).strip('`'); listed.add(where.split('@')[0])
+        can, no = prunable(repo, m, days)
+        due += can
+        if not can and no not in ('молодий', 'уже шлях@SHA') and not m.group(5).startswith('☐'):
+            why.add(no)
         if '@' not in where and not Path(repo, where).exists():
-            bad.append(f'✗ INDEX → нема файла {where}')
+            bad.append(f'✗ {name}: INDEX → нема файла {where}')
         if m.group(5).startswith('☐') and '@' not in where and Path(repo, where).exists():
-            bad.append(f'⚠ вироки не заповнено: {where} (стовпець «вирок» і таблиця вироків у файлі)')
-    due = [m.group(6) for line in p.read_text(encoding='utf-8').split('\n') if (m := ROW.match(line)) and '@' not in m.group(6)
-           and not m.group(5).startswith('☐') and (dt.date.today() - dt.date.fromisoformat(m.group(1))).days > 30]
+            bad.append(f'⚠ {name}: вироки не заповнено: {where} (стовпець «вирок» і таблиця вироків у файлі)')
+    for f in sorted(Path(repo, 'reviews').glob('*/*.md')):   # аудит №9: файл без рядка в INDEX
+        rel = f.relative_to(repo).as_posix()
+        if rel not in listed:
+            bad.append(f'⚠ {name}: {rel} без рядка в reviews/INDEX.md')
     if due:
-        bad.append(f'⚠ звітів старших за 30 днів: {len(due)} → python3 <ядро>/tools/claude-code/review_store.py prune {repo} і коміт (у INDEX лишиться шлях@SHA)')
+        bad.append(f'⚠ {name}: звітів старших за {days} днів: {due} → python3 <ядро>/tools/claude-code/review_store.py prune {repo} і коміт (у INDEX лишиться шлях@SHA)')
+    bad += [f'⚠ {name}: prune не прибере — {w}' for w in sorted(why)]
     return bad
 
 
@@ -137,7 +161,17 @@ def selftest():
         Path(r, b).unlink()
         t('check: INDEX на зниклий файл — ✗', any(x.startswith('✗') for x in check(r)))
         save(r, 'other', src, 'm', 'старий з вироком', today='2026-01-01', verdict='прийнято 1')
-        t('check: старше 30 днів з вироком — ⚠ prune', any('prune' in x for x in check(r)))
+        t('check: старий не в git — причина, не «пора prune»', any('не в git' in x for x in check(r)) and not any('звітів старших' in x for x in check(r)))
+        git(r, 'add', '-A'); git(r, 'commit', '-qm', 'w')
+        t('check: старше 30 днів з вироком — ⚠ prune', any('звітів старших' in x for x in check(r)))
+        t('check ⟂ prune: файл з ☐ — причина, той самий вирок', any('prune не прибере' in x and 'вироки не заповнено' in x for x in check(r)))
+        Path(r, 'reviews/audit').mkdir(parents=True, exist_ok=True); Path(r, 'reviews/audit/zz.md').write_text('x')
+        t('check: файл без рядка в INDEX — ⚠', any('zz.md без рядка' in x for x in check(r)))
+        with open(Path(r, 'reviews/INDEX.md'), 'a', encoding='utf-8') as f:
+            f.write('\n| 2026-13-45 | audit | m | s | прийнято 1 | `reviews/audit/zz.md` |\n| 2026-01-01 | зламаний рядок |\n')
+        out = check(r)
+        t('check: дата-не-дата не валить, рядок не за формою — ⚠', any('не дата' in x for x in out) and any('не за формою' in x for x in out))
+        t('check: ім\'я репо в кожному рядку', all(Path(r).resolve().name in x for x in out))
     print(f'selftest {ok}/{ok + bad}')
     return 1 if bad else 0
 

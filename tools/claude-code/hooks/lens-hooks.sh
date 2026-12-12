@@ -54,13 +54,17 @@ env_all() {   # $1 — ідентифікатор сесії
   done
   # Друга думка й звіти моделей (XMODEL-1, Konst S74 12.12.2026: «щоб інший продукт при старті сам звірив, чого бракує, і довстановив»):
   # xreview.py setup — Codex найновіший у хмарі, вхід, модель (⚠ → у перше повідомлення); review_store.py check — reviews/ кожного репо.
-  # Лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT); стеля 200 с з 600 гачка.
+  # Лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT); стеля 150 с з 600 гачка (таймаути setup усередині: 15 + 90 + 15 + 20).
+  # Traceback чи вбивство таймаутом — рядок ✗, не тиша (аудит Sonnet 12.12 №1 · №10).
   if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then
     local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-    bad="$(timeout 200 python3 "$k/tools/claude-code/xreview.py" setup 2>&1 < /dev/null | grep -E '^⚠|^✗' | cut -c1-300)"
+    bad="$(timeout 150 python3 "$k/tools/claude-code/xreview.py" setup 2>&1 < /dev/null; echo "rc=$?")"
+    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗' | cut -c1-300)";; esac
     [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
-    for r in "$root"/*/; do r="${r%/}"; [ -f "$r/reviews/INDEX.md" ] || continue
-      bad="$(python3 "$k/tools/claude-code/review_store.py" check "$r" 2>&1 | grep -E '^⚠|^✗' | cut -c1-300)"
+    for r in "$root"/*/; do r="${r%/}"; [ -d "$r/reviews" ] || continue
+      [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання — як env_check вище (аудит №8)
+      bad="$(timeout 30 python3 "$k/tools/claude-code/review_store.py" check "$r" 2>&1 < /dev/null; echo "rc=$?")"
+      case "$bad" in *Traceback*|*rc=124) bad="✗ review_store check впав — python3 <ядро>/tools/claude-code/review_store.py check $r";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗' | cut -c1-300)";; esac
       [ -n "$bad" ] && printf '── %s · reviews ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
     done
   fi
