@@ -104,13 +104,19 @@ def start(root, launch=True):
             ls, nw = [f'✗ перший хід не порахувався: {type(e).__name__}: {str(e)[:120]} — python3 <ядро>/tools/claude-code/start_facts.py start'], False
         new |= nw
         if ls: out.append(f'── {r.name} · перший хід ──'); out += ls
-    if new and os.environ.get('LENS_EXAM_AUTO', '1') != '0':
+    warn = any(l.startswith(('⚠', '✗')) and 'народи' not in l for l in out)   # «народи» — дія агента, не вада гілки
+    if new and warn:   # аудит 3 №6: гілка не звірена — іспит дав би хибні «незрозуміло»
+        out.append('ⓘ іспит не запущено: спершу ⚠ гілки вище; тоді python3 <ядро>/tools/claude-code/handoff_exam.py run')
+    elif new and os.environ.get('LENS_EXAM_AUTO', '1') != '0':
         log = Path(tempfile.gettempdir(), f'lens-exam-auto-{sid or "nosid"}.txt')
+        if log.exists():   # №6: замок — іспит цієї сесії вже запущено
+            return out + [f'ⓘ іспит цієї сесії вже запущено — {log}; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
         if launch:
             subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]} · знімок HEAD до коміту народження; '
-                   f'вивід — {log}; далі вироки: handoff_exam.py verdict')
+                   f'вивід — {log} (порожній, доки йде; готово — рядок «іспит … незрозуміло N»); сам `run` не кличеш; '
+                   f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` чому»>')
     return out
 
 
@@ -170,6 +176,7 @@ def selftest():
             t('позаду й дерево чисте — fast-forward сам', any('перемотано до `claude/old`' in l for l in out) and (r / 'x.txt').exists())
             t('main не чіпає', git(r, 'rev-parse', 'main').stdout == git(r, 'rev-parse', 'origin/main').stdout)
             t('нова сесія — «народи S8» і витіснення S6', any('народи S8' in l and 'S6_Z.md' in l for l in out))
+            t('рядок іспиту — команда стану й вироків', any('handoff_exam.py state' in l and 'verdict' in l for l in out))
             t('нова сесія — іспит з моделлю й ціною в рядку', any('іспит нового агента запущено машиною: claude-haiku-5-5 · medium' in l for l in out))
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_AAA'
             out = start(Path(td, 'root'), launch=False)
@@ -177,8 +184,9 @@ def selftest():
             sh(r, 'git', 'reset', '-q', '--hard', 'main'); (r / 'CLAUDE.md').write_text('брудно'); (r / 'u.txt').write_text('неіндексований — не бруд'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_CCC'
             out = start(Path(td, 'root'), launch=False)
             t('брудне дерево — не перемотує, ⚠ руками', any('дерево брудне' in l for l in out) and not (r / 'x.txt').exists())
+            t('⚠ гілки — іспит не запускає (хибні «незрозуміло»)', any('іспит не запущено' in l for l in out) and not any('запущено машиною' in l for l in out))
             os.environ['LENS_EXAM_AUTO'] = '0'; out = start(Path(td, 'root'), launch=False); os.environ.pop('LENS_EXAM_AUTO')
-            t('вимикач LENS_EXAM_AUTO=0 — без іспиту', not any('іспит' in l for l in out))
+            t('вимикач LENS_EXAM_AUTO=0 — без іспиту', not any('запущено машиною' in l for l in out))
             sh(r, 'git', 'checkout', '-q', 'CLAUDE.md'); (r / 'z.txt').write_text('3'); sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 'z')
             out = start(Path(td, 'root'), launch=False)
             t('розійшлись — ⚠, нічого не робить', any('розійшлись' in l for l in out))
