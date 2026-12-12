@@ -82,7 +82,7 @@ M10_DAYS, M11_DAYS = 14, 180
 
 def files(root):
     out = subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files', '*.md'], cwd=root, capture_output=True, text=True).stdout.split()
-    return [f for f in out if not f.startswith('archive/') and '/journal/' not in '/' + f]   # journal/ — архів ротації журналу гачків, читається грепом (18.10.2026: 73 КБ дало хибне M3)
+    return [f for f in out if not f.startswith(('archive/', 'reviews/')) and '/journal/' not in '/' + f]   # reviews/ — звіти моделей (review_store.py), не документи   # journal/ — архів ротації журналу гачків, читається грепом (18.10.2026: 73 КБ дало хибне M3)
 
 
 def scan(root):
@@ -136,7 +136,7 @@ def head_versions(root):
     Архів, самері, журнали — не судяться."""
     out = []
     for f in files(root):
-        if not f.endswith('.md') or f.startswith(('archive/', 'sessions/', 'docs/summary/')) or '/journal/' in f or re.search(r'(?i)HISTORY|CHANGELOG', f): continue
+        if not f.endswith('.md') or f.startswith(('archive/', 'sessions/', 'docs/summary/', 'reviews/')) or '/journal/' in f or re.search(r'(?i)HISTORY|CHANGELOG', f): continue
         head = []
         try:
             for ln in open(os.path.join(root, f), encoding='utf-8', errors='replace'):
@@ -201,7 +201,7 @@ def copies(root):
 # в REPO_FRAME.md і CLAUDE_CODE.md знайшов лише аудит за $25. Тепер — кожен документ репо (.md з git ls-files), крім знімків і журналів, де цитата — норма.
 # Практика: mdsmith MDS037 (pkg.go.dev/github.com/jeduden/mdsmith, 04.2026; звірено 13.11.2026) — ті самі 5-слівні шматки з нормалізацією; MinHash / LSH не беремо
 # (корпус малий, прохід 0,2 с), поріг «80 % абзацу» — теж ні: шукаємо дослівний фрагмент ≥ 8 слів усередині різних рядків, не абзац-двійник.
-SNAP = re.compile(r'(^|/)(archive|sessions|node_modules|\.audit_tmp|site|docs/(summary|audit|fab|e2e)|hooks/journal)/'   # історія · звіти · дані Олі
+SNAP = re.compile(r'(^|/)(archive|reviews|sessions|node_modules|\.audit_tmp|site|docs/(summary|audit|fab|e2e)|hooks/journal)/'   # історія · звіти · дані Олі
                   r'|(AUDIT|DECISIONS|CHERGA|HOOK_JOURNAL|_HISTORY|_INDEX|_delta_running)[^/]*\.md$|SUMMARY|summary'
                   r'|20\d\d-\d\d-\d\d|(^|/)review_v\d+\.md$')   # дата в імені — знімок дня, не правило; review_vN — нотатки огляду примірки
 def _docs(root):
@@ -322,7 +322,7 @@ def hook_rows(root):
 def orphan_tools(root):
     """M9: прилад (tools/ · .claude/ · .github/), про який не каже жоден живий .md — ім'я без розширення."""
     ls = subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files', 'tools', '.claude', '.github'], cwd=root, capture_output=True, text=True).stdout.split('\n')
-    tl = [f for f in ls if f and not f.endswith('.md') and '__pycache__' not in f and '/journal/' not in f and not f.startswith('archive/')]
+    tl = [f for f in ls if f and not f.endswith('.md') and '__pycache__' not in f and '/journal/' not in f and not f.startswith(('archive/', 'reviews/'))]
     if not tl: return []
     text = '\n'.join(open(os.path.join(root, f), encoding='utf-8', errors='replace').read() for f in files(root) if os.path.isfile(os.path.join(root, f)))
     return [('M9', f, 'про прилад не каже жоден живий документ — рядок у карту репо (REPO_LAYOUT / CLAUDE_CODE.md), або в archive/')
@@ -370,7 +370,7 @@ def queue_ceiling(root):
     return out
 
 
-M5_HIST = re.compile(r'(^|/)(archive|sessions|summary|journal)/|DECISIONS|AUDIT|HOOK_JOURNAL|ADOPTIONS|FINDINGS|ARCHIVE_INDEX')
+M5_HIST = re.compile(r'(^|/)(archive|reviews|sessions|summary|journal)/|DECISIONS|AUDIT|HOOK_JOURNAL|ADOPTIONS|FINDINGS|ARCHIVE_INDEX')
 M5_SECT = re.compile(r'(?i)переїзд|старий|старі|істор|було|history')
 M5_PLAN = re.compile(r'\s*\((?:буде|ще нема|створить|planned)', re.I)   # позначка запланованого файла одразу після шляху
 M5_PATH = re.compile(r'^[\w.-]+(/[\w.-]+)+\.(md|js|mjs|py|sh|html|json|toml|yml|yaml|css|txt)$')
