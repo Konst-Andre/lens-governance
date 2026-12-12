@@ -5,7 +5,7 @@
  "brief-guard.sh selftest": 13,
  "clip.py selftest": 15,
  "commit-gate.sh selftest": 5,
- "commit_files.py selftest": 65,
+ "commit_files.py selftest": 69,
  "core_sync.py selftest": 10,
  "ctx_watch.py selftest": 46,
  "deadlines.py selftest": 11,

@@ -50,6 +50,8 @@
      за ≈100 комітів, і кожен пройшов (M2 — лише ⚠ на старті). Тепер: коміт, що ЗБІЛЬШУЄ самері (`sessions/*summary*`, `docs/summary/`) чи чергу
      (`*CHERGA.md`) понад 25 КБ або журнал гачків понад 24 КБ → ✗ з ліками: самері — нове `S<N+1>` (§0 лише відкрите), старе — в архів;
      черга — прополка; журнал ядра — `tools/claude-code/journal_rotate.py` (інший `HOOK_JOURNAL.md` — закриті рядки в архів руками: ротатор знає лише журнал ядра). Зменшити — тиша; свідомо — <!-- ratchet-ok: причина -->.
+  14б. «історію самері не стискають» (EquipLens S75, 12.12.2026; Konst: «чому ти не створиш нове самері?»): самері > 22 КБ і рядок §1 з HEAD
+     коротшає на ≥ 20 байт → ✗ з ліками п.14 (нове S<N+1>); п.14 мовчав, бо розмір не ріс. Свідомо — <!-- ratchet-ok: причина -->.
   15. «нова сесія — нове самері» (`SESS-1`, EquipLens S45 25.11.2026; Konst: «я не казав продовжувати S44… як правильно?»): коміт, що чіпає самері
      `sessions/<P>_session_summary_S<N>_*.md`, — найновіше живе самері має бути додане цим комітом або комітом із трейлером `Claude-Session:` ЦІЄЇ
      сесії (ключ — `CLAUDE_CODE_REMOTE_SESSION_ID` без `cse_` ≡ трейлер без `session_`; нема ключа — тиша). Подія: стартове «Продовження S44» —
@@ -286,6 +288,25 @@ def check(top, cmd):
                     'журнал': 'python3 <ядро>/tools/claude-code/journal_rotate.py <ядро> — закриті рядки → journal/<місяць>' if f == JOURNAL else
                               'закриті рядки — в архів поруч руками (journal_rotate веде лише журнал ядра ' + JOURNAL + ')'}[kind]
             bad.append(f'{kind} {f}: {nb / 1024:.1f} КБ > {cap} і росте (+{(nb - ob) / 1024:.1f} КБ; храповик старту) — {cure}; свідомо — <!-- ratchet-ok: причина -->')
+    # 14б. історію самері не стискають (EquipLens S75, 12.12.2026; Konst: «чому ти не створиш нове самері?»): біля стелі агент скорочував
+    #     старі рядки §1, щоб влізли нові, — розмір не ріс, п.14 мовчав, а хід губився. Самері > 22 КБ і рядок §1, що був у HEAD, став коротшим
+    #     на ≥ 20 байт → ✗ з ліками п.14 (нове S<N+1>). Опечатка — коротше 20 байт; свідомо — <!-- ratchet-ok: причина -->.
+    def s1_rows(t):
+        i = t.find('\n## §1')
+        return {m.group(1): m.group(0) for m in re.finditer(r'^\| (\d+) \|.*$', t[i:] if i >= 0 else '', re.M)}
+    for f in sorted(x for x in changed if x.endswith('.md') and not re.search(r'(^|/)archive/', x)):
+        if not ((f.startswith('sessions/') and 'summary' in os.path.basename(f).lower()) or f.startswith('docs/summary/')): continue
+        fp = os.path.join(top, f)
+        if not os.path.isfile(fp): continue
+        new = open(fp, encoding='utf-8', errors='replace').read()
+        prev = subprocess.run(['git', '-C', top, 'show', 'HEAD:' + f], capture_output=True, text=True).stdout
+        if not prev or new.count('ratchet-ok:') > prev.count('ratchet-ok:'): continue
+        if max(len(new.encode()), len(prev.encode())) / 1024 <= 22: continue
+        was, now = s1_rows(prev), s1_rows(new)
+        cut = [n for n in was if n in now and len(was[n].encode()) - len(now[n].encode()) >= 20]
+        if cut:
+            bad.append(f'самері {f}: рядки §1 р.{", ".join(cut[:5])} скорочено біля стелі 25 КБ (історія губиться; храповик старту) — не стискай: '
+                       'нове самері S<N+1> (§0 — лише відкрите), старе — git mv в archive/summaries/ (sessions/README); свідомо — <!-- ratchet-ok: причина -->')
     # 15. нова сесія — нове самері (SESS-1, EquipLens S45)
     key = re.sub(r'^(cse|session)_', '', os.environ.get('LENS_SESSION_KEY') or os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID') or '')
     SS = re.compile(r'^sessions/[^/]*_session_summary_S(\d+)_[^/]*\.md$')
@@ -480,6 +501,14 @@ def selftest():
         os.remove(d + '/tools/claude-code/hooks/HOOK_JOURNAL.md')
         open(d + '/lens/HOOK_JOURNAL.md', 'w').write('ж\n' * 13000)
         say(len(S14()) == 1 and 'руками' in S14()[0] and 'journal_rotate.py <' not in S14()[0], 'храповик старту: чужий журнал > 24 КБ → ✗ без команди ротатора ядра (аудит 24.11)')
+        S14b = lambda: [x for x in check(d, "git add -A && git commit -m 'ядро: ні'") if 'скорочено біля стелі' in x]
+        big = '# S9\n' + 'ж\n' * 11000 + '\n## §1 · ХІД\n\n| 1 | ' + 'довгий рядок ходу ' * 8 + '|\n| 2 | ще |\n'
+        open(sf, 'w').write(big); g('add', '-A'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'база 14б')
+        open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'стисло ')); say(len(S14b()) == 1 and 'S<N+1>' in S14b()[0], 'історія самері: рядок §1 скорочено біля стелі → ✗ з ліками «нове самері» (S74, 12.12)')
+        open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'довгий рядок ходу ' * 7 + 'довгий рядок хо ')); say(S14b() == [], 'історія самері: опечатка (< 20 байт) → тиша')
+        open(sf, 'w').write(big + '| 3 | новий рядок |\n'); say(S14b() == [], 'історія самері: лише новий рядок → тиша (ріст судить п.14)')
+        open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'стисло <!-- ratchet-ok: перенос у бриф -->')); say(S14b() == [], 'історія самері: ratchet-ok → тиша')
+        open(sf, 'w').write(big)
         os.remove(d + '/lens/HOOK_JOURNAL.md')
         # 15. нова сесія — нове самері (SESS-1)
         ci = lambda m: g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', m)
