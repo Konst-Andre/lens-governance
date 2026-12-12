@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# живе доки: XMODEL-1 — зовнішня модель-рецензент через Codex CLI (kernel/Lens_XMODEL-1_brief.md).
+# Вхід Codex кодом пристрою для Konst (iPhone): уже ввійшли — рядок стану; ні — запускає `codex login --device-auth` фоном
+# і друкує ПОСИЛАННЯ й КОД окремими рядками — агент шле їх Konst сповіщенням (PushNotification) і в чат (код — окремим code block).
+# Досвід Konst 12.12.2026: посилання відкривати тапом у застосунку Claude (вбудований браузер) — там є поле коду;
+#   «відкрити в Safari» показало ChatGPT без поля коду. Код живе 15 хв; новий — повторний запуск (старий процес зупиняється).
+# Світ: посилання з уже вписаним кодом (OAuth verification_uri_complete) документація Codex не описує — код вводять руками
+#   (developers.openai.com/codex/auth, 12.12.2026).
+# Запуск: bash tools/claude-code/codex_login.sh        → «вхід є» | «ПОСИЛАННЯ: …» + «КОД: …» | «✗ …»
+set -u
+command -v codex >/dev/null || { echo "✗ codex не встановлено — npm i -g @openai/codex (хук старту продукту)"; exit 1; }
+if codex login status 2>&1 | grep -q "Logged in"; then echo "вхід є: $(codex login status 2>&1 | tail -1)"; exit 0; fi
+pkill -f "codex login --device-auth" 2>/dev/null; L="${TMPDIR:-/tmp}/codex_login.$$.txt"
+nohup codex login --device-auth >"$L" 2>&1 &
+for i in $(seq 1 20); do sleep 1; grep -q "https://" "$L" 2>/dev/null && grep -qE '[A-Z0-9]{4}-[A-Z0-9]{4,5}' "$L" && break; done
+u=$(sed 's/\x1b\[[0-9;]*m//g' "$L" | grep -oE 'https://[^ ]+' | head -1); c=$(sed 's/\x1b\[[0-9;]*m//g' "$L" | grep -oE '\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b' | head -1)
+[ -n "$u" ] && [ -n "$c" ] || { echo "✗ код не прийшов за 20 с — $(sed 's/\x1b\[[0-9;]*m//g' "$L" | tail -3 | tr '\n' ' ')"; exit 1; }
+echo "ПОСИЛАННЯ: $u"; echo "КОД: $c"; echo "діє 15 хв · відкривати тапом у застосунку Claude, не в Safari · після входу: codex login status"
