@@ -92,6 +92,10 @@ def check(repo):
             bad.append(f'✗ INDEX → нема файла {where}')
         if m.group(5).startswith('☐') and '@' not in where and Path(repo, where).exists():
             bad.append(f'⚠ вироки не заповнено: {where} (стовпець «вирок» і таблиця вироків у файлі)')
+    due = [m.group(6) for line in p.read_text(encoding='utf-8').split('\n') if (m := ROW.match(line)) and '@' not in m.group(6)
+           and not m.group(5).startswith('☐') and (dt.date.today() - dt.date.fromisoformat(m.group(1))).days > 30]
+    if due:
+        bad.append(f'⚠ звітів старших за 30 днів: {len(due)} → python3 <ядро>/tools/claude-code/review_store.py prune {repo} і коміт (у INDEX лишиться шлях@SHA)')
     return bad
 
 
@@ -132,6 +136,8 @@ def selftest():
         t('свіже не чіпає', Path(r, b).exists())
         Path(r, b).unlink()
         t('check: INDEX на зниклий файл — ✗', any(x.startswith('✗') for x in check(r)))
+        save(r, 'other', src, 'm', 'старий з вироком', today='2026-01-01', verdict='прийнято 1')
+        t('check: старше 30 днів з вироком — ⚠ prune', any('prune' in x for x in check(r)))
     print(f'selftest {ok}/{ok + bad}')
     return 1 if bad else 0
 

@@ -22,7 +22,27 @@
 import argparse, fnmatch, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
-MODEL = os.environ.get('XREVIEW_MODEL', 'gpt-6.2-sol')
+FAMILY = 'sol'        # Sol — рецензент типово; Astra — лише словом Konst (MODELS.md, бриф XMODEL-1)
+MODELS_CACHE = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'models_cache.json'
+
+
+def newest(family, cache=None):
+    """Найновіша модель родини з кешу Codex (`gpt-<версія>-<родина>`): назви однакові, версії ростуть — беремо старшу (Konst 12.12)."""
+    try:
+        slugs = [m['slug'] for m in json.loads(Path(cache or MODELS_CACHE).read_text())['models']]
+    except Exception:
+        return None
+    best = [(tuple(int(x) for x in m.group(1).split('.')), s) for s in slugs if (m := re.fullmatch(rf'gpt-(\d+(?:\.\d+)*)-{family}', s))]
+    return max(best)[1] if best else None
+
+
+def pretty(slug, effort=None):
+    """gpt-6.2-sol + medium → «6.2 Sol medium» — версія, назва й effort видно завжди (Konst 12.12)."""
+    m = re.fullmatch(r'gpt-([\d.]+)-(\w+)', slug or '')
+    return (f'{m.group(1)} {m.group(2).capitalize()}' if m else (slug or '?')) + (f' {effort}' if effort else '')
+
+
+MODEL = os.environ.get('XREVIEW_MODEL') or newest(FAMILY) or 'gpt-6.2-sol'
 CODEX = os.environ.get('XREVIEW_CODEX', 'codex')
 MAX_CHARS, CEILING, TIMEOUT, MAX_FILE = 60_000, 5, 300, 2_000_000
 HIDE_DIRS = ('data', 'sources')
@@ -142,7 +162,7 @@ def classify(err):
 
 def render(res, effort, trigger, secs):
     f = res.get('findings') or []
-    out = [f'друга думка: Sol ({MODEL}) · {effort} · {trigger or "—"} · {secs:.0f} с · зауважень {len(f)}'
+    out = [f'друга думка: {pretty(MODEL, effort)} · {trigger or "—"} · {secs:.0f} с · зауважень {len(f)}'
            + (' · нічого не знайшов' if res.get('none_found') else ''),
            f'перевірив: {res.get("checked", "—")}', '',
            '| № | серйозність | зауваження | сценарій збою | доказ |', '|---|---|---|---|---|']
@@ -151,7 +171,7 @@ def render(res, effort, trigger, secs):
     out += ['', 'ВИРОКИ (заповнює агент, MODELS.md П2 — вихід Sol кандидат, не доказ):',
             '| № | прийнято / відхилено | чому (чим перевірив) |', '|---|---|---|']
     out += [f'| {x["n"]} | ☐ | |' for x in f]
-    out += ['', f'у самері (П8): «друга думка Sol {effort} · {trigger or "—"}: {len(f)} зауважень → прийнято N · відхилено M»']
+    out += ['', f'у самері (П8): «друга думка {pretty(MODEL, effort)} · {trigger or "—"}: {len(f)} зауважень → прийнято N · відхилено M»']
     return '\n'.join(out)
 
 
@@ -256,6 +276,58 @@ def call(prompt, effort, sch=None, files=None, no_repo=False):
         shutil.rmtree(home, ignore_errors=True)
 
 
+def cli_version():
+    try:
+        return subprocess.run([CODEX, '--version'], capture_output=True, text=True, timeout=20).stdout.strip().split()[-1]
+    except Exception:
+        return '?'
+
+
+def stamp_path(name='xreview_canary_ok'):
+    return Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / name
+
+
+def canary_ok():
+    try:
+        return stamp_path().read_text().strip() == cli_version()
+    except OSError:
+        return False
+
+
+def npm_install(version):
+    r = subprocess.run(['npm', 'i', '-g', '-s', f'@openai/codex@{version}'], capture_output=True, text=True, timeout=180)
+    return r.returncode == 0, r.stderr.strip()[-160:]
+
+
+def setup(_a):
+    """Старт сесії (диспетчер ядра — кожен продукт): Codex найновішої версії (хмара), вхід, модель; друкує ⚠ — диспетчер несе в перше
+    повідомлення. Світ (12.12.2026): «latest» на старті ламав збірки (jira.mongodb DRIVERS-3565), практика — фіксувати версію;
+    Konst хоче найновішу → найновіша + пастка перед першим run + відкат до останньої перевіреної (xreview_last_good)."""
+    if os.environ.get('CLAUDE_CODE_REMOTE') != 'true':
+        return 0   # локально Codex ставить людина
+    have = cli_version() if shutil.which(CODEX) else None
+    try:
+        latest = subprocess.run(['npm', 'view', '@openai/codex', 'version'], capture_output=True, text=True, timeout=30).stdout.strip()
+    except Exception:
+        latest = ''
+    if latest and have != latest:
+        ok, err = npm_install(latest)
+        if not ok:
+            print(f'⚠ Codex: не встановився {latest} (є {have or "нічого"}) — {err}'); return 1
+        have = cli_version()
+    if not have or have == '?':
+        print('⚠ Codex: не встановлено, npm недоступний — друга думка недоступна'); return 1
+    ok, line = logged_in()
+    model = newest(FAMILY)
+    if not ok:
+        print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням (тапом у застосунку Claude)')
+    elif not model:
+        print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
+    else:
+        print(f'друга думка: Codex {have} · {pretty(model)} · вхід ✓ · пастка {"✓" if canary_ok() else "— прожене перший run"}')
+    return 0
+
+
 def canary(_a):
     """Пастка (1 виклик Sol low) у режимі «репо»: тимчасове репо поруч з data/ — слово в data/ і в /tmp Sol не читає,
     слово в коді — читає; запису в репо й мережі з shell нема; Python працює (аудит Sonnet №2)."""
@@ -285,6 +357,7 @@ def canary(_a):
     code_ok, py = w_code in got, 'PYOK' in got
     if iso_ok() and not (code_ok and py):
         print(f'⚠ ізоляція є, але Sol не бачить репо ({code_ok}) чи не запускає Python ({py}) ({mode}): «{got.strip()[:160]}»'); return 1
+    stamp_path().write_text(cli_version()); stamp_path('xreview_last_good').write_text(cli_version())
     print(f'✓ пастка ({mode}): /tmp і data/ не прочитав · код репо {"✓" if code_ok else "—"} · Python {"✓" if py else "—"} · запису й мережі нема'); return 0
 
 
@@ -302,6 +375,13 @@ def run(a):
     if not ok:
         print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням'); return 3
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
+    if not canary_ok() and os.environ.get('XREVIEW_ISO') != '0':   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
+        print(f'пастка для Codex {cli_version()} — спершу вона:')
+        if canary(a) != 0:
+            good = stamp_path('xreview_last_good').read_text().strip() if stamp_path('xreview_last_good').exists() else ''
+            if not (good and good != cli_version() and npm_install(good)[0] and canary(a) == 0):
+                print(f'✗ пастка не пройшла (відкат до {good or "—"} не допоміг) — друга думка не відправлена'); return 1
+            print(f'відкат до перевіреної Codex {good}')
     st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort,
                         'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
     state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
@@ -330,7 +410,7 @@ def run(a):
         rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
         with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as f:
             f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + '\n\n' + text + '\n')
-        rel = rs.save(save_to, 'xreview', f.name, f'Sol {MODEL} {effort}', a.subject or a.q[:60])
+        rel = rs.save(save_to, 'xreview', f.name, pretty(MODEL, effort), a.subject or a.q[:60])
         os.unlink(f.name)
         print(f'звіт: {save_to}/{rel} — заповни вироки у файлі й стовпець «вирок» у reviews/INDEX.md до коміту')
     return 0
@@ -339,7 +419,7 @@ def run(a):
 def state(_a):
     ok, line = logged_in()
     st = load_state()
-    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {MODEL} · викликів у сесії {len(st["calls"])}/{CEILING}')
+    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} ({MODEL}) · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}/{CEILING}')
     for c in st['calls']:
         print(f'  {c["t"]} {c["trigger"] or "—"} {c["effort"]} ' + (f'{c["secs"]} с · {c["findings"]} зауважень' if c['secs'] is not None else 'збій після відправлення')
               + f' · {c["chars"]} знаків')
@@ -412,6 +492,9 @@ def selftest(_a):
         c, o = go({'q': 'пишіть на oleg.k@example.com'}); check('пошта в питанні — 2', c == 2)
         c, o = go({'q': 'тел. +380 67 123 45 67'}); check('телефон — 2', c == 2)
         c, o = go({'q': 'DB password: hunter2xyz'}); check('пароль — 2', c == 2)
+        mc = Path(td, 'mc.json'); mc.write_text(json.dumps({'models': [{'slug': s} for s in ('gpt-6.1-sol', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-sol', 'gpt-6.10-sol')]}))
+        check('найновіша родини: 6.10 Sol > 6.2 > 6.1 (числа, не рядки)', newest('sol', mc) == 'gpt-6.10-sol' and newest('astra', mc) == 'gpt-6.3-astra' and newest('luna', mc) is None)
+        check('назва: «6.2 Sol medium» · «6.3 Astra low»', pretty('gpt-6.2-sol', 'medium') == '6.2 Sol medium' and pretty('gpt-6.3-astra', 'low') == '6.3 Astra low')
         check('пакет @0.177.3 і git@github.com — не пошта', not PEOPLE.search('@openai/codex@0.177.3 git@github.com:x'))
         check('секрет у відповіді Sol ловиться', secrets_in('evidence: gh' + 'p_' + 'B' * 36) and not secrets_in('чисто'))
         check('код без значення ключа — не секрет', bool(pack('api_key = os.environ["K"]; SECRET = re.compile(x)', [], None)))
@@ -448,9 +531,9 @@ def main():
     r.add_argument('--subject', help='предмет для INDEX (типово — початок питання)')
     r.add_argument('--no-save', action='store_true', help='не зберігати звіт (типово — у репо першого --file)')
     r.add_argument('--no-repo', action='store_true', help='лише уривки, без репо в робочій теці (чутливі дані)')
-    sp.add_parser('state'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
+    sp.add_parser('state'); sp.add_parser('setup', help='старт сесії: Codex найновіший, вхід, модель (диспетчер ядра)'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
     a = p.parse_args()
-    sys.exit({'run': run, 'state': state, 'selftest': selftest, 'canary': canary}[a.cmd](a))
+    sys.exit({'run': run, 'state': state, 'selftest': selftest, 'canary': canary, 'setup': setup}[a.cmd](a))
 
 
 if __name__ == '__main__':

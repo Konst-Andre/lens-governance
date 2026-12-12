@@ -52,6 +52,18 @@ env_all() {   # $1 — ідентифікатор сесії
     names="$names $(basename "$r")"
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
+  # Друга думка й звіти моделей (XMODEL-1, Konst S74 12.12.2026: «щоб інший продукт при старті сам звірив, чого бракує, і довстановив»):
+  # xreview.py setup — Codex найновіший у хмарі, вхід, модель (⚠ → у перше повідомлення); review_store.py check — reviews/ кожного репо.
+  # Лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT); стеля 200 с з 600 гачка.
+  if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then
+    local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+    bad="$(timeout 200 python3 "$k/tools/claude-code/xreview.py" setup 2>&1 < /dev/null | grep -E '^⚠|^✗' | cut -c1-300)"
+    [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
+    for r in "$root"/*/; do r="${r%/}"; [ -f "$r/reviews/INDEX.md" ] || continue
+      bad="$(python3 "$k/tools/claude-code/review_store.py" check "$r" 2>&1 | grep -E '^⚠|^✗' | cut -c1-300)"
+      [ -n "$bad" ] && printf '── %s · reviews ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
+    done
+  fi
   [ -n "$names" ] || { rm -f "$o"; return 0; }
   awk '/^── /||!s[$0]++' "$o" > "$o.t" 2>/dev/null && mv "$o.t" "$o"   # однаковий рядок двох репо (спільний Cloudflare) — один раз
   [ -s "$o" ] || printf 'env_check: ⚠ / ✗ нема (репо:%s)\n' "$names" >> "$o"
