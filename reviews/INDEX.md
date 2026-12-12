@@ -7,3 +7,4 @@
 | дата | вид | модель | предмет | вирок | де |
 |---|---|---|---|---|---|
 | 2026-12-12 | audit | Sonnet high (claude -p, $0,75) | каркас друга думка xreview review_store | прийнято 12 · частково 3 · відхилено 1 | `reviews/audit/2026-12-12_каркас-друга-думка-xreview-review_store.md` |
+| 2026-12-12 | audit | claude-sonnet-5-5 · high (/bin/bash,84) | MODELS.md П1 назви моделей | ☐ — вироки у файлі | `reviews/audit/2026-12-12_models-md-п1-назви-моделей.md` |
