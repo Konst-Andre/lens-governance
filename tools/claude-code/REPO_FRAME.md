@@ -116,7 +116,7 @@ Cloudflare Pages: тека виводу — будь-яка (`site/`, `public/`)
 
 ## 6. Життєвий цикл сесії
 
-1. **Старт.** Хук ставить інструменти → рядки ⚠ / ✗ `env_check` кладе гачок старту (нема рядка «СТАН РЕПО НА СТАРТІ» — `bash tools/env_check.sh` руками) → `docs/REPO_LAYOUT.md` → найновіше самері (§0) → `docs/CHERGA.md`
+1. **Старт.** Хук ставить інструменти → «СТАН РЕПО НА СТАРТІ» кладе гачок старту (нема — `bash tools/env_check.sh` руками): рядки ⚠ / ✗ `env_check` — Konst; блок «перший хід» — команди агентові, не Konst (що й як — рядок `start_facts.py` у `lens-governance:tools/claude-code/CLAUDE_CODE.md`) → `docs/REPO_LAYOUT.md` → найновіше самері (§0) → `docs/CHERGA.md`
    цілком → точково `DECISIONS` / `ARCHITECTURE`. Інша база, ніж у самері, — розібратись до роботи.
 2. **Хід.** Цикл профілю (`tools/claude-code/PROFILE.md`, ЦИКЛ — тригери другого погляду лише там): план → мікроскоп (закінчується підказкою effort, коли треба)
    → другий погляд → «так» Konst → код → гейти (і з підкинутою помилкою) → коміт → push → read-back (`git ls-remote` ≡ локальний HEAD).

@@ -261,7 +261,7 @@ h["additionalContext"]=(h.get("additionalContext","")+"\n\n"+y["hookSpecificOutp
     if [ -s "$ef" ]; then
       o="$(python3 -c 'import json,sys
 a=sys.argv[1]; e=open(sys.argv[2],encoding="utf-8",errors="replace").read()[:4000]
-txt="СТАН РЕПО НА СТАРТІ (env_check кожного репо сесії — прогнав гачок старту; тут лише рядки ⚠ / ✗, повний вивід — bash tools/env_check.sh у репо). Скажи про них Konst одразу після «що ти побачиш»:\n"+e
+txt="СТАН РЕПО НА СТАРТІ (прогнав гачок старту). Блоки «── <репо> · перший хід ──» — команди ТОБІ (start_facts: народи самері першим комітом, push перемотаної гілки, вироки іспиту; ⚠ гілки — правило в рядку start_facts.py CLAUDE_CODE.md ядра), не переказ Konst. Решта — рядки ⚠ / ✗ env_check і Codex (повний вивід — bash tools/env_check.sh у репо): скажи про них Konst одразу після «що ти побачиш»:\n"+e
 try: x=json.loads(a) if a.strip() else {}
 except Exception: x={}
 h=x.setdefault("hookSpecificOutput",{"hookEventName":"UserPromptSubmit"}); h["additionalContext"]=(txt+"\n\n"+h.get("additionalContext","")).strip(); print(json.dumps(x,ensure_ascii=False))' "$o" "$ef" 2>/dev/null || printf '%s' "$o")"

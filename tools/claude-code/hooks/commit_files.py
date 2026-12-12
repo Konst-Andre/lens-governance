@@ -52,6 +52,8 @@
      черга — прополка; журнал ядра — `tools/claude-code/journal_rotate.py` (інший `HOOK_JOURNAL.md` — закриті рядки в архів руками: ротатор знає лише журнал ядра). Зменшити — тиша; свідомо — <!-- ratchet-ok: причина -->.
   14б. «історію самері не стискають» (EquipLens S75, 12.12.2026; Konst: «чому ти не створиш нове самері?»): самері > 22 КБ і рядок §1 з HEAD
      коротшає на ≥ 20 байт → ✗ з ліками п.14 (нове S<N+1>); п.14 мовчав, бо розмір не ріс. Свідомо — <!-- ratchet-ok: причина -->.
+  15б. те саме для самері ядра (`sessions/Lens_gov/…_<ТЕМА>_<ДДММ>.md`, без S<N>; START-1, EquipLens S75 12.12.2026): дописувати — лише самері ядра,
+     яке народила ця сесія (трейлер коміту народження); інакше ✗ «нове самері ядра» / «запис — у самері свого репо». Свідомо — <!-- sess-ok: причина -->.
   15. «нова сесія — нове самері» (`SESS-1`, EquipLens S45 25.11.2026; Konst: «я не казав продовжувати S44… як правильно?»): коміт, що чіпає самері
      `sessions/<P>_session_summary_S<N>_*.md`, — найновіше живе самері має бути додане цим комітом або комітом із трейлером `Claude-Session:` ЦІЄЇ
      сесії (ключ — `CLAUDE_CODE_REMOTE_SESSION_ID` без `cse_` ≡ трейлер без `session_`; нема ключа — тиша). Подія: стартове «Продовження S44» —
@@ -322,6 +324,16 @@ def check(top, cmd):
                 n = int(SS.match(newest).group(1))
                 bad.append(f'самері {newest} почала інша сесія (трейлер Claude-Session її коміту ≠ цієї) — нова сесія — нове самері S{n + 1} першим комітом, '
                            f'§0 — лише відкрите; старе — в archive/summaries/, коли живих стало б 3 (sessions/README, SESS-1); свідомо — <!-- sess-ok: причина -->')
+    # 15б. SESS-1 для самері ядра (START-1, EquipLens S75 12.12.2026): ім'я без S<N> (`sessions/Lens_gov/…_<ТЕМА>_<ДДММ>.md`), тож п.15 його не бачив.
+    #     Дописувати можна лише самері ядра, яке народила ЦЯ сесія (самері ядра веде сесія ядра — Lens_governance_protocol «Самері ядра несе лише ядро»).
+    KS = re.compile(r'^sessions/Lens_gov/[^/]*session_summary[^/]*\.md$')
+    for f in sorted(x for x in changed if KS.match(x) and x not in added and os.path.isfile(os.path.join(top, x))) if key else []:
+        body = git(top, 'log', '--diff-filter=A', '--format=%B', '--', f) or ''
+        now = open(os.path.join(top, f), encoding='utf-8', errors='replace').read()
+        was = subprocess.run(['git', '-C', top, 'show', 'HEAD:' + f], capture_output=True, text=True).stdout
+        if key not in body and now.count('sess-ok:') <= was.count('sess-ok:'):
+            bad.append(f'самері ядра {f} почала інша сесія (SESS-1) — сесія ядра: нове самері ядра першим комітом '
+                       f'(sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_<ДДММ>.md), старе — archive/summaries/Lens_gov/; сесія продукту — запис у самері свого репо; свідомо — <!-- sess-ok: причина -->')
     # 10. шапка наявного приладу змінилась, карта — ні (AE S104)
     head_re = re.compile(r'(Запуск|Usage|Вихід|живе доки)\s*:', re.I)
     for f in sorted(changed - added):
@@ -521,6 +533,11 @@ def selftest():
         g('add', '-A'); ci('S10\n\nClaude-Session: https://claude.ai/code/session_BBB'); open(s10, 'a').write('| 1 | хід |\n'); say(S15() == [], 'SESS-1: самері цієї сесії (трейлер ≡ ключ) → тиша')
         os.environ['LENS_SESSION_KEY'] = 'cse_CCC'; say(len(S15()) == 1, 'SESS-1: третя сесія в S10 → ✗')
         open(s10, 'a').write('<!-- sess-ok: Konst сказав продовжити -->\n'); say(S15() == [], 'SESS-1: sess-ok → тиша')
+        os.makedirs(d + '/sessions/Lens_gov', exist_ok=True); ks = d + '/sessions/Lens_gov/Lens_governance_session_summary_SYN1_0912.md'
+        g('checkout', '--', 'sessions/'); os.environ['LENS_SESSION_KEY'] = 'cse_BBB'; open(ks, 'w').write('# ядро\n'); g('add', '-A'); ci('ядро\n\nClaude-Session: https://claude.ai/code/session_OLD')
+        open(ks, 'a').write('| 1 | хід |\n'); say(len(S15()) == 1 and 'самері ядра' in S15()[0], 'SESS-1 ядра: інша сесія дописує в самері ядра (без S<N>) → ✗ (START-1, S75)')
+        g('checkout', '--', 'sessions/'); ks2 = d + '/sessions/Lens_gov/Lens_governance_session_summary_START1_1212.md'; open(ks2, 'w').write('# ядро 2\n'); g('add', '-A'); ci('ядро 2\n\nClaude-Session: https://claude.ai/code/session_BBB')
+        open(ks2, 'a').write('| 1 | хід |\n'); say(S15() == [], 'SESS-1 ядра: самері ядра цієї сесії → тиша')
         g('checkout', '--', 'sessions/'); os.environ['LENS_SESSION_KEY'] = '-'; open(s10, 'a').write('x\n')
         os.environ.pop('LENS_SESSION_KEY'); os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None); say(S15() == [], 'SESS-1: нема ключа сесії (локально) → тиша')
         g('checkout', '--', 'sessions/')

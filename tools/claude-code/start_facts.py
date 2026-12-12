@@ -13,6 +13,8 @@
 #   lint <самері>    — сторож у ТІНІ (лише ⓘ, не блокує; строк тіні — ⏰ 12.01.2027 у kernel/Lens_governance_CHERGA.md `START-1`:
 #                      тоді ⚠ або прибрати — dev.to «self-expiring report-only CI gates», 12.12.2026): стартове §6 ⟂ шаблон —
 #                      довжина, кроки, які робить машина, правила з датою лише в стартовому, дублі з CLAUDE.md репо. Кличе handoff_check revision.
+#   lint-history <репо> — журнал тіні з git (№12): сторож по стартових усіх самері, живих і архівних → tsv «дата · самері · ⓘ · вирок»;
+#                      вирок ставить сесія ⏰ 12.01.2027 (у /tmp журнал гинув би з контейнером).
 #   selftest
 # Дім правила першого ходу (і що робити з ⚠ гілки) — tools/claude-code/CLAUDE_CODE.md, рядок start_facts.py у «Прилади — старт сесії»;
 # шаблон стартового — templates/SUMMARY_template.md §6; бриф — kernel/Lens_START-1_brief.md.
@@ -210,6 +212,21 @@ def lint(summary, claude_md=None):
     return out
 
 
+def lint_history(repo):
+    """№12: журнал тіні без /tmp (тінь promise-guard у /tmp загинула з контейнером — `hooks/promise-guard.sh` CLAIM_BLOCK): стартові всіх самері
+    репо, живих і архівних, уже в git — сторож проганяється по них заднім числом (практика «corpus run → мітки справжнє / хибне → точність»,
+    dev.to «Crafting trustworthy custom linter rules», 12.12.2026). → рядки tsv «дата · самері · ⓘ · вирок»; вирок — порожній: його ставить
+    сесія ⏰ 12.01.2027 (справжнє / хибне); хибних > 1 на 10 — прибрати, інакше ⚠ (поріг журналу гачків)."""
+    out = []
+    for d in ('sessions', 'docs/summary', 'archive/summaries'):
+        for f in sorted(Path(repo, d).rglob('*.md')) if Path(repo, d).is_dir() else []:
+            if 'summary' not in f.name.lower(): continue
+            rel = f.relative_to(repo).as_posix()
+            day = git(repo, 'log', '-1', '--format=%cs', '--', rel).stdout.strip() or '?'
+            out += [f'{day}\t{rel}\t{x}\t' for x in lint(f, Path(repo, 'CLAUDE.md')) if 'блоку §6 нема' not in x]
+    return sorted(out)
+
+
 def selftest():
     ok = bad = 0
     def t(name, cond):
@@ -302,6 +319,9 @@ def selftest():
         t('тінь: правило з датою — ⓘ', any('правило з датою' in l for l in lt))
         t('тінь: дубль CLAUDE.md — ⓘ', any('повторює CLAUDE.md' in l for l in lt))
         t('тінь: лише ⓘ, не блокує', all(l.startswith('ⓘ') for l in lt))
+        (r / 'archive' / 'summaries').mkdir(parents=True); (r / 'archive' / 'summaries' / 'P_session_summary_S5_Q.md').write_text(s.read_text())
+        lh = lint_history(r)
+        t('№12: журнал тіні з git (живі й архівні самері), графа вироку порожня', len(lh) >= 6 and all(l.count('\t') == 3 and l.endswith('\t') for l in lh) and any('archive/summaries/' in l for l in lh))
         s.write_text('## §6 · Стартове\n\n```text\nP — нова сесія. Правила — CLAUDE.md.\nЗАРАЗ — самері §0 п.0.\n```\n')
         t('тінь: чисте стартове — тиша', lint(s) == [])
     print(f'selftest {ok}/{ok + bad}')
@@ -312,9 +332,11 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['start']:
         print('\n'.join(start(a[1] if len(a) > 1 else '/home/user')))
+    elif a[:1] == ['lint-history']:
+        print('\n'.join(lint_history(a[1] if len(a) > 1 else '.')))
     elif a[:1] == ['lint'] and len(a) > 1:
         print('\n'.join(lint(a[1])))
     elif a[:1] == ['selftest']:
         sys.exit(selftest())
     else:
-        print('start <корінь> · lint <самері> · selftest'); sys.exit(2)
+        print('start <корінь> · lint <самері> · lint-history <репо> · selftest'); sys.exit(2)

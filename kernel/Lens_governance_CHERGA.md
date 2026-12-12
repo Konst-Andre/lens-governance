@@ -30,7 +30,7 @@
 
 -----
 
-- ⏰ 12.01.2027 — `START-1`: сторож стартового (`tools/claude-code/start_facts.py lint`, ревізія) місяць у тіні — скільки ⓘ було справжніми; тоді ⚠ (без власника — ✗ старту) або прибрати · сесія ядра.
+- ⏰ 12.01.2027 — `START-1`: сторож стартового — `tools/claude-code/start_facts.py lint-history <репо>` по кожному продукту, вирок кожному ⓘ (справжнє / хибне); хибних > 1 на 10 — прибрати, інакше ⚠ (бриф `kernel/Lens_START-1_brief.md` §0) · сесія ядра.
 - ⏰ 07.01.2027 — свіжість зовнішніх фактів (раз на місяць): `tools/claude-code/audit_prompts.sh` з haiku medium на `tools/cloudflare/CLOUDFLARE.md` і `tools/claude-code/MODELS.md` (ціни) — знахідки звірити й застосувати, ⏰ → +1 місяць · сесія ядра (Konst 07.12, `tools/claude-code/MODELS.md` «Шпаргалка»)
 
 ## Відкладено
