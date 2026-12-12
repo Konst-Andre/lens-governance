@@ -308,7 +308,8 @@ def check(top, cmd):
             bad.append(f'самері {f}: рядки §1 р.{", ".join(cut[:5])} скорочено біля стелі 25 КБ (історія губиться; храповик старту) — не стискай: '
                        'нове самері S<N+1> (§0 — лише відкрите), старе — git mv в archive/summaries/ (sessions/README); свідомо — <!-- ratchet-ok: причина -->')
     # 15. нова сесія — нове самері (SESS-1, EquipLens S45)
-    key = re.sub(r'^(cse|session)_', '', os.environ.get('LENS_SESSION_KEY') or os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID') or '')
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from handoff_check import session_tail   # один розбір (№20)
+    key = session_tail(os.environ.get('LENS_SESSION_KEY') or os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID') or '')
     SS = re.compile(r'^sessions/[^/]*_session_summary_S(\d+)_[^/]*\.md$')
     if key and any(SS.match(f) for f in changed):
         live = {f for f in zlist(top, 'ls-files', '--', 'sessions') if SS.match(f) and os.path.isfile(os.path.join(top, f))} | {f for f in added if SS.match(f)}

@@ -16,7 +16,8 @@ J = 'tools/claude-code/hooks/HOOK_JOURNAL.md'
 
 
 def live_key():
-    s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); tail = s.split('_', 1)[1] if '_' in s else ''
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from handoff_check import session_tail   # один розбір (№20)
+    tail = session_tail()
     return f'session_{tail[:KEYLEN]}' if tail else None
 
 

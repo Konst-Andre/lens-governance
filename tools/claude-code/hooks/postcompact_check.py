@@ -117,10 +117,8 @@ def hook(inp, root, sid):
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': t}}, ensure_ascii=False)
 
 def env_sid():
-    s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '')
-    for p in ('cse_', 'session_'):
-        if s.startswith(p): s = s[len(p):]
-    return s
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from handoff_check import session_tail   # один розбір (№20)
+    return session_tail()
 
 def selftest():
     t = tempfile.mkdtemp(); w = t + '/w'; bad = 0; n = 0

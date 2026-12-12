@@ -2,24 +2,32 @@
 # живе доки: «ПЕРШИЙ ХІД» сесії робить машина, а не текст стартового (START-1, Konst EquipLens S74 12.12.2026:
 #   «те, що тримається лише на стартовому, — у постійні напрацювання; зайве — підчистити; сторож у тіні, чи не стало гірше»).
 # Що робить:
-#   start <корінь>   — диспетчер старту ядра (lens-hooks.sh env_all, лише source=startup): для кожного репо з самері S<N>
-#                      (1) гілка харнеса ⟂ гілка попередньої сесії (шапка самері «Гілка харнеса — `…`»): позаду й дерево чисте →
-#                          fast-forward сам (лише гілка харнеса; main = деплой не чіпає); розійшлись — ⚠;
-#                      (2) самері іншої сесії → рядок «народи S<N+1>, витісни S<N-1>» з готовими шляхами;
+#   start <корінь>   — диспетчер старту ядра (lens-hooks.sh env_all, лише source=startup): для кожного репо з живим самері
+#                      (спільний розбір handoff_check.live_summary: sessions/ з підтеками · docs/summary/)
+#                      (1) продукт: гілка харнеса ⟂ гілка попередньої сесії (origin/claude/* за найновішим самері; запасна — шапка
+#                          «Гілка харнеса — `…`»): позаду й дерево чисте → fast-forward сам (main = деплой не чіпає); інакше — ⚠;
+#                      (2) самері іншої сесії (трейлер Claude-Session; запасна — `session_<id>` шапки) → «народи S<N+1>, витісни S<N-1>»;
+#                          ядро (sessions/Lens_gov/…_<ТЕМА>_<ДДММ>.md) — лише в сесії ядра: «нове самері ядра»; docs/summary/ — «поруч, та сама форма»;
 #                      (3) нова сесія → іспит нового агента фоном (handoff_exam.py run; модель · effort · ціна — у рядку старту,
 #                          «так» Konst S74 12.12 на запуск машиною; вимикач LENS_EXAM_AUTO=0).
 #   lint <самері>    — сторож у ТІНІ (лише ⓘ, не блокує; строк тіні — ⏰ 12.01.2027 у kernel/Lens_governance_CHERGA.md `START-1`:
 #                      тоді ⚠ або прибрати — dev.to «self-expiring report-only CI gates», 12.12.2026): стартове §6 ⟂ шаблон —
 #                      довжина, кроки, які робить машина, правила з датою лише в стартовому, дублі з CLAUDE.md репо. Кличе handoff_check revision.
 #   selftest
-# Дім правила першого ходу — tools/claude-code/CLAUDE_CODE.md «Старт сесії — машина»; шаблон стартового — templates/SUMMARY_template.md §6.
+# Дім правила першого ходу (і що робити з ⚠ гілки) — tools/claude-code/CLAUDE_CODE.md, рядок start_facts.py у «Прилади — старт сесії»;
+# шаблон стартового — templates/SUMMARY_template.md §6; бриф — kernel/Lens_START-1_brief.md.
 import os, re, subprocess, sys, tempfile
+from datetime import date
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import handoff_check as hc   # один розбір самері, стартового й сесії (аудит Sonnet 12.12 №20)
 
 KERNEL = Path(__file__).resolve().parents[2]
 SUMMARY = re.compile(r'^(?P<pre>.+_S)(?P<n>\d+)_(?P<tag>[^/]+)\.md$')
 BRANCH = re.compile(r'Гілка харнеса — `([^`]+)`')
 SID = re.compile(r'`session_(\w+)`')
+RULE = 'правило «гілка розійшлась / брудне» — tools/claude-code/CLAUDE_CODE.md рядок start_facts.py'   # №10: один дім правила дій
 EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
 START_MAX = 8          # рядків стартового: шаблон — 4, запас на «Чекає Konst» і продуктове
 MACHINE = {'env_check.sh': 'гейти старту кличе диспетчер', 'ls-remote': 'гілки звіряє start_facts', 'handoff_exam.py run': 'іспит запускає start_facts',
@@ -33,26 +41,67 @@ def git(r, *a, t=30):
         return subprocess.CompletedProcess(a, 124, '', 'тайм-аут')
 
 
-def summaries(repo):
+def summaries(d):
+    """Самері з номером S<N> у теці d → [(N, шлях)] за номером."""
     out = []
-    for f in Path(repo, 'sessions').glob('*.md'):
+    for f in Path(d).glob('*.md'):
         m = SUMMARY.match(f.name)
         if m: out.append((int(m['n']), f))
     return sorted(out)
 
 
+def live(repo):
+    """Живе самері — спільний розбір ядра (`handoff_check.live_summary`: sessions/ з підтеками, docs/summary/; за комітом, не за часом
+    файла). Аудит Sonnet 12.12 №20: свій розбір бачив лише sessions/*_S<N>_*, тож ядро й продукти за шаблоном (docs/summary/) мовчали."""
+    rel = hc.live_summary(str(repo))
+    return Path(repo, rel) if rel else None
+
+
+def is_kernel(repo):
+    return Path(repo, 'kernel', 'Lens_INDEX.md').exists()
+
+
 def sid_now():
-    s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '')
-    return s.split('_', 1)[1] if '_' in s else ''
+    return hc.session_tail()
 
 
-def branch_facts(repo, prev):
+def summary_sids(repo, f):
+    """Сесії, що комітили це самері (трейлер Claude-Session, як SESS-1 — №5), інакше `session_<id>` шапки; None — самері ще не в коміті."""
+    rel = f.relative_to(repo).as_posix()
+    if not git(repo, 'log', '-1', '--format=%h', '--', rel).stdout.strip():
+        return None
+    ids = set(re.findall(r'session_(\w+)', git(repo, 'log', '--format=%(trailers:key=Claude-Session,valueonly)', '--', rel).stdout))
+    if not ids:
+        m = SID.search(f.read_text(encoding='utf-8', errors='replace')[:3000])
+        if m: ids.add(m.group(1))
+    return ids
+
+
+def newest_branch(repo, sdir):
+    """№4 (б): гілка на origin (`claude/*`) з найновішим комітом у теці самері — новіша за HEAD. Харнес робить гілку від `main`,
+    а самері попередньої сесії може жити лише на її гілці (`main` = деплой, лише з «так» Konst) — шапка самері з `main` тоді веде на стару гілку.
+    Практика: стан між сесіями — файл прогресу + git (Anthropic «Effective harnesses for long-running agents», 12.12.2026); пошуку гілки
+    за найновішим комітом джерела не дали — своє: шапка називає гілку, origin її перевіряє."""
+    cur = git(repo, 'branch', '--show-current').stdout.strip()
+    ls = git(repo, 'ls-remote', '--heads', 'origin', 'refs/heads/claude/*', t=20)
+    heads = [l.split('\t')[1][len('refs/heads/'):] for l in ls.stdout.splitlines() if '\t' in l]
+    heads = [h for h in heads if h != cur]
+    if ls.returncode or not heads or len(heads) > 30:
+        return None
+    if git(repo, 'fetch', '-q', 'origin', *[f'+refs/heads/{h}:refs/remotes/origin/{h}' for h in heads], t=60).returncode:
+        return None
+    ct = lambda ref: int(git(repo, 'log', '-1', '--format=%ct', ref, '--', sdir).stdout.strip() or 0)
+    best = max(heads, key=lambda h: ct(f'origin/{h}'))
+    return best if ct(f'origin/{best}') > ct('HEAD') else None
+
+
+def branch_facts(repo, prev, found=''):
     """→ рядки. Fast-forward гілки харнеса до гілки попередньої сесії — сам, коли це лише перемотка вперед і дерево чисте."""
     cur = git(repo, 'branch', '--show-current').stdout.strip()
     if not prev or prev == cur:
         return []
     if cur in ('', 'main', 'master'):   # аудит Sonnet 12.12 №19: main = деплой, detached — не перемотуємо
-        return [f'⚠ гілка харнеса «{cur or "detached"}» — не перемотую; попередня — `{prev}`']
+        return [f'⚠ гілка харнеса «{cur or "detached"}» — не перемотую; попередня — `{prev}`; що робити — {RULE}']
     fr = git(repo, 'fetch', '-q', 'origin', prev)
     if fr.returncode:   # №3: «нема на origin» ≠ збій мережі
         if "couldn't find remote ref" in fr.stderr:
@@ -60,46 +109,62 @@ def branch_facts(repo, prev):
         return [f'⚠ git fetch `{prev}` не вдався ({(fr.stderr.strip() or "тайм-аут")[:80]}) — звір руками: git fetch origin {prev}']
     head, other = git(repo, 'rev-parse', 'HEAD').stdout.strip(), git(repo, 'rev-parse', 'FETCH_HEAD').stdout.strip()
     if head == other:
-        return [f'✓ гілка харнеса `{cur}` ≡ `{prev}`']
+        return [f'✓ гілка харнеса `{cur}` ≡ `{prev}`{found}']
     anc = lambda a, b: git(repo, 'merge-base', '--is-ancestor', a, b).returncode == 0
     n = git(repo, 'rev-list', '--count', f'{head}..{other}').stdout.strip()
     if anc(head, other):
         if git(repo, 'status', '--porcelain', '--untracked-files=no').stdout.strip():
-            return [f'⚠ гілка харнеса позаду `{prev}` на {n} — дерево брудне, fast-forward руками: git merge --ff-only origin/{prev}']
+            return [f'⚠ гілка харнеса позаду `{prev}` на {n} — дерево брудне; що робити — {RULE}']
         ok = git(repo, 'merge', '--ff-only', '-q', other).returncode == 0
-        return [f'✓ гілку харнеса `{cur}` перемотано до `{prev}` ({n} комітів, {other[:7]}; main не чіпав) — push з першим комітом' if ok
-                else f'⚠ fast-forward до `{prev}` не вдався — руками: git merge --ff-only origin/{prev}']
+        return [f'✓ гілку харнеса `{cur}` перемотано до `{prev}` ({n} комітів, {other[:7]}; main не чіпав){found} — push з першим комітом' if ok
+                else f'⚠ fast-forward до `{prev}` не вдався; що робити — {RULE}']
     if anc(other, head):
-        return [f'✓ гілка харнеса вже містить `{prev}`']
-    return [f'⚠ гілка харнеса `{cur}` і `{prev}` розійшлись — звір руками (git log --oneline HEAD...origin/{prev})']
+        return [f'✓ гілка харнеса вже містить `{prev}`{found}']
+    return [f'⚠ гілка харнеса `{cur}` і `{prev}` розійшлись (git log --oneline HEAD...origin/{prev}); що робити — {RULE}']
 
 
-def repo_facts(repo, sid):
-    """→ (рядки, нова сесія?)."""
-    ss = summaries(repo)
-    if not ss:
+def repo_facts(repo, sid, kernel_session=False):
+    """→ (рядки, нова сесія?). Продукт: гілка попередньої сесії → ff; самері іншої сесії → «народи». Ядро: самері — лише в сесії ядра
+    (`kernel/wsd/Lens_governance_protocol.md` «Самері ядра несе лише ядро»); гілки не звіряє — ядро пише в `main` (його CLAUDE.md, `git pull`)."""
+    f = live(repo)
+    if not f:
         return [], False
-    head = ss[-1][1].read_text(encoding='utf-8', errors='replace')[:3000]
-    prev = BRANCH.search(head)
-    lines = branch_facts(repo, prev.group(1) if prev else '')
-    ss = summaries(repo); n, f = ss[-1]   # №4 (а): після fast-forward самері могло стати новішим
-    head = f.read_text(encoding='utf-8', errors='replace')[:3000]; was = SID.search(head)
-    new = bool(sid) and not (was and was.group(1) == sid)
+    kern = is_kernel(repo)
+    if kern and not kernel_session:
+        return [], False
+    lines = []
+    if not kern:
+        hb = BRANCH.search(f.read_text(encoding='utf-8', errors='replace')[:3000])
+        nb = newest_branch(repo, f.parent.relative_to(repo).as_posix())
+        prev = nb or (hb.group(1) if hb else '')
+        found = f' (знайдено за найновішим самері на origin; шапка називала `{hb.group(1)}`)' if nb and hb and nb != hb.group(1) else ''
+        lines = branch_facts(repo, prev, found)
+        f = live(repo) or f   # №4 (а): після fast-forward самері могло стати новішим
+        if not hb and not nb:
+            lines.append(f'ⓘ шапка {f.relative_to(repo).as_posix()} без «Гілка харнеса — `…`» — гілку попередньої сесії не звірено (шаблон — templates/SUMMARY_template.md)')
+    ids = summary_sids(repo, f)
+    new = bool(sid) and ids is not None and sid not in ids
     if new:
-        m = SUMMARY.match(f.name); nxt = f'sessions/{m["pre"]}{n + 1}_<ТЕМА>.md'
-        old = [g for k, g in ss[:-1]]
-        out = f' · витісни {old[-1].relative_to(repo).as_posix()} → archive/summaries/ (git mv) + рядок INDEX, шляхи — греп по всіх репо' if old else ''
-        lines.append(f'⚠ народи S{n + 1} першим комітом: {nxt} (попереднє — {f.relative_to(repo).as_posix()}){out}')
+        rel = f.relative_to(repo).as_posix(); m = SUMMARY.match(f.name)
+        if kern:
+            lines.append(f'⚠ сесія ядра — нове самері першим комітом: {f.parent.relative_to(repo).as_posix()}/Lens_governance_session_summary_<ТЕМА>_{date.today():%d%m}.md '
+                         f'(шапка — templates/SUMMARY_template.md); попереднє {rel} → archive/summaries/Lens_gov/ (git mv), коли його «живе доки» вичерпано')
+        elif m:
+            n = int(m['n']); old = [g for k, g in summaries(f.parent) if k < n]
+            out = f' · витісни {old[-1].relative_to(repo).as_posix()} → archive/summaries/ (git mv) + рядок INDEX, шляхи — греп по всіх репо' if old else ''
+            lines.append(f'⚠ народи S{n + 1} першим комітом: {f.parent.relative_to(repo).as_posix()}/{m["pre"]}{n + 1}_<ТЕМА>.md (попереднє — {rel}){out}')
+        else:
+            lines.append(f'⚠ нове самері першим комітом — поруч з {rel}, та сама форма імені (номер чи дата — за правилом репо); попереднє — за тим самим правилом')
     return lines, new
 
 
 def start(root, launch=True):
     sid, out, new = sid_now(), [], False
-    for r in sorted(Path(root).iterdir()):
-        if not (r / '.git').exists() or (r / '.git' / 'lens-readonly').exists():
-            continue
+    repos = [r for r in sorted(Path(root).iterdir()) if (r / '.git').exists() and not (r / '.git' / 'lens-readonly').exists()]
+    kernel_session = not any(not is_kernel(r) and live(r) for r in repos)   # сесія ядра — жодного продукту з самері поруч
+    for r in repos:
         try:   # №2: збій одного репо — ✗ рядком, не тиша для всіх
-            ls, nw = repo_facts(r, sid)
+            ls, nw = repo_facts(r, sid, kernel_session)
         except Exception as e:
             ls, nw = [f'✗ перший хід не порахувався: {type(e).__name__}: {str(e)[:120]} — python3 <ядро>/tools/claude-code/start_facts.py start'], False
         new |= nw
@@ -120,14 +185,9 @@ def start(root, launch=True):
     return out
 
 
-def start_block(text):
-    m = re.search(r'## §6[^\n]*\n+```(?:text)?\n(.*?)\n```', text, re.S)
-    return m.group(1) if m else ''
-
-
 def lint(summary, claude_md=None):
     """Сторож у тіні: лише ⓘ — що в стартовому зайве чи живе лише там."""
-    p = Path(summary); t = p.read_text(encoding='utf-8', errors='replace'); blk = start_block(t)
+    p = Path(summary); t = p.read_text(encoding='utf-8', errors='replace'); blk = hc.starter(t) or ''
     if not blk:
         return ['ⓘ стартове: блоку §6 нема']
     lines = [l for l in blk.split('\n') if l.strip()]
@@ -198,6 +258,45 @@ def selftest():
         finally:
             os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
             if keep: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = keep
+        # №4б · №5 · №20: гілка лише на origin, сесія з трейлера, docs/summary/, ядро
+        def shd(d, date, *c): subprocess.run(c, cwd=d, check=True, capture_output=True, env={**os.environ, 'GIT_COMMITTER_DATE': date, 'GIT_AUTHOR_DATE': date})
+        with tempfile.TemporaryDirectory() as tdb:
+            ob = Path(tdb, 'o.git'); sh(tdb, 'git', 'init', '-q', '--bare', str(ob))
+            q = Path(tdb, 'root', 'Q'); (q / 'sessions').mkdir(parents=True)
+            sh(q, 'git', 'init', '-q', '-b', 'main'); sh(q, 'git', 'config', 'user.email', 't@t'); sh(q, 'git', 'config', 'user.name', 't'); sh(q, 'git', 'remote', 'add', 'origin', str(ob))
+            (q / 'sessions' / 'Q_session_summary_S7_A.md').write_text('# S7\n> `session_AAA`. Гілка харнеса — `claude/gone`.\n')
+            sh(q, 'git', 'add', '-A'); shd(q, '2026-12-01T10:00:00', 'git', 'commit', '-qm', 'a\n\nClaude-Session: https://claude.ai/code/session_AAA'); sh(q, 'git', 'push', '-q', 'origin', 'main')
+            sh(q, 'git', 'checkout', '-qb', 'claude/mid'); (q / 'sessions' / 'Q_session_summary_S8_B.md').write_text('# S8\n> `session_HDR`. Гілка харнеса — `claude/mid`.\n')
+            sh(q, 'git', 'add', '-A'); shd(q, '2026-12-02T10:00:00', 'git', 'commit', '-qm', 'b\n\nClaude-Session: https://claude.ai/code/session_MID'); sh(q, 'git', 'push', '-q', 'origin', 'claude/mid')
+            sh(q, 'git', 'checkout', '-q', 'main'); sh(q, 'git', 'checkout', '-qb', 'claude/next')
+            try:
+                os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_NEW'
+                out = start(Path(tdb, 'root'), launch=False)
+                t('№4б: самері лише на гілці origin — знайдено, перемотано, «народи S9»', any('перемотано до `claude/mid`' in l and 'найновішим самері' in l for l in out) and any('народи S9' in l for l in out))
+                os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_MID'
+                out = start(Path(tdb, 'root'), launch=False)
+                t('№5: та сама сесія за трейлером коміту (шапка — інша) — без народження', not any('народи' in l for l in out))
+                os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_HDR'
+                out = start(Path(tdb, 'root'), launch=False)
+                t('№5: трейлер старший за шапку — чужа сесія народжує', any('народи S9' in l for l in out))
+                (q / 'sessions' / 'Q_session_summary_S8_B.md').write_text('# S8 без шапки\n'); sh(q, 'git', 'add', '-A'); shd(q, '2026-12-03T10:00:00', 'git', 'commit', '-qm', 'c')
+                out = start(Path(tdb, 'root'), launch=False)
+                t('шапка без «Гілка харнеса» — ⓘ, не тиша', any('без «Гілка харнеса' in l for l in out))
+                k = Path(tdb, 'root2', 'lens-governance'); (k / 'kernel').mkdir(parents=True); (k / 'sessions' / 'Lens_gov').mkdir(parents=True)
+                (k / 'kernel' / 'Lens_INDEX.md').write_text('x'); (k / 'sessions' / 'Lens_gov' / 'Lens_governance_session_summary_SYN1_0912.md').write_text('# ядро\n')
+                sh(k, 'git', 'init', '-q', '-b', 'main'); sh(k, 'git', 'config', 'user.email', 't@t'); sh(k, 'git', 'config', 'user.name', 't')
+                sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k\n\nClaude-Session: https://claude.ai/code/session_OLD')
+                out = start(Path(tdb, 'root2'), launch=False)
+                t('ядро (а): сесія ядра — «нове самері ядра» у sessions/Lens_gov/, без S<N>', any('сесія ядра — нове самері' in l and 'sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_' in l for l in out))
+                a = Path(tdb, 'root2', 'AE'); (a / 'docs' / 'summary').mkdir(parents=True); (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').write_text('# AE\n')
+                sh(a, 'git', 'init', '-q', '-b', 'main'); sh(a, 'git', 'config', 'user.email', 't@t'); sh(a, 'git', 'config', 'user.name', 't')
+                sh(a, 'git', 'add', '-A'); sh(a, 'git', 'commit', '-qm', 'ae\n\nClaude-Session: https://claude.ai/code/session_OLD')
+                out = start(Path(tdb, 'root2'), launch=False)
+                t('docs/summary/ (каркас не-Lens) — «нове самері поруч», не тиша', any('нове самері першим комітом — поруч з docs/summary/AE_SUMMARY' in l for l in out))
+                t('ядро в сесії продукту — мовчить (самері ядра веде сесія ядра)', not any('сесія ядра' in l for l in out))
+            finally:
+                os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
+                if keep: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = keep
         lt = lint(s)
         t('тінь: кроки машини в стартовому — ⓘ', any('env_check.sh' in l for l in lt))
         t('тінь: правило з датою — ⓘ', any('правило з датою' in l for l in lt))

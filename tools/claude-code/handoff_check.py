@@ -322,9 +322,18 @@ def ideas_trace(repos, tr=None, summ=None):
                   '→ 💡 — у самері §0 «💡 чекає вироку»; слово Konst — рядком §0 / §1 з датою (або «нового нема — чому» у звіті)')
 
 
+def session_tail(s=None):
+    """Хвіст ідентифікатора сесії без `cse_` / `session_` — ОДИН розбір для приладів ядра (аудит Sonnet 12.12 №20: було 6 копій).
+    Ключ сесії ≡ трейлер коміту `Claude-Session: …/session_<хвіст>`. Копії лишились свідомо лише в bash (`precompact_guard.sh`)
+    і у вбудованому python `promise-guard.sh` (там ще `session_id` з входу гачка)."""
+    s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '') if s is None else s
+    for p in ('cse_', 'session_'):
+        if s.startswith(p): return s[len(p):]
+    return s
+
+
 def mine_tail():
-    sid = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', '')
-    return sid.split('_', 1)[1] if '_' in sid else ''
+    return session_tail()
 
 
 def stale_docs(repo, tail):
@@ -784,7 +793,7 @@ def latest_summary(r):
 
 def session_log(r):
     """Коміти цієї сесії (трейлер Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID), новіші першими: [(h7, тема, правив самері)]."""
-    s = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); tail = s.split('_', 1)[1] if '_' in s else ''
+    tail = session_tail()
     if not tail: return []
     out = []
     for ln in git(r, 'log', '--first-parent', '--format=%h\x1f%s', '--abbrev=7', f'--grep=session_{tail}').splitlines():   # --first-parent: гілку в main представляє коміт злиття (PR), його й записує самері (S155: 4 коміти AE-FAB з PR #1 — хибне «без запису»)
@@ -944,7 +953,7 @@ def revision(root='/home/user', once=None):
     try:   # START-1: сторож стартового в ТІНІ — лише ⓘ (⏰ 12.01.2027 у черзі ядра: ⚠ або прибрати)
         import importlib.util as _iu
         _sp = _iu.spec_from_file_location('start_facts', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'start_facts.py')); _sf = _iu.module_from_spec(_sp); _sp.loader.exec_module(_sf)
-        sl = [x for r in rs for n_, f_ in _sf.summaries(r)[-1:] for x in _sf.lint(f_)]
+        sl = [x for r in rs for f_ in [_sf.live(r)] if f_ for x in _sf.lint(f_)]   # живе самері — той самий розбір, що в старті (аудит №13 · №20)
         if sl: txt += '\n— стартове (тінь, START-1)\n' + '\n'.join('  ' + x for x in sl)
     except Exception as e:
         txt += f'\n  ⓘ стартове (тінь): сторож не відпрацював — {e}'
@@ -1182,8 +1191,10 @@ def selftest():
     # REV-1: одна точка ревізії — revision (вивід + чек-лист + мітка, повтор на тому самому HEAD — тиша) · gate (лише ✗) · клон лише для читання — не репо сесії
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev'); rg = os.path.dirname(mk(good)); rd = os.path.dirname(mk(good, dirty=True)); once = os.path.join(tf, 'once')
     t1, _ = revision(rg, once); t2, _ = revision(rg, once)
+    rsh = os.path.dirname(mk('# S\n## §0 ВІДКРИТЕ\n- далі\n## §6 Стартове\n```text\nСтарт: bash tools/env_check.sh → самері.\n```\n')); tsh, _ = revision(rsh)
     ro = os.path.dirname(mk(good, dirty=True)); open(os.path.join(ro, 'Prod', '.git', 'lens-readonly'), 'w').close()
-    rcases = [('revision: повний вивід + чек-лист «що без дому» + мітка для сторожа стиснення', 'Звіт Konst — таблиця' in t1 and '— Prod' in t1 and os.path.exists(os.environ['LENS_REV_MARK'])),
+    rcases = [('revision: тінь START-1 — блок «стартове (тінь)» з ⓘ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній)', 'стартове (тінь, START-1)' in tsh and 'env_check.sh' in tsh),
+              ('revision: повний вивід + чек-лист «що без дому» + мітка для сторожа стиснення', 'Звіт Konst — таблиця' in t1 and '— Prod' in t1 and os.path.exists(os.environ['LENS_REV_MARK'])),
               ('revision: той самий HEAD удруге (once) → тиша', t2 == ''),
               ('gate: незакомічене → ✗; чисте → нічого', any('незакомічене' in x for x in gate(rd)) and not any('незакомічене' in x for x in gate(rg))),
               ('gate: клон лише для читання (.git/lens-readonly) не судиться', gate(ro) == [])]

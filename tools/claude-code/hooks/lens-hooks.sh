@@ -47,9 +47,10 @@ env_all() {   # $1 — ідентифікатор сесії
   : > "$o" 2>/dev/null || return 0
   # START-1 (Konst EquipLens S74 12.12.2026): перший хід — машина, ДО env_check (гейти судять уже перемотане дерево): гілка харнеса ⟂
   # гілка попередньої сесії (fast-forward сам), «народи S<N+1>», іспит фоном. Лише справжній старт — не тести диспетчера.
-  if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_START_AUTO:-1}" != 0 ]; then
-    local sf; sf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/start_facts.py"
-    bad="$(timeout 120 python3 "$sf" start "$root" 2>&1 < /dev/null; echo "rc=$?")"   # аудит 3 №2: падіння й таймаут — ✗, не тиша
+  # Тест диспетчера (start-test) підставляє прилад: LENS_START_PY · LENS_START_TIMEOUT (аудит Sonnet 12.12 №13 — блок був без тесту).
+  if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_START_PY:-}" ]; } && [ "${LENS_START_AUTO:-1}" != 0 ]; then
+    local sf; sf="${LENS_START_PY:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/start_facts.py}"
+    bad="$(timeout "${LENS_START_TIMEOUT:-120}" python3 "$sf" start "$root" 2>&1 < /dev/null; echo "rc=$?")"   # аудит 3 №2: падіння й таймаут — ✗, не тиша
     case "$bad" in *Traceback*|*rc=124) bad="✗ перший хід (start_facts) впав чи не вклався в 120 с — python3 <ядро>/tools/claude-code/start_facts.py start";; *) bad="$(printf '%s\n' "$bad" | grep -E '^(──|✓|⚠|✗|ⓘ)' | cut -c1-500)";; esac
     [ -n "$bad" ] && printf '%s\n' "$bad" >> "$o"
   fi
@@ -64,9 +65,9 @@ env_all() {   # $1 — ідентифікатор сесії
   # xreview.py setup — Codex найновіший у хмарі, вхід, модель (⚠ → у перше повідомлення); review_store.py check — reviews/ кожного репо.
   # Лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT); стеля 150 с з 600 гачка (таймаути setup усередині: 15 + 90 + 15 + 20).
   # Traceback чи вбивство таймаутом — рядок ✗, не тиша (аудит Sonnet 12.12 №1 · №10).
-  if [ -z "${LENS_REPOS_ROOT:-}" ] && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then
+  if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_XREVIEW_PY:-}" ]; } && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then   # тест — LENS_XREVIEW_PY (№13)
     local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-    bad="$(timeout 150 python3 "$k/tools/claude-code/xreview.py" setup 2>&1 < /dev/null; echo "rc=$?")"
+    bad="$(timeout "${LENS_XREVIEW_TIMEOUT:-150}" python3 "${LENS_XREVIEW_PY:-$k/tools/claude-code/xreview.py}" setup 2>&1 < /dev/null; echo "rc=$?")"
     case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗' | cut -c1-300)";; esac
     [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
     for r in "$root"/*/; do r="${r%/}"; [ -d "$r/reviews" ] || continue
@@ -100,6 +101,13 @@ if [ "$ev" = start-test ]; then export LENS_NO_SELFTEST=1   # AE S143: стар�
   o="$(printf '{"session_id":"s7","source":"startup"}' | LENS_ENV_AUTO=0 LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" LENS_SKILLS_DIR="$t/skills" bash "${BASH_SOURCE[0]}" SessionStart)"
   [ ! -e "$t/lens-env-s7.txt" ] && case "$o" in *'Частина 1/2'*) true;; *) false;; esac && echo "✓ вимикач LENS_ENV_AUTO=0: env_check не ганяється, профіль на місці" || { echo "✗ вимикач LENS_ENV_AUTO=0 не спрацював"; bad=1; }
   rm -rf "$t/skills"; o="$(go s8 startup)"; case "$o" in *'"reloadSkills": true'*'Частина 1/2'*|*'Частина 1/2'*'"reloadSkills": true'*) [ -f "$t/skills/night/SKILL.md" ] && echo "✓ навички ядра: скопійовано в теку навичок, reloadSkills у тому ж JSON, що й профіль" || { echo "✗ навички: файла нема"; bad=1; };; *) echo "✗ навички: reloadSkills нема у виводі"; bad=1;; esac
+  mkdir -p "$t/sfk"; printf 'print("── Prod · перший хід ──")\nprint("⚠ народи S9 тест")\n' > "$t/sfk/ok.py"; printf 'import x_nonexistent_sf\n' > "$t/sfk/boom.py"; printf 'import time\ntime.sleep(5)\n' > "$t/sfk/slow.py"; printf 'print("⚠ Codex: тест")\n' > "$t/sfk/xr.py"
+  gs() { local sid="$1"; shift; printf '{"session_id":"%s","source":"startup"}' "$sid" | env "$@" LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" LENS_SKILLS_DIR="$t/skills" bash "${BASH_SOURCE[0]}" SessionStart >/dev/null; }
+  gs sf1 LENS_START_PY="$t/sfk/ok.py" LENS_XREVIEW_PY="$t/sfk/xr.py"; grep -q 'народи S9 тест' "$t/lens-env-sf1.txt" 2>/dev/null && grep -q 'Codex: тест' "$t/lens-env-sf1.txt" && echo "✓ START-1 і xreview: рядки приладу — у «СТАН РЕПО НА СТАРТІ» (аудит №13)" || { echo "✗ START-1 / xreview: рядків приладу нема в стані старту"; bad=1; }
+  gs sf2 LENS_START_PY="$t/sfk/boom.py"; grep -q '^✗ перший хід' "$t/lens-env-sf2.txt" 2>/dev/null && echo "✓ START-1 впав (Traceback) → ✗ рядком, не тиша" || { echo "✗ START-1 впав — тиша"; bad=1; }
+  gs sf3 LENS_START_PY="$t/sfk/slow.py" LENS_START_TIMEOUT=1; grep -q '^✗ перший хід' "$t/lens-env-sf3.txt" 2>/dev/null && echo "✓ START-1 не вклався в таймаут → ✗" || { echo "✗ START-1 таймаут — тиша"; bad=1; }
+  gs sf4 LENS_START_PY="$t/sfk/ok.py" LENS_START_AUTO=0; ! grep -q 'народи S9 тест' "$t/lens-env-sf4.txt" 2>/dev/null && echo "✓ вимикач LENS_START_AUTO=0 → START-1 не біжить" || { echo "✗ LENS_START_AUTO=0 не вимикає"; bad=1; }
+  gs sf5 LENS_XREVIEW_PY="$t/sfk/boom.py"; grep -q '^✗ xreview setup впав' "$t/lens-env-sf5.txt" 2>/dev/null && echo "✓ xreview впав → ✗ рядком" || { echo "✗ xreview впав — тиша"; bad=1; }
   o="$(go s9 startup)"; case "$o" in *reloadSkills*) echo "✗ навички без змін → reloadSkills зайвий"; bad=1;; *'Частина 1/2'*) echo "✓ навички без змін → без reloadSkills, профіль на місці";; *) echo "✗ навички без змін: профілю нема"; bad=1;; esac
   c="$(printf '{}' | LENS_ROOT="$t/none" LENS_FLAG="$t/pcf" LENS_HELD="$t/pch" bash "${BASH_SOURCE[0]}" PreCompact)"; n=${#c}; [ "$n" -gt 200 ] && [ "$n" -le 10000 ] && echo "✓ PreCompact: інструкції для переказу ($n знаків ≤ 10 000)" || { echo "✗ PreCompact: $n знаків"; bad=1; }   # AE S146: LENS_ROOT тимчасовий — не справжні репо (коло: сторож → handoff_check → selftest start-test, 161 с)
   s="$(printf '{"session_id":"s6","last_assistant_message":"Готово, без рядка."}' | LENS_JOURNAL="$t/none.md" LENS_SHADOW_DIR="$t" LENS_MARK_DIR="$t" bash "${BASH_SOURCE[0]}" Stop)"
