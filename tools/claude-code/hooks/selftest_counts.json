@@ -18,7 +18,7 @@
  "extract_check.py selftest": 6,
  "frame_init.sh selftest": 5,
  "fx_state.py selftest": 6,
- "gate_stamp.py selftest": 9,
+ "gate_stamp.py selftest": 20,
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 31,
  "handoff_check.py selftest": 134,

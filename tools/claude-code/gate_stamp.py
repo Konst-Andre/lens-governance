@@ -46,39 +46,57 @@ def work_tree(repo):
     finally:
         if os.path.exists(tmp): os.remove(tmp)
 
-def write(repo, code, base=None):
+def write(repo, code, base=None, readers=None):
     s = {'tree': work_tree(repo), 'code': int(code), 'head': git(repo, 'rev-parse', 'HEAD').stdout.strip(), 'time': int(time.time())}
+    kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
+    if kh: s['kernel'] = kh   # прилади ядра — поза деревом репо: змінилось ядро → швидкого режиму нема (Sol 12.12, п.4)
     if base: s['base'] = base
+    if readers: s['readers'] = list(readers)
     with open(stamp_path(repo), 'w') as f: json.dump(s, f)
     return s
 
-def code_part(t):
-    """Рядок без коментаря (# чи // на початку або після пробілу; /* і * на початку) — ім'я в коментарі файл не читає."""
-    if re.match(r'\s*(/\*|\*)', t): return ''
-    return re.split(r'(?:^|\s)(?:#|//|/\*)', t, maxsplit=1)[0]
+KERN = os.path.dirname(os.path.dirname(os.path.dirname(ME)))
+HASH = ('.sh', '.py', '.toml', '.yml', '.yaml')   # коментар «#»; у .js «#» — не коментар (Sol 12.12, п.3: "a # b" у літералі обрізав код)
 
-def uncommented(text):
+def code_part(t, ext='.js'):
+    """Рядок без коментаря за синтаксисом файла — ім'я в коментарі файл не читає."""
+    if ext in HASH: return re.split(r'(?:^|\s)#', t, maxsplit=1)[0]
+    if re.match(r'\s*(/\*|\*)', t): return ''
+    return re.split(r'(?:^|\s)(?://|/\*)', t, maxsplit=1)[0]
+
+def uncommented(text, ext='.js'):
     """Текст без блокових коментарів /* … */ (лише ті, що відкриваються на початку чи після пробілу: 'tools/*.js' — не коментар;
     рядки лишаються на місцях) і без рядкових (`code_part`)."""
-    text = re.sub(r'(?:^|(?<=\s))/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
-    return '\n'.join(code_part(l) for l in text.split('\n'))
+    if ext not in HASH: text = re.sub(r'(?:^|(?<=\s))/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
+    return '\n'.join(code_part(l, ext) for l in text.split('\n'))
 
 def changed(repo, a, b):
-    return [n for n in git(repo, 'diff', '--name-only', '--no-renames', a, b).stdout.split('\n') if n]
+    """Змінені шляхи (-z: без лапок core.quotePath, Sol п.8); збій diff (база зникла, Sol п.5) → None — тоді не пускаємо."""
+    r = git(repo, 'diff', '--name-only', '--no-renames', '-z', a, b)
+    return None if r.returncode else [n for n in r.stdout.split('\0') if n]
+
+def readers_hit(repo, names, readers):
+    """Перший .md із names, чиє ім'я є в коді читачів (без коментарів), — рядок причини; нема — None."""
+    for n in names:
+        b = os.path.basename(n)
+        for f in git(repo, 'grep', '-l', '-F', '-e', b, '--', *readers).stdout.splitlines():
+            for i, l in enumerate(uncommented(open(os.path.join(repo, f), errors='replace').read(), os.path.splitext(f)[1]).split('\n'), 1):
+                if b in l: return f'{n} читає гейт ({f}:{i})'
+    return None
 
 def quick(repo, readers):
     """(база, рядок) — швидкий режим дозволено; (None, причина) — ні."""
     try: s = json.load(open(stamp_path(repo)))
     except Exception: return None, 'печатки нема'
     if s['code'] != 0: return None, f"остання печатка червона (exit {s['code']})"
+    kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
+    if s.get('kernel') and kh and s['kernel'] != kh: return None, f"ядро змінилось після повної печатки ({s['kernel'][:7]} → {kh[:7]}) — прилади поза деревом"
     base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
+    if names is None: return None, f'дерево бази {base[:7]} недоступне (git diff не вдався)'
     other = [n for n in names if not n.endswith('.md')]
     if other: return None, 'від повної печатки змінено не лише .md: ' + ', '.join(other[:3])
-    for n in names:
-        b = os.path.basename(n)
-        for f in git(repo, 'grep', '-l', '-F', '-e', b, '--', *readers).stdout.splitlines():
-            for i, l in enumerate(uncommented(open(os.path.join(repo, f), errors='replace').read()).split('\n'), 1):
-                if b in l: return None, f'{n} читає гейт ({f}:{i})'
+    hit = readers_hit(repo, names, readers)
+    if hit: return None, hit
     return base, f'швидкий режим: від повної зеленої печатки {base[:7]} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1)'
 
 def prepush(repo, lines):
@@ -95,7 +113,11 @@ def prepush(repo, lines):
         if s['tree'] != tree:
             return 1, f"✗ push у main зупинено: коміт {p[1][:7]} — не те дерево, що судив env_check (печатка {s['tree'][:7]}, коміт {tree[:7]}): правка після гейта — прожени env_check знову"
         if s.get('base'):
-            other = [n for n in changed(repo, s['base'], tree) if not n.endswith('.md')]
+            ch = changed(repo, s['base'], tree)
+            if ch is None: return 1, f"✗ push у main зупинено: дерево бази швидкого режиму {s['base'][:7]} недоступне — ENV_FULL=1 bash tools/env_check.sh"
+            hit = readers_hit(repo, [n for n in ch if n.endswith('.md')], s.get('readers') or ['*.js'])   # правка під час прогону (Sol п.6)
+            if hit: return 1, f'✗ push у main зупинено: {hit} — потрібен повний прогін: ENV_FULL=1 bash tools/env_check.sh'
+            other = [n for n in ch if not n.endswith('.md')]
             if other: return 1, '✗ push у main зупинено: печатка швидкого режиму, а від повної змінено не лише .md (' + ', '.join(other[:3]) + ') — ENV_FULL=1 bash tools/env_check.sh'
     return 0, ''
 
@@ -145,6 +167,12 @@ def selftest():
         case('від повної змінено код → швидкий ✗ (зуб: не лише .md)', quick(r, ['*.js'])[0] is None)
         write(r, 0, b); case('печатка зі старою базою, а від бази змінено код → push ✗ (зуб: prepush звіряє базу)', push() == 1)
         write(r, 1); case('печатка червона → швидкий ✗', quick(r, ['*.js'])[0] is None)
+        case('рядок JS з "a # b" і читанням далі → читач видно (зуб Sol п.3)', 'v.md' in uncommented("t = 'a # b'; read('v.md')", '.js'))
+        case('база зникла (diff не вдався) → None, не порожній список (зуб Sol п.5)', changed(r, '1' * 40, 'HEAD') is None)
+        open(os.path.join(r, 'нотатка.md'), 'w').write('к'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'k')
+        case('кириличне ім\'я .md → без лапок (зуб Sol п.8)', 'нотатка.md' in (changed(r, 'HEAD~1', 'HEAD') or []))
+        write(r, 0, b, ['*.js']); os.makedirs(os.path.join(r, 'd'), exist_ok=True); open(os.path.join(r, 'd', 'v.md'), 'w').write('нове'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'race'); write(r, 0, b, ['*.js'])
+        case('правка .md-читача під час прогону → push ✗ (зуб Sol п.6)', push() == 1)
         write(r, 0); bare = os.path.join(d, 'o.git'); subprocess.run(['git', 'init', '-q', '--bare', bare]); git(r, 'remote', 'add', 'o', bare)
         case('справжній git push: зелена печатка того дерева → проходить', git(r, 'push', '-q', 'o', 'HEAD:main').returncode == 0)
         open(os.path.join(r, 'a.txt'), 'w').write('3'); git(r, 'commit', '-qam', 'd')
@@ -155,8 +183,8 @@ def selftest():
 
 if __name__ == '__main__':
     a = sys.argv[1:]
-    if a[:1] == ['write'] and len(a) in (3, 4):
-        s = write(a[1], a[2], a[3] if len(a) == 4 else None); print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
+    if a[:1] == ['write'] and len(a) >= 3:
+        s = write(a[1], a[2], a[3] if len(a) > 3 else None, a[4:] or None); print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
     if a[:1] == ['prepush'] and len(a) == 2:
         c, msg = prepush(a[1], sys.stdin.read().splitlines())
         if msg: print(msg, file=sys.stderr)
