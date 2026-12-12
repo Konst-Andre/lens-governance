@@ -37,9 +37,8 @@ def newest(family, cache=None):
 
 
 def pretty(slug, effort=None):
-    """gpt-6.2-sol + medium → «6.2 Sol medium» — версія, назва й effort видно завжди (Konst 12.12)."""
-    m = re.fullmatch(r'gpt-([\d.]+)-(\w+)', slug or '')
-    return (f'{m.group(1)} {m.group(2).capitalize()}' if m else (slug or '?')) + (f' {effort}' if effort else '')
+    """gpt-6.2-sol + medium → «gpt-6.2-sol · medium» — повний ідентифікатор з версією й effort (Konst 12.12, MODELS.md П1)."""
+    return (slug or '?') + (f' · {effort}' if effort else '')   # Konst 12.12: ідентифікатор як є — «gpt-6.2-sol · medium» (MODELS.md П1)
 
 
 MODEL = os.environ.get('XREVIEW_MODEL') or newest(FAMILY) or 'gpt-6.2-sol'
@@ -278,7 +277,7 @@ def call(prompt, effort, sch=None, files=None, no_repo=False):
 
 def cli_version():
     try:
-        return subprocess.run([CODEX, '--version'], capture_output=True, text=True, timeout=20).stdout.strip().split()[-1]
+        return subprocess.run([CODEX, '--version'], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stdout.strip().split()[-1]
     except Exception:
         return '?'
 
@@ -375,7 +374,7 @@ def run(a):
     if not ok:
         print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням'); return 3
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
-    if not canary_ok() and os.environ.get('XREVIEW_ISO') != '0':   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
+    if os.environ.get('XREVIEW_ISO') != '0' and not canary_ok():   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
         print(f'пастка для Codex {cli_version()} — спершу вона:')
         if canary(a) != 0:
             good = stamp_path('xreview_last_good').read_text().strip() if stamp_path('xreview_last_good').exists() else ''
@@ -419,7 +418,7 @@ def run(a):
 def state(_a):
     ok, line = logged_in()
     st = load_state()
-    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} ({MODEL}) · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}/{CEILING}')
+    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}/{CEILING}')
     for c in st['calls']:
         print(f'  {c["t"]} {c["trigger"] or "—"} {c["effort"]} ' + (f'{c["secs"]} с · {c["findings"]} зауважень' if c['secs'] is not None else 'збій після відправлення')
               + f' · {c["chars"]} знаків')
@@ -430,6 +429,8 @@ FAKE = r'''#!/usr/bin/env python3
 import os, sys, json
 a = sys.argv[1:]
 mode = os.environ.get('FAKE_MODE', 'ok')
+if a[:1] == ['--version']:
+    print('codex-cli 0.0.0-fake'); sys.exit(0)
 if a[:2] == ['login', 'status']:
     print('Not logged in' if mode == 'nologin' else 'Logged in using ChatGPT'); sys.exit(1 if mode == 'nologin' else 0)
 sys.stdin.read()
@@ -494,7 +495,7 @@ def selftest(_a):
         c, o = go({'q': 'DB password: hunter2xyz'}); check('пароль — 2', c == 2)
         mc = Path(td, 'mc.json'); mc.write_text(json.dumps({'models': [{'slug': s} for s in ('gpt-6.1-sol', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-sol', 'gpt-6.10-sol')]}))
         check('найновіша родини: 6.10 Sol > 6.2 > 6.1 (числа, не рядки)', newest('sol', mc) == 'gpt-6.10-sol' and newest('astra', mc) == 'gpt-6.3-astra' and newest('luna', mc) is None)
-        check('назва: «6.2 Sol medium» · «6.3 Astra low»', pretty('gpt-6.2-sol', 'medium') == '6.2 Sol medium' and pretty('gpt-6.3-astra', 'low') == '6.3 Astra low')
+        check('назва: «gpt-6.2-sol · medium» — ідентифікатор з версією', pretty('gpt-6.2-sol', 'medium') == 'gpt-6.2-sol · medium' and pretty('gpt-6.3-astra') == 'gpt-6.3-astra')
         check('пакет @0.177.3 і git@github.com — не пошта', not PEOPLE.search('@openai/codex@0.177.3 git@github.com:x'))
         check('секрет у відповіді Sol ловиться', secrets_in('evidence: gh' + 'p_' + 'B' * 36) and not secrets_in('чисто'))
         check('код без значення ключа — не секрет', bool(pack('api_key = os.environ["K"]; SECRET = re.compile(x)', [], None)))
