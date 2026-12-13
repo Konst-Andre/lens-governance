@@ -93,6 +93,6 @@ Scope: /home/user/lens-governance/tools/claude-code/templates/SUMMARY_template.m
 Target model: Sonnet 5.5 (claude-sonnet-5-5, the audit-running model; the request named none)
 
 Sources:
-- [anthropics/claude-code#41873](https://github.com/anthropics/claude-code/issues/41873)
-- [claudeissues.com #72557](https://claudeissues.com/issue/72557-bug-model-leaks-private-session-url-into-git-commits-and-pr-bodies-via-claude-se)
-- [claudeissues.com #76899](https://claudeissues.com/issue/76899-bug-attribution-sessionurl-should-default-to-false-opt-in)
+- [anthropics/claude-code#41873](https://github.com/anthropics/claude-code/issues/41873) (зі звіту Sonnet — не перевірено)
+- [claudeissues.com #72557](https://claudeissues.com/issue/72557-bug-model-leaks-private-session-url-into-git-commits-and-pr-bodies-via-claude-se) (зі звіту Sonnet — не перевірено)
+- [claudeissues.com #76899](https://claudeissues.com/issue/76899-bug-attribution-sessionurl-should-default-to-false-opt-in) (зі звіту Sonnet — не перевірено)
