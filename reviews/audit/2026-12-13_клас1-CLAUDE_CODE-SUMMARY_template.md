@@ -1,6 +1,6 @@
 # Аудит класу 1 · claude-sonnet-5-5 · high · 13.12.2026 (EquipLens S76, слово Konst) — CLAUDE_CODE.md + templates/SUMMARY_template.md, AUDIT_SINCE=8829439
 
-живе доки: вироки синтезу внесено в kernel/Lens_AUDIT.md (після ревізії S76); сирі звіти — нижче дослівно.
+живе доки: доки чинні вироки рядка 2026-12-13 журналу; вироки синтезу — `kernel/Lens_AUDIT.md` 2026-12-13 (S76); сирі звіти — нижче дослівно.
 
 ## lens-governance__tools_claude-code_CLAUDE_CODE.md__20261213T224013Z.sonnet.txt
 
