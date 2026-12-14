@@ -373,10 +373,10 @@ def setup(_a):
         print(f'⚠ Codex {have}: {line}')
     elif not ok:
         print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням (тапом у застосунку Claude)')
-    elif not model:
+    elif not model and MODELS_CACHE.exists():   # кешу ще нема (Codex пише його з першим викликом) — типова MODEL, не тривога (S79)
         print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
     else:
-        print(f'друга думка: Codex {have} · {pretty(model)} · вхід ✓ · пастка {"✓" if canary_ok() else "— прожене перший run"}')
+        print(f'друга думка: Codex {have} · {pretty(model or MODEL)} · вхід ✓ · викликів {len(load_state()["calls"])}/{CEILING} · пастка {"✓" if canary_ok() else "— прожене перший run"} · skill external-review (MODELS.md П10)')
     return 0
 
 

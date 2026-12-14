@@ -68,7 +68,7 @@ env_all() {   # $1 — ідентифікатор сесії
   if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_XREVIEW_PY:-}" ]; } && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then   # тест — LENS_XREVIEW_PY (№13)
     local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
     bad="$(timeout "${LENS_XREVIEW_TIMEOUT:-150}" python3 "${LENS_XREVIEW_PY:-$k/tools/claude-code/xreview.py}" setup 2>&1 < /dev/null; echo "rc=$?")"
-    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗' | cut -c1-300)";; esac
+    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗|^друга думка:' | sed 's/^друга думка:/ⓘ Sol доступний (кожен продукт, Konst 14.12 S79):/' | cut -c1-300)";; esac
     [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
     for r in "$root"/*/; do r="${r%/}"; [ -d "$r/reviews" ] || continue
       [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання — як env_check вище (аудит №8)
