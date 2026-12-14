@@ -14,7 +14,12 @@
 # Світ (12.12.2026): developers.openai.com/codex/noninteractive (`--output-schema`, `-o`, `--json`); Trail of Bits «second-opinion».
 # Межі — страховка, не гайки: стеля 5 викликів на сесію (слово Konst «клич Sol» — `--konst`, понад) · тайм-аут 900 с (ізоляція) · 300 с.
 # Не відправляє (exit 2): секрет · пошта чи телефон · файли тек даних людей; відповідь Sol із секретом — не показує й не зберігає (8).
-# Запуск: xreview.py run --q "питання" [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
+# ЗАМІР ПЕРШИМ (XMODEL-1 §5 крок 4, «так з підсиленням» Konst 14.12, EquipLens S79; урок S78 р.5 — Sol отримав здогад замість заміру й
+#   підсилив хибну передумову): `run` вимагає `--evidence <файл заміру>` (вивід приладу, кадри, лог) або `--no-evidence "<чому, ≥ 20 знаків>"`;
+#   без жодного — exit 2 до відправлення, у стелю не рахується; причина без заміру — у звіт і предмет рядка reviews/INDEX.md (видно звичку).
+#   Світ (14.12.2026): рамка автора знижує виявлення вад рецензентом на 16–93 % (arxiv.org/pdf/2603.00539) — тому факти заміру, не діагноз.
+#   Обгортка для агента — навичка ядра tools/claude-code/skills/external-review/SKILL.md (коли кликати — MODELS.md П10).
+# Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
 #         xreview.py state · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
@@ -410,12 +415,34 @@ def canary(_a):
     print(f'✓ пастка ({mode}): /tmp і data/ не прочитав · код репо {"✓" if code_ok else "—"} · Python {"✓" if py else "—"} · запису й мережі нема'); return 0
 
 
+NO_EVIDENCE_MIN = 20   # знаків причини без заміру (бриф XMODEL-1 §0, 14.12.2026)
+
+
+def evidence_gate(a):
+    """Замір першим: (питання для Sol, рядок звіту, хвіст предмета INDEX) або ValueError — вхід не відправлено."""
+    ev, why = getattr(a, 'evidence', None) or [], (getattr(a, 'no_evidence', None) or '').strip()
+    if ev and why:
+        raise ValueError('--evidence і --no-evidence разом — одне з двох')
+    if ev:
+        return (a.q + '\n\nЗамір приладу (факти; виходь з них, не з припущень): ' + ', '.join(ev),
+                '**Замір:** ' + ', '.join(f'`{x}`' for x in ev), '')
+    if len(why) < NO_EVIDENCE_MIN:
+        raise ValueError('нема заміру: --evidence <файл виводу приладу> або --no-evidence "<чому, ≥ '
+                         f'{NO_EVIDENCE_MIN} знаків>" (MODELS.md П10 «Не питати Sol про те, що міряє прилад»; skill external-review)')
+    return a.q, f'**Без заміру:** {why}', f' · без заміру: {why}'
+
+
 def run(a):
+    try:
+        q, ev_line, ev_tail = evidence_gate(a)
+    except ValueError as e:
+        print(f'✗ вхід не відправлено: {e}'); return 2
+    files = (a.file or []) + (getattr(a, 'evidence', None) or [])
     st = load_state()
     if len(st['calls']) >= CEILING and not a.konst:
         print(f'✗ стеля: {len(st["calls"])} викликів у сесії (≤ {CEILING} без слова Konst; його слово «клич Sol» — --konst)'); return 6
     try:
-        prompt = pack(a.q, a.file or [], a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(a.file)))
+        prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)))
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     ok, line = logged_in()
@@ -439,7 +466,7 @@ def run(a):
                         'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
     state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
     t0 = time.time()
-    rc, err, out, mode, tokens = call(prompt, effort, SCHEMA, a.file, a.no_repo)
+    rc, err, out, mode, tokens = call(prompt, effort, SCHEMA, files, a.no_repo)
     secs = time.time() - t0
     if rc == 124:
         print(f'✗ тайм-аут — Sol не відповів; хвіст: {err[-200:]}; пропусти, запиши в самері'); return 7
@@ -456,14 +483,14 @@ def run(a):
     state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
     text = f'режим: {mode} · токенів {tokens or "?"}\n' + render(res, effort, a.trigger, secs)
     print(text)
-    save_to = a.save or (None if a.no_save else repo_root(a.file))
+    save_to = a.save or (None if a.no_save else repo_root(files))
     if save_to:
         import importlib.util
         spec = importlib.util.spec_from_file_location('review_store', Path(__file__).with_name('review_store.py'))
         rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
         with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as f:
-            f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + '\n\n' + text + '\n')
-        rel = rs.save(save_to, 'xreview', f.name, pretty(MODEL, effort), a.subject or a.q[:60])
+            f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + f'\n\n{ev_line}\n\n' + text + '\n')
+        rel = rs.save(save_to, 'xreview', f.name, pretty(MODEL, effort), (a.subject or a.q[:60]) + ev_tail)
         os.unlink(f.name)
         print(f'звіт: {save_to}/{rel} — заповни вироки у файлі й стовпець «вирок» у reviews/INDEX.md до коміту')
     return 0
@@ -487,7 +514,7 @@ if a[:1] == ['--version']:
     print('codex-cli 0.0.0-fake'); sys.exit(0)
 if a[:2] == ['login', 'status']:
     print('Not logged in' if mode == 'nologin' else 'Logged in using ChatGPT'); sys.exit(1 if mode == 'nologin' else 0)
-sys.stdin.read()
+open(os.environ['FAKE_ARGS'] + '.in', 'w').write(sys.stdin.read())
 open(os.environ['FAKE_ARGS'], 'w').write(json.dumps(a))
 if mode == '429': sys.stderr.write('ERROR: 429 Too Many Requests: usage limit reached'); sys.exit(1)
 if mode == 'nomodel': sys.stderr.write('ERROR: model gpt-x does not exist'); sys.exit(1)
@@ -517,7 +544,7 @@ def selftest(_a):
             os.environ['FAKE_MODE'] = mode
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True), **argv}))
+                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True, evidence=None, no_evidence='selftest: підставний codex, заміру нема'), **argv}))
             return code, buf.getvalue()
 
         def check(name, cond):
@@ -536,6 +563,15 @@ def selftest(_a):
         check('таблиця вироків і рядок самері', 'ВИРОКИ' in o and 'у самері (П8)' in o)
         rep = Path(td, 'rep'); rep.mkdir()
         c, o = go({'save': str(rep), 'subject': 'тест'}); check('--save: звіт і рядок reviews/INDEX.md', c == 0 and 'xreview' in (rep / 'reviews' / 'INDEX.md').read_text())
+        check('--no-evidence: причина в предметі INDEX і в звіті', 'без заміру: selftest' in (rep / 'reviews' / 'INDEX.md').read_text()
+              and any('**Без заміру:** selftest' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))
+        n0 = len(load_state()['calls'])
+        c, o = go({'no_evidence': None}); check('без заміру й без причини — 2, у стелю не рахується', c == 2 and 'нема заміру' in o and len(load_state()['calls']) == n0)
+        c, o = go({'no_evidence': 'бо так'}); check('причина < 20 знаків — 2', c == 2)
+        meas = Path(td, 'probe.txt'); meas.write_text('круглість 0,68 на 44×44 px\n', encoding='utf-8')
+        c, o = go({'no_evidence': None, 'evidence': [str(meas)]})
+        sent_in = Path(str(argsf) + '.in').read_text()
+        check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
         check('ізоляція: unshare · tmpfs /tmp · nobody · env -i · shell ✓ · multi_agent ✗ · read-only', w[:2] == ['unshare', '-m'] and 'tmpfs none /tmp' in w[4]
               and '--reuid=nobody' in w[4] and 'env -i' in w[4] and 'shell_tool' not in w and 'multi_agent' in w and 'read-only' in w)
@@ -615,6 +651,9 @@ def main():
     p = argparse.ArgumentParser(description='друга думка Sol через Codex CLI (XMODEL-1)')
     sp = p.add_subparsers(dest='cmd', required=True)
     r = sp.add_parser('run'); r.add_argument('--q', required=True); r.add_argument('--file', action='append')
+    ev = r.add_mutually_exclusive_group()
+    ev.add_argument('--evidence', action='append', metavar='ФАЙЛ[:від-до]', help='файл заміру приладу — обов\'язково (або --no-evidence)')
+    ev.add_argument('--no-evidence', metavar='ЧОМУ', help=f'чому заміру нема (≥ {NO_EVIDENCE_MIN} знаків) — у звіт і reviews/INDEX.md')
     r.add_argument('--trigger', choices=['T1', 'T2', 'T5']); r.add_argument('--effort', choices=['low', 'medium', 'high'])
     r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — понад стелю')
     r.add_argument('--save', metavar='РЕПО', help='звіт у <репо>/reviews/xreview + рядок reviews/INDEX.md (review_store.py)')

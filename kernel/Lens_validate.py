@@ -174,12 +174,17 @@ def _in_reviews(root, name):
     return p.startswith(os.path.join(root, 'reviews').replace('\\', '/') + '/') and name in open(os.path.join(root, 'reviews', 'INDEX.md'), encoding='utf-8').read()
 
 
+# Ім'я, яке задає платформа, а не ми: навичка Claude Code — завжди `<тека>/SKILL.md` (code.claude.com/docs/en/skills, 14.12.2026);
+# дубль тут — форма, не неоднозначність (посилання на навичку — завжди з текою). EquipLens S79: друга навичка ядра `external-review`.
+PLATFORM_NAMES = {'SKILL.md'}
+
+
 def _dup_scan(root):
     seen = {}
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in ('.git', 'node_modules', '__pycache__')]
         for fn in fns:
-            if fn.endswith(('.md', '.py', '.js')):
+            if fn.endswith(('.md', '.py', '.js')) and fn not in PLATFORM_NAMES:
                 seen.setdefault(fn, []).append(os.path.relpath(dp, root))
     return {n: ps for n, ps in seen.items() if len(ps) > 1}
 

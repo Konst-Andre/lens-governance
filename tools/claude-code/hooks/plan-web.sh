@@ -30,6 +30,9 @@ python3 - "$mode" <<'PY'
 import json, re, sys, os, tempfile
 PLAN = re.compile(r"(^|\n)\s*(#+\s*)?(\*\*)?\s*(План\b|Мікроскоп\b)", re.I)
 SKIP = re.compile(r"практики не знайшов|крок не вирішує форму", re.I)
+NOTFORM = re.compile(r"крок не вирішує форму", re.I)
+P10 = re.compile(r"(^|\n)[\s*·-]*П10\s*:", re.I)   # рядок «П10: Sol — так / ні, чому» (skill external-review, XMODEL-1 §5 крок 4)
+XRUN = re.compile(r"xreview\.py\s+run\b")
 RECIPE = re.compile(r"(?<![\w-])[AАBВ]\d{1,3}(\.\d+)?(?![\w])")
 KNOWN = set()
 try:
@@ -120,17 +123,28 @@ def plan_gates(d, msg):
         return ("Ворота «рецепт як закон» (Konst 16.10.2026: кукбук — довідник, як інтернет, не інструкція; HOOK-2.5): план спирається на рецепт "
                 f"({rc[0]}), а рядка синтезу нема. Допиши рядком: «рецепт ⟂ світ ⟂ замір → рішення» — що каже рецепт, що каже пошук, "
                 "що показав замір цього екрана, і що беремо / де робимо краще за рецепт (тоді онови рецепт). Рецепт згаданий лише як довідка — «рецепт не стосується: …».")
-    if SKIP.search(msg): return None
     if not d.get('transcript_path'): return None   # AE S143: без шляху до розмови — тиша, не падіння (журнал помилок гачків)
     L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
     idx = [i for i, x in enumerate(L) if real_user(x)]
-    for x in L[(idx[-1] if idx else 0):]:
-        for i in ((x.get('message') or {}).get('content') or []) if x.get('type') == 'assistant' else []:
-            if isinstance(i, dict) and i.get('type') == 'tool_use' and i.get('name') in ('WebSearch', 'WebFetch'): return None
-    return ("Ворота «план без світу» (профіль ЦИКЛ п.4, HOOK-2.5): у відповіді план / мікроскоп, а в цьому ході жодного пошуку ззовні. "
+    uses = [i for x in L[(idx[-1] if idx else 0):] if x.get('type') == 'assistant'
+            for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use']
+    web = SKIP.search(msg) or any(i.get('name') in ('WebSearch', 'WebFetch') for i in uses)
+    # Ворота «П10» (XMODEL-1 §5 крок 4, Konst 14.12 EquipLens S78–S79: Sol кличуть лише за нагадуванням Konst): план вирішує форму,
+    #   а в ході нема ні виклику xreview (Bash `xreview.py run` чи навичка external-review), ні рядка «П10: …» → нагадати одним рядком.
+    sol = NOTFORM.search(msg) or P10.search(msg) or any(
+        (i.get('name') == 'Bash' and XRUN.search(str((i.get('input') or {}).get('command', ''))))
+        or (i.get('name') == 'Skill' and 'external-review' in str((i.get('input') or {}).get('skill', ''))) for i in uses)
+    R = []
+    if not web:
+        R.append("Ворота «план без світу» (профіль ЦИКЛ п.4, HOOK-2.5): у відповіді план / мікроскоп, а в цьому ході жодного пошуку ззовні. "
             "Якщо крок вирішує форму (теки, імена, формат і дім даних, інструмент, протокол, API, UI-патерн) — пошукай і допиши три рядки: "
             "практика · що беремо · що не беремо і чому + джерело з датою; для елемента інтерфейсу — 2–3 варіанти на вибір Konst. "
             "Шукав і нічого — «практики не знайшов (запити: …)». Крок не вирішує форму — одним рядком скажи це й заверши.")
+    if not sol:
+        R.append("Ворота «П10» (tools/claude-code/MODELS.md П10, skill external-review): план вирішує форму, а в цьому ході нема другої думки Sol "
+            "(xreview.py run --evidence <замір>) і нема рядка «П10: …». Допиши рядок «П10: Sol — так (клич skill external-review до «так» Konst) "
+            "/ ні — <чому>» або «крок не вирішує форму».")
+    return " ".join(R) if R else None
 
 def selftest():
     def tr(msgs):
@@ -142,7 +156,8 @@ def selftest():
     TI = lambda name, inp: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': inp}]}}
     T = lambda name: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': name, 'input': {}}]}}
     D = lambda msg, msgs, act=False: {'last_assistant_message': msg, 'transcript_path': tr(msgs), 'stop_hook_active': act}
-    plan = 'Ось план.\n## План\n1. …\n**Мікроскоп:** числа …'
+    plan = 'Ось план.\n## План\n1. …\n**Мікроскоп:** числа …\nП10: ні — тест'
+    plan0 = 'Ось план.\n## План\n1. …\n**Мікроскоп:** числа …'
     UR = {'type': 'user', 'message': {'content': 'глянь ефект https://fx.example.dev/docs/select'}}
     UO = {'type': 'user', 'message': {'content': 'прев\'ю https://head-equiplens.konstandre.workers.dev/'}}
     RS = TI('Bash', {'command': 'python3 tools/claude-code/refsite.py https://fx.example.dev/docs/select /tmp/x'})
@@ -174,13 +189,18 @@ def selftest():
              ('аудит 1: git commit з адресою в повідомленні → block', D('Готово.', [UL, TI('Bash', {'command': 'git commit -m "https://example.com/guide/ch04"'})]), True),
              ('аудит 1: curl саме цієї адреси → тиша', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Bash', {'command': 'curl -s https://example.com/guide/ch04/'})]), False),
              ('аудит 6: адреса в **жирному** і WebFetch її → тиша', D('Готово. посилання: example.com — довідка: так.', [{'type': 'user', 'message': {'content': 'глянь **https://example.com/guide/ch04**'}}, TI('WebFetch', {'url': 'https://example.com/guide/ch04'})]), False),
+             ('П10: план зі світом, без рядка «П10:» і без xreview → block', D(plan0, [U, T('WebSearch')]), True),
+             ('П10: xreview.py run у ході → тиша', D(plan0, [U, T('WebSearch'), TI('Bash', {'command': 'python3 tools/claude-code/xreview.py run --q x --evidence p.txt'})]), False),
+             ('П10: навичка external-review у ході → тиша', D(plan0, [U, T('WebSearch'), TI('Skill', {'skill': 'external-review'})]), False),
+             ('П10: «крок не вирішує форму» → тиша', D(plan0 + '\nкрок не вирішує форму: опечатка', [U]), False),
              ('аудит 3: битий транскрипт — ворота рецепта живі → block', {'last_assistant_message': plan + '\nЗа A66 — тінь.', 'transcript_path': '/nonexistent/x.jsonl', 'stop_hook_active': False}, True)]
     RAW = {'type': 'user', 'message': {'content': 'глянь https://raw.githubusercontent.com/Konst-Andre/sandbox/main/x.md'}}
     cases_link += [('аудит 09.12 №2: refsite.py лише згаданий у git commit → block', D('Готово. посилання: example.com — довідка: так.', [UL, TI('Bash', {'command': 'git commit -m "refsite.py https://example.com/guide/ch04"'})]), True),
                    ('аудит 09.12 №2: запуск python3 -I <шлях>/refsite.py → читання, тиша', D('посилання: fx.example.dev — зразок: брати.', [UR, TI('Bash', {'command': 'python3 -I /home/user/lens-governance/tools/claude-code/refsite.py https://fx.example.dev/docs/select /tmp/x'})]), False),
                    ('аудит 09.12 №6: сирий GitHub Konst прочитано → класу не треба', D('Глянув.', [RAW, TI('WebFetch', {'url': 'https://raw.githubusercontent.com/Konst-Andre/sandbox/main/x.md'})]), False)]
     texts = [('аудит 09.12 №3: ворота «не прочитане» одразу просять рядок класу', D('Готово.', [UR, T('Bash')]), ['посилання: <домен>', 'refsite.py']),
-             ('аудит 09.12 №8: клас + план без світу → обидві причини одним блоком', D(plan, [UR, RS]), ['посилання без класу', 'план без світу', '(2)'])]
+             ('аудит 09.12 №8: клас + план без світу → обидві причини одним блоком', D(plan, [UR, RS]), ['посилання без класу', 'план без світу', '(2)']),
+             ('П10: «практики не знайшов» не глушить П10 — рядок-нагадування', D(plan0 + '\nпрактики не знайшов (запити: x)', [U]), ['П10: Sol', 'external-review'])]
     bad = 0
     for name, d, need in texts:
         r = verdict(d) or ''; miss_t = [n for n in need if n not in r]; bad += bool(miss_t)
