@@ -20,7 +20,10 @@
 #   без жодного — exit 2 до відправлення, у стелю не рахується; причина без заміру — у звіт і предмет рядка reviews/INDEX.md (видно звичку).
 #   Світ (14.12.2026): рамка автора («зміна без вад») знижує виявлення вад рецензентом на 16–93 п.п. (arxiv.org/abs/2603.18740 v1, старші моделі; аудит S79 №4) — тому факти заміру, не діагноз.
 #   Обгортка для агента — навичка ядра tools/claude-code/skills/external-review/SKILL.md (коли кликати — MODELS.md П10).
-# Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
+# ДВІ КАРТИНИ (П10, Konst 14.12.2026 «кермо Sol не передаєш»; 💡 S79 «так з підсиленням» — машинно): `run` вимагає `--own <файл>` —
+#   рядок «Своя картина · ДД.ММ» (сьогодні) і ≥ 300 знаків діагнозу під ним — або `--no-own "<чому ≥ 20>"`; файл Sol НЕ отримує
+#   (незалежність; рамка автора гасить рецензента — 2603.18740), у звіт — sha256 (картину не переписано після Sol — звірка з git).
+# Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") (--own файл | --no-own "чому") [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
 #         xreview.py state · setup · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 1 пастка: витік межі, відкат не допоміг — не відправлено · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
@@ -434,10 +437,45 @@ def evidence_gate(a):
     return a.q, f'**Без заміру:** {why}', f' · без заміру: {why}'
 
 
+OWN_MIN = 300   # знаків своєї картини під рядком «Своя картина · ДД.ММ» (П10 «Дві картини», Konst 14.12.2026, EquipLens S79)
+OWN_RE = re.compile(r'своя картина', re.I)
+
+
+def own_gate(a, today=None):
+    """Дві картини: (рядок звіту, хвіст предмета INDEX) або ValueError. Файл своєї картини Sol НЕ отримує (незалежність);
+    у звіт іде sha256 — після Sol видно, чи картину не переписано заднім числом."""
+    own, why = getattr(a, 'own', None), (getattr(a, 'no_own', None) or '').strip()
+    if own and why:
+        raise ValueError('--own і --no-own разом — одне з двох')
+    if not own:
+        if len(why) < NO_EVIDENCE_MIN:
+            raise ValueError('нема своєї картини: --own <файл з рядком «Своя картина · ДД.ММ» і діагнозом ≥ '
+                             f'{OWN_MIN} знаків під ним> або --no-own "<чому, ≥ {NO_EVIDENCE_MIN} знаків>" (MODELS.md П10 «Дві картини»)')
+        return f'**Без своєї картини:** {why}', f' · без своєї картини: {why}'
+    text = Path(own).read_text(encoding='utf-8')
+    dm = (today or time.strftime('%d.%m'))
+    lines = text.splitlines()
+    hits = [i for i, x in enumerate(lines) if OWN_RE.search(x) and re.search(rf'(?<!\d){re.escape(dm)}(?!\d)', x)]
+    if not hits:
+        raise ValueError(f'{own}: нема рядка «Своя картина · {dm}» (сьогоднішня дата — щоб стара картина не пройшла за нову)')
+    body = []
+    for x in lines[hits[-1] + 1:]:
+        if re.match(r'#{1,3} ', x) and not OWN_RE.search(x):
+            break
+        body.append(x)
+    n = len('\n'.join(body).strip())
+    if n < OWN_MIN:
+        raise ValueError(f'{own}: своя картина {n} знаків < {OWN_MIN} — діагноз своїми словами до Sol, не заглушка')
+    import hashlib
+    return (f'**Своя картина (до Sol, Sol її не бачив):** `{own}` · sha256 `{hashlib.sha256(text.encode()).hexdigest()[:12]}` · {n} знаків', '')
+
+
 def run(a):
     try:
+        own_line, own_tail = own_gate(a)
         q, ev_line, ev_tail = evidence_gate(a)
-    except ValueError as e:
+        ev_line, ev_tail = ev_line + '\n\n' + own_line, ev_tail + own_tail
+    except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     files = (a.file or []) + (getattr(a, 'evidence', None) or [])
     st = load_state()
@@ -546,7 +584,7 @@ def selftest(_a):
             os.environ['FAKE_MODE'] = mode
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True, evidence=None, no_evidence='selftest: підставний codex, заміру нема'), **argv}))
+                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True, evidence=None, no_evidence='selftest: підставний codex, заміру нема', own=None, no_own='selftest: підставний codex, картини нема'), **argv}))
             return code, buf.getvalue()
 
         def check(name, cond):
@@ -574,6 +612,18 @@ def selftest(_a):
         c, o = go({'no_evidence': None, 'evidence': [str(meas)]})
         sent_in = Path(str(argsf) + '.in').read_text()
         check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
+        c, o = go({'no_own': None}); check('П10: без своєї картини й без причини — 2, у стелю не рахується', c == 2 and 'нема своєї картини' in o and len(load_state()['calls']) == n0 + 1)
+        dm = time.strftime('%d.%m'); ownf = Path(td, 'review.md')
+        ownf.write_text(f'## Своя картина · 01.01\n' + 'стара ' * 80, encoding='utf-8')
+        c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: картина з чужою датою — 2', c == 2 and f'«Своя картина · {dm}»' in o)
+        ownf.write_text(f'## Своя картина · {dm}\nкоротко\n## Інше\n' + 'x' * 400, encoding='utf-8')
+        c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: заглушка < 300 знаків (наступний заголовок — межа) — 2', c == 2 and 'заглушка' in o)
+        ownf.write_text(f'## Своя картина · {dm}\n' + 'ДІАГНОЗ_АГЕНТА ' * 30, encoding='utf-8')
+        c, o = go({'no_own': None, 'own': str(ownf), 'save': str(rep)})
+        sent_in = Path(str(argsf) + '.in').read_text()
+        check('П10: картина пройшла — Sol її НЕ отримав, у звіті sha256', c == 0 and 'ДІАГНОЗ_АГЕНТА' not in sent_in and 'review.md' not in sent_in
+              and any('sha256' in x.read_text() and 'Sol її не бачив' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))
+        st0 = load_state(); st0['calls'].pop(); state_path().write_text(json.dumps(st0))   # стеля — для перевірок нижче
         pk = pack('?', [str(good), str(meas)], None, pointers=True, inline={str(meas)})
         check('ізоляція: замір — текстом, --file — вказівником', 'круглість 0,68' in pk and f'- {good}' in pk and 'рядок 3' not in pk)
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
@@ -658,6 +708,9 @@ def main():
     ev = r.add_mutually_exclusive_group()
     ev.add_argument('--evidence', action='append', metavar='ФАЙЛ[:від-до]', help='файл заміру приладу — обов\'язково (або --no-evidence)')
     ev.add_argument('--no-evidence', metavar='ЧОМУ', help=f'чому заміру нема (≥ {NO_EVIDENCE_MIN} знаків) — у звіт і reviews/INDEX.md')
+    ow = r.add_mutually_exclusive_group()
+    ow.add_argument('--own', metavar='ФАЙЛ', help='своя картина до Sol: рядок «Своя картина · ДД.ММ» + діагноз ≥ 300 знаків; Sol файл не отримує, у звіт — sha256')
+    ow.add_argument('--no-own', metavar='ЧОМУ', help=f'чому своєї картини нема (≥ {NO_EVIDENCE_MIN} знаків) — у звіт і reviews/INDEX.md')
     r.add_argument('--trigger', choices=['T1', 'T2', 'T5']); r.add_argument('--effort', choices=['low', 'medium', 'high'])
     r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — понад стелю')
     r.add_argument('--save', metavar='РЕПО', help='звіт у <репо>/reviews/xreview + рядок reviews/INDEX.md (review_store.py)')
