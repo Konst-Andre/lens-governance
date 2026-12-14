@@ -20,7 +20,7 @@
 #      «після стиснення» / «чекаю стиснення» / «відкладаю до стиснення» (поза «…» і кодом; «після скиду» — ні: це ліміт) → block «працюй далі». Зуб: PG_INJECT=8.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
-# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
+# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9|10 bash promise-guard.sh selftest — кожен ✗ (10 — суддю тіні code-chat вимкнено; зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
 # Подія Stop (режим shadow, В-377 «так» Konst 14.11.2026 — тінь 2 сесії, далі блок при ≤ 1 хибній на 10 ходів): «заява дії = доказ» — у звіті
 #   «записав · закомітив · запушив · виправив · додав · зробив · готово · зроблено · ✅» (не в лапках «…», не в коді, не «не …», не «у ході N» / «S1xx»)
 #   → хоч один хеш коміту, що є в git і народився після останнього справжнього повідомлення Konst (transcript_path); «запушив» → він уже в origin/*;
@@ -48,7 +48,7 @@ def repos():
     root = env('LENS_ROOT', '/home/user')
     return [os.path.join(root, n) for n in sorted(os.listdir(root)) if os.path.exists(os.path.join(root, n, '.git'))] if os.path.isdir(root) else []   # .git-файл — тека worktree (../AE-main)
 
-INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 7 — маркер не судить
+INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 10 — тінь code-chat вимкнено; 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 7 — маркер не судить
 def exists(h):
     if INJ == '1': return True
     return any(git(r, 'cat-file', '-e', h + '^{commit}') is not None for r in repos())
@@ -307,7 +307,9 @@ def mark_numbers(d):
 URLRX = re.compile(r'https?://[^\s"\\)\]]+'); CODERX = re.compile(r'\b[A-Z0-9]{4,}-[A-Z0-9]{4,}\b')
 
 def push_items(path):
-    """Посилання й коди з PushNotification цього ходу (після останнього справжнього повідомлення Konst)."""
+    """Посилання й коди з PushNotification цього ходу (після останнього справжнього повідомлення Konst).
+    Транскрипт пишеться асинхронно й може відставати (code.claude.com/docs/en/hooks, 14.12.2026): свіжий PushNotification ще не видно → «тиша» ≠ «чисто»
+    (аудит S77 P1). Код без кінцевої пунктуації й поза URL, без повторів (P2 · P4)."""
     out = []
     try: L = open(path, encoding='utf-8', errors='replace').read().splitlines()
     except OSError: return out
@@ -321,12 +323,13 @@ def push_items(path):
         if r.get('type') == 'assistant' and isinstance(c, list):
             for x in c:
                 if isinstance(x, dict) and x.get('type') == 'tool_use' and x.get('name') == 'PushNotification':
-                    t = json.dumps(x.get('input') or {}, ensure_ascii=False); out += URLRX.findall(t) + CODERX.findall(t)
-    return out
+                    t = json.dumps(x.get('input') or {}, ensure_ascii=False); out += [u.rstrip(".,;:!?'»…") for u in URLRX.findall(t)] + CODERX.findall(URLRX.sub(' ', t))
+    return list(dict.fromkeys(out))
 
 def code_chat(d):
     """Тінь «код у чат» (EquipLens S76–S77, Konst 14.12: «у тіні; повториться — постійний»): сповіщення несло посилання чи код, а відповідь у чаті — ні.
     Правило — tools/claude-code/CLAUDE_CODE.md «Що Konst робить руками — у чат»; підсумок — tally (рядком у журнал гачків на ревізії)."""
+    if INJ == '10': return None   # зуб selftest: суддю вимкнено → «(зуб)» червоніє
     it = push_items(d.get('transcript_path') or '')
     msg = d.get('last_assistant_message') or ''; miss = [x for x in it if x not in msg]
     return ('code-chat', 'у сповіщенні, не в чаті: ' + ', '.join(miss)[:120]) if miss else None
@@ -421,6 +424,11 @@ def selftest_claim():
     tp = os.path.join(T, 'tr.jsonl'); open(tp, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Codex: https://auth.openai.com/codex/device код ABCD-12345'}}]}}) + '\n')
     cases.append(('тінь code-chat: посилання й код лише в сповіщенні → вердикт (зуб)', code_chat({'last_assistant_message': 'Код надіслано.', 'transcript_path': tp}) is not None))
     cases.append(('тінь code-chat: посилання й код у чаті → тиша', code_chat({'last_assistant_message': '[вхід](https://auth.openai.com/codex/device)\n```\nABCD-12345\n```', 'transcript_path': tp}) is None))
+    tq = os.path.join(T, 'trq.jsonl'); open(tq, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'вхід'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Відкрий https://a.b/c.'}}]}}) + '\n')
+    cases.append(('тінь code-chat: кінцева крапка URL у сповіщенні, markdown-посилання в чаті → тиша (P2)', code_chat({'last_assistant_message': '[вхід](https://a.b/c)', 'transcript_path': tq}) is None))
+    tb = os.path.join(T, 'trb.jsonl'); open(tb, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'https://a.b/d ABCD-12345'}}]}}) + '\n'
+        + json.dumps({'type': 'user', 'message': {'content': 'далі'}}) + '\n' + json.dumps({'type': 'assistant', 'isSidechain': True, 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'https://a.b/e WXYZ-98765'}}]}}) + '\n')
+    cases.append(('тінь code-chat: сповіщення минулого ходу й побічної гілки не рахуються → тиша (P3)', code_chat({'last_assistant_message': 'Готово.', 'transcript_path': tb}) is None))
     for k, v in save.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
