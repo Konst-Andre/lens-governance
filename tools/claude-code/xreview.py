@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# живе доки: XMODEL-1 — друга думка моделі OpenAI (Sol) через Codex CLI (kernel/Lens_XMODEL-1_brief.md); skill-обгортка — після живих прогонів на рішенні продукту.
+# живе доки: XMODEL-1 — друга думка моделі OpenAI (Sol) через Codex CLI (kernel/Lens_XMODEL-1_brief.md); skill-обгортка — tools/claude-code/skills/external-review/SKILL.md.
 # Друга думка Sol на ОДНЕ рішення: агент дає питання й вказівники на файли → прилад стереже вхід, кличе `codex exec` зі схемою
 # відповіді (вада / дешевший шлях / ризик · чим перевірено) → зауваження, порожня таблиця вироків (MODELS.md П2), рядок самері (П8),
 # звіт — у `<репо>/reviews/xreview/` + `reviews/INDEX.md` (`review_store.py`). Вирок — агент: вихід Sol — кандидат, не доказ (П3).
@@ -10,19 +10,20 @@
 #   мережі й запису; workspace-write під nobody не стартує). Нема root/unshare — запасний режим: інструменти вимкнено, лише уривки.
 #   Урок 12.12: `--sandbox read-only` САМ забороняє запис, НЕ читання — з інструментами без ізоляції Sol читав будь-який файл.
 # Межу перевіряє `canary` (1 виклик Sol low): тимчасове репо з data/ — /tmp і data/ не читає, код читає, Python ✓, запису й мережі нема.
-#   Після кожної зміни версії Codex у хуку старту — `canary` до першого `run`.
+#   Нова версія Codex: `setup` (хук старту) лише показує «пастка — прожене перший run»; `run` сам ганяє canary до першого виклику.
 # Світ (12.12.2026): developers.openai.com/codex/noninteractive (`--output-schema`, `-o`, `--json`); Trail of Bits «second-opinion».
 # Межі — страховка, не гайки: стеля 5 викликів на сесію (слово Konst «клич Sol» — `--konst`, понад) · тайм-аут 900 с (ізоляція) · 300 с.
-# Не відправляє (exit 2): секрет · пошта чи телефон · файли тек даних людей; відповідь Sol із секретом — не показує й не зберігає (8).
+# Не відправляє (exit 2): секрет · пошта чи телефон у питанні, уривках і замірі · файли тек даних людей (у режимі ізоляції з репо Sol читає
+#   файли --file сам — їхній вміст на секрети не скануємо; --no-repo — лише уривки); відповідь Sol із секретом — не показує й не зберігає (8).
 # ЗАМІР ПЕРШИМ (XMODEL-1 §5 крок 4, «так з підсиленням» Konst 14.12, EquipLens S79; урок S78 р.5 — Sol отримав здогад замість заміру й
 #   підсилив хибну передумову): `run` вимагає `--evidence <файл заміру>` (вивід приладу, кадри, лог) або `--no-evidence "<чому, ≥ 20 знаків>"`;
 #   без жодного — exit 2 до відправлення, у стелю не рахується; причина без заміру — у звіт і предмет рядка reviews/INDEX.md (видно звичку).
-#   Світ (14.12.2026): рамка автора знижує виявлення вад рецензентом на 16–93 % (arxiv.org/pdf/2603.00539) — тому факти заміру, не діагноз.
+#   Світ (14.12.2026): рамка автора («зміна без вад») знижує виявлення вад рецензентом на 16–93 п.п. (arxiv.org/abs/2603.18740 v1, старші моделі; аудит S79 №4) — тому факти заміру, не діагноз.
 #   Обгортка для агента — навичка ядра tools/claude-code/skills/external-review/SKILL.md (коли кликати — MODELS.md П10).
 # Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
-#         xreview.py state · selftest (підставний codex) · canary
-# Коди виходу: 0 зауваження · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
+#         xreview.py state · setup · selftest (підставний codex) · canary
+# Коди виходу: 0 зауваження · 1 пастка: витік межі, відкат не допоміг — не відправлено · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
 #              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
 # Довіра до версій Codex — tools/claude-code/xreview_versions.json (good · bad{версія: причина}; пише пастка, комітить агент у main ядра)
 import argparse, fnmatch, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
@@ -125,10 +126,11 @@ def excerpt(spec):
 TRIG = {'T1': 'архітектура чи незворотний крок', 'T2': 'новий прилад чи гейт', 'T5': 'агент сумнівається у власному вироку'}
 
 
-def pack(q, files, trigger, pointers=False):
+def pack(q, files, trigger, pointers=False, inline=()):
     parts = [excerpt(f) for f in files]
     if pointers:   # ізоляція з репо: Sol читає сам, у промпт — лише вказівники (аудит №13); перевірки DENY вже пройшли в excerpt
-        parts = [f'- {f}\n' for f in files]
+        # замір (--evidence) — завжди текстом: /tmp під ізоляцією порожній, вказівник на вивід приладу там мертвий (аудит S79 №2)
+        parts = [p if f in inline else f'- {f}\n' for f, p in zip(files, parts)]
     text = PROMPT.format(trigger=TRIG.get(trigger, '—'), q=q, files=''.join(parts) or '(нема — лише питання)')
     hit = SECRET.search(text)
     if hit:
@@ -442,7 +444,7 @@ def run(a):
     if len(st['calls']) >= CEILING and not a.konst:
         print(f'✗ стеля: {len(st["calls"])} викликів у сесії (≤ {CEILING} без слова Konst; його слово «клич Sol» — --konst)'); return 6
     try:
-        prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)))
+        prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)), inline=set(getattr(a, 'evidence', None) or []))
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     ok, line = logged_in()
@@ -572,6 +574,8 @@ def selftest(_a):
         c, o = go({'no_evidence': None, 'evidence': [str(meas)]})
         sent_in = Path(str(argsf) + '.in').read_text()
         check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
+        pk = pack('?', [str(good), str(meas)], None, pointers=True, inline={str(meas)})
+        check('ізоляція: замір — текстом, --file — вказівником', 'круглість 0,68' in pk and f'- {good}' in pk and 'рядок 3' not in pk)
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
         check('ізоляція: unshare · tmpfs /tmp · nobody · env -i · shell ✓ · multi_agent ✗ · read-only', w[:2] == ['unshare', '-m'] and 'tmpfs none /tmp' in w[4]
               and '--reuid=nobody' in w[4] and 'env -i' in w[4] and 'shell_tool' not in w and 'multi_agent' in w and 'read-only' in w)

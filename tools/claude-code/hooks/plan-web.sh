@@ -18,11 +18,14 @@
 #   вимагає доказ у розмові, а не слів агента (dev.to marcindudekdev «the hook that won't let the agent say done»: транскрипт або файл-доказ,
 #   за сніпетом пошуку; hexisteme.github.io «Stop hooks as behavioral gates», 13.06.2026: слід інструмента як друга умова). Межа «після
 #   останнього повідомлення людини» — наш вибір. Не беремо: Stop-гачок на моделі — платно щозупинки й недетерміновано.
-#   Розбір транскрипту впав → ворота адреси й класу мовчать (traceback у stderr — видно), ворота рецепта й світу працюють далі (аудит, знахідка 3).
+#   Розбір транскрипту впав → ворота адреси, класу, світу й «П10» мовчать (traceback у stderr — видно), ворота рецепта працюють далі (аудит S79 №2) (аудит, знахідка 3).
 # Раз на хід: Claude Code на продовженні ставить stop_hook_active — другого блоку не буде; тому всі ворота, що не пройшли, ідуть ОДНИМ блоком
 #   нумерованими причинами, і ворота адреси одразу просять рядок класу (аудит opus 09.12.2026 №3 · №8: блок класу глушив ворота плану, блок
-#   адреси — ворота класу). Практика: усі ворота — один скрипт, один блок (hexisteme.github.io «Stop hooks as behavioral gates», 09.12.2026).
-# Зуби: bash plan-web.sh selftest — 34 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом).
+#   адреси — ворота класу). Практика: усі ворота — один скрипт (hexisteme.github.io «Stop hooks as behavioral gates», 13.06.2026; там — return on first block);
+#   усі причини одним блоком — наш вибір: на продовженні гачок мовчить.
+# Четверте правило (XMODEL-1 §5 крок 4, «так» Konst 14.12, EquipLens S79; tools/claude-code/MODELS.md П10): план, а в ході нема ні `xreview.py run`,
+#   ні навички external-review, ні рядка «П10: …» → нагадування; «крок не вирішує форму» глушить і його.
+# Зуби: bash plan-web.sh selftest — 40 випадків (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -31,7 +34,7 @@ import json, re, sys, os, tempfile
 PLAN = re.compile(r"(^|\n)\s*(#+\s*)?(\*\*)?\s*(План\b|Мікроскоп\b)", re.I)
 SKIP = re.compile(r"практики не знайшов|крок не вирішує форму", re.I)
 NOTFORM = re.compile(r"крок не вирішує форму", re.I)
-P10 = re.compile(r"(^|\n)[\s*·-]*П10\s*:", re.I)   # рядок «П10: Sol — так / ні, чому» (skill external-review, XMODEL-1 §5 крок 4)
+P10 = re.compile(r"(^|\n)[\s*·-]*[ПP]10[\s*_]*:", re.I)   # рядок «П10: Sol — так / ні, чому» (skill external-review, XMODEL-1 §5 крок 4)
 XRUN = re.compile(r"xreview\.py\s+run\b")
 RECIPE = re.compile(r"(?<![\w-])[AАBВ]\d{1,3}(\.\d+)?(?![\w])")
 KNOWN = set()
@@ -192,6 +195,7 @@ def selftest():
              ('П10: план зі світом, без рядка «П10:» і без xreview → block', D(plan0, [U, T('WebSearch')]), True),
              ('П10: xreview.py run у ході → тиша', D(plan0, [U, T('WebSearch'), TI('Bash', {'command': 'python3 tools/claude-code/xreview.py run --q x --evidence p.txt'})]), False),
              ('П10: навичка external-review у ході → тиша', D(plan0, [U, T('WebSearch'), TI('Skill', {'skill': 'external-review'})]), False),
+             ('П10: «**П10**: ні — …» (жирне до двокрапки) → тиша', D(plan0 + '\n**П10**: ні — текст', [U, T('WebSearch')]), False),
              ('П10: «крок не вирішує форму» → тиша', D(plan0 + '\nкрок не вирішує форму: опечатка', [U]), False),
              ('аудит 3: битий транскрипт — ворота рецепта живі → block', {'last_assistant_message': plan + '\nЗа A66 — тінь.', 'transcript_path': '/nonexistent/x.jsonl', 'stop_hook_active': False}, True)]
     RAW = {'type': 'user', 'message': {'content': 'глянь https://raw.githubusercontent.com/Konst-Andre/sandbox/main/x.md'}}
