@@ -304,19 +304,46 @@ def mark_numbers(d):
     want = round(rs[-1][1] * 100)
     return None if int(m.group(1)) == want else ('mark-numbers', f"5 год у маркері {m.group(1)}%, останній замір {want}%")
 
+URLRX = re.compile(r'https?://[^\s"\\)\]]+'); CODERX = re.compile(r'\b[A-Z0-9]{4,}-[A-Z0-9]{4,}\b')
+
+def push_items(path):
+    """Посилання й коди з PushNotification цього ходу (після останнього справжнього повідомлення Konst)."""
+    out = []
+    try: L = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError: return out
+    for l in reversed(L):
+        try: r = json.loads(l)
+        except ValueError: continue
+        if r.get('isSidechain'): continue
+        c = (r.get('message') or {}).get('content')
+        if r.get('type') == 'user' and not r.get('isMeta') and (isinstance(c, str) or (isinstance(c, list) and any(isinstance(x, dict) and x.get('type') == 'text' for x in c)
+                and not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c))): break
+        if r.get('type') == 'assistant' and isinstance(c, list):
+            for x in c:
+                if isinstance(x, dict) and x.get('type') == 'tool_use' and x.get('name') == 'PushNotification':
+                    t = json.dumps(x.get('input') or {}, ensure_ascii=False); out += URLRX.findall(t) + CODERX.findall(t)
+    return out
+
+def code_chat(d):
+    """Тінь «код у чат» (EquipLens S76–S77, Konst 14.12: «у тіні; повториться — постійний»): сповіщення несло посилання чи код, а відповідь у чаті — ні.
+    Правило — tools/claude-code/CLAUDE_CODE.md «Що Konst робить руками — у чат»; підсумок — tally (рядком у журнал гачків на ревізії)."""
+    it = push_items(d.get('transcript_path') or '')
+    msg = d.get('last_assistant_message') or ''; miss = [x for x in it if x not in msg]
+    return ('code-chat', 'у сповіщенні, не в чаті: ' + ', '.join(miss)[:120]) if miss else None
+
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
 def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim', 'mark-numbers'):
+    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -391,6 +418,9 @@ def selftest_claim():
     open(os.path.join(T, 'lens-hooks-st.tsv'), 'w', encoding='utf-8').write("t\tstop\tmemory-guard\tx\n")
     s = tally('st'); ok = 'memory-line: ходів 2' in s and 'claim: ходів 2 · блокував би 1 (claim-no-hash 1)' in s and 'блокував 1' in s
     cases.append(('тінь: два ходи (третій — повтор гачка) → підсумок обох суддів і старого гачка' + ('' if ok else f' ({s})'), ok))
+    tp = os.path.join(T, 'tr.jsonl'); open(tp, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Codex: https://auth.openai.com/codex/device код ABCD-12345'}}]}}) + '\n')
+    cases.append(('тінь code-chat: посилання й код лише в сповіщенні → вердикт (зуб)', code_chat({'last_assistant_message': 'Код надіслано.', 'transcript_path': tp}) is not None))
+    cases.append(('тінь code-chat: посилання й код у чаті → тиша', code_chat({'last_assistant_message': '[вхід](https://auth.openai.com/codex/device)\n```\nABCD-12345\n```', 'transcript_path': tp}) is None))
     for k, v in save.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
