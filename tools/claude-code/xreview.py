@@ -205,9 +205,13 @@ def hidden(roots=()):
     return ['/tmp'] + sorted({str(d) for t in tops if t.is_dir() for r in t.glob('*') for n in HIDE_DIRS if (d := r / n).is_dir()})
 
 
+OWN_HIDE = []   # файли --own: в ізоляції Sol читає їх як порожні (аудит S80 №5 — репо Sol читає сам; 💡 S80 «так з підсиленням», Konst 14.12)
+
+
 def iso_wrap(cmd, home, roots=()):
     """unshare -m: tmpfs поверх hidden(); setpriv → nobody (не читає /root і /proc root-процесів); CODEX_HOME — копія входу."""
-    mounts = ' && '.join(f'mount -t tmpfs none {shlex.quote(d)}' for d in hidden(roots))
+    mounts = ' && '.join([f'mount -t tmpfs none {shlex.quote(d)}' for d in hidden(roots)]
+                         + [f'mount --bind /dev/null {shlex.quote(f)}' for f in OWN_HIDE if os.path.isfile(f)])   # П10 (💡 S80): картина агента для Sol — порожня
     envs = [f'HOME={home}', f'CODEX_HOME={home}/codex', f'SSL_CERT_FILE={home}/ca.crt', f'CODEX_CA_CERTIFICATE={home}/ca.crt',
             f'PATH={os.path.dirname(shutil.which(CODEX) or CODEX)}:/usr/local/bin:/usr/bin:/bin']
     envs += [f'{k}={v}' for k, v in os.environ.items() if k.lower() in ('https_proxy', 'http_proxy', 'no_proxy')]
@@ -473,6 +477,7 @@ def own_gate(a, today=None):
 def run(a):
     try:
         own_line, own_tail = own_gate(a)
+        OWN_HIDE[:] = [] if os.environ.get('XREVIEW_OWNBUG') or not getattr(a, 'own', None) else [os.path.abspath(a.own)]
         q, ev_line, ev_tail = evidence_gate(a)
         ev_line, ev_tail = ev_line + '\n\n' + own_line, ev_tail + own_tail
     except (ValueError, OSError) as e:
@@ -629,6 +634,8 @@ def selftest(_a):
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
         check('ізоляція: unshare · tmpfs /tmp · nobody · env -i · shell ✓ · multi_agent ✗ · read-only', w[:2] == ['unshare', '-m'] and 'tmpfs none /tmp' in w[4]
               and '--reuid=nobody' in w[4] and 'env -i' in w[4] and 'shell_tool' not in w and 'multi_agent' in w and 'read-only' in w)
+        OWN_HIDE[:] = [str(ownf)]; w2 = iso_wrap(['codex'], Path('/var/tmp/h')); OWN_HIDE[:] = []
+        check('П10 (💡 S80): файл --own під ізоляцією — bind /dev/null (Sol читає порожнім)', f'mount --bind /dev/null {ownf}' in w2[4])
         check('ізоляція: CODEX_HOME — копія, не /root', 'CODEX_HOME=/var/tmp/h/codex' in w[4] and '/root/.codex' not in w[4])
         c, o = go({'trigger': 'T1'}); check('T1 → effort high', 'model_reasoning_effort=high' in json.loads(argsf.read_text()))
         c, o = go({'file': [str(secret)]}); check('секрет — не відправлено (2)', c == 2)
