@@ -58,6 +58,13 @@ if [ "$mode" = selftest ]; then
   mkdir -p "$K/tools/claude-code/hooks"; echo h > "$K/tools/claude-code/hooks/ctx_watch.py"; git -C "$K" add -A; git -C "$K" -c user.email=a@b -c user.name=a commit -qm "x; бриф: без змін"
   echo h2 > "$K/tools/claude-code/hooks/ctx_watch.py"; git -C "$K" -c user.email=a@b -c user.name=a commit -qam "гачок з клону ядра; бриф: без змін"
   r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "Продукти"); chk "S83: правка гачка, який продукт кличе з клону ядра → тиша" "$r" 0
+  B="$t/b"; mkdir -p "$B/reviews/xreview" "$B/lens"; git -C "$B" init -q
+  printf '| № | с | зауваження |\n| 1 | h | ключ |\nВИРОКИ\n| № | вирок | чому |\n| 1 | прийнято | так |\n' > "$B/reviews/xreview/r.md"
+  printf '# X\n> джерела: `reviews/xreview/r.md`\n\n## §0 Коротко\n## §3 Рішення\n- інше\n' > "$B/lens/X_brief.md"
+  git -C "$B" add -A; git -C "$B" -c user.email=a@b -c user.name=a commit -qm "бриф"
+  r=$(j Bash "$B" "git commit -m x" "" | bash "$me" post | grep -c "Бриф ⟂ джерела"); chk "EXAM-2 к.14: коміт брифу, прийняте Sol №1 не в §3/§5 → нагадування" "$r" 1
+  printf '# X\n> джерела: `reviews/xreview/r.md`\n\n## §0 Коротко\n## §3 Рішення\n- ключ (Sol 1)\n' > "$B/lens/X_brief.md"; git -C "$B" -c user.email=a@b -c user.name=a commit -qam "бриф 2"
+  r=$(j Bash "$B" "git commit -m x" "" | bash "$me" post | grep -c "Бриф ⟂ джерела"); chk "EXAM-2 к.14: прийняте стоїть у §3 → тиша" "$r" 0
   rm -rf "$t"; echo "brief-guard selftest: $ok/$n"; [ "$ok" = "$n" ]; exit
 fi
 python3 -c '
@@ -99,6 +106,18 @@ if os.path.exists(os.path.join(top, "kernel/Lens_INDEX.md")) and not re.search(r
             "Коміт ядра змінив те, що продукти мусять адаптувати у своїх файлах (" + ", ".join(mech)[:200] + "), а в тілі коміту нема рядка «Продукти: …». Без нього "
             "tools/claude-code/core_sync.py не підніме ⚠ на старті інших продуктів — вони не дізнаються. Наступним комітом ядра: рядок «Продукти: що "
             "адаптувати» (новий прилад — вузьке правило дозволу в .claude/settings.json продукту) або «Продукти: не стосується — чому» (S83)."}}, ensure_ascii=False)); sys.exit(0)
+# EXAM-2 кроки 14 і 18 (Konst EquipLens S83 ≈ 23:00: «обовʼязково дороби сторожа повноти брифів»): коміт брифу або звіту reviews/ →
+#   brief_sources.py звіряє: прийняте з рецензій стоїть у §3 «Рішення» / §5 «Кроки» брифу; ✗ → нагадування (той самий суд — на ревізії, (9б)).
+if any(live(f) or f.startswith("reviews/") for f in files):
+    sys.path.insert(0, os.path.join(sys.argv[2], ".."))
+    try:
+        import brief_sources
+        bad = [m for s_, m in brief_sources.check(top) if s_ == "✗"]
+    except Exception as e: bad = []; print(f"brief-guard: brief_sources недоступний ({type(e).__name__})", file=sys.stderr)
+    if bad:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
+            f"Бриф ⟂ джерела — пропущено прийняте з рецензій ({len(bad)}): " + " · ".join(bad[:3])[:900] + " — наступним комітом: рішення чи крок з адресою, "
+            "або вирок у звіті «відхилено — чому». Konst брифи не читає — прийняте, що не стало кроком, загубиться (EXAM-2 крок 14)."}}, ensure_ascii=False)); sys.exit(0)
 if not files or all(f.endswith(".md") for f in files) or re.search(r"бриф\s*:", msg, re.I): sys.exit(0)
 briefs = [os.path.relpath(os.path.join(r, f), top) for r, _, fs in os.walk(top) if "/.git" not in r for f in fs if live(os.path.join(r, f).replace(os.sep, "/"))]
 if not briefs or any(b in files for b in briefs): sys.exit(0)
