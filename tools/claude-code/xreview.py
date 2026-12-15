@@ -210,8 +210,10 @@ OWN_HIDE = []   # файли --own: в ізоляції Sol читає їх як
 
 def iso_wrap(cmd, home, roots=()):
     """unshare -m: tmpfs поверх hidden(); setpriv → nobody (не читає /root і /proc root-процесів); CODEX_HOME — копія входу."""
-    mounts = ' && '.join([f'mount -t tmpfs none {shlex.quote(d)}' for d in hidden(roots)]
-                         + [f'mount --bind /dev/null {shlex.quote(f)}' for f in OWN_HIDE if os.path.isfile(f)])   # П10 (💡 S80): картина агента для Sol — порожня
+    hd = hidden(roots)
+    under = lambda f: any(os.path.realpath(f) == d or os.path.realpath(f).startswith(d.rstrip('/') + '/') for d in hd)   # S83: файл під tmpfs уже невидимий — bind упав би «mount point does not exist»
+    mounts = ' && '.join([f'mount -t tmpfs none {shlex.quote(d)}' for d in hd]
+                         + [f'mount --bind /dev/null {shlex.quote(f)}' for f in OWN_HIDE if os.path.isfile(f) and not under(f)])   # П10 (💡 S80): картина агента для Sol — порожня
     envs = [f'HOME={home}', f'CODEX_HOME={home}/codex', f'SSL_CERT_FILE={home}/ca.crt', f'CODEX_CA_CERTIFICATE={home}/ca.crt',
             f'PATH={os.path.dirname(shutil.which(CODEX) or CODEX)}:/usr/local/bin:/usr/bin:/bin']
     envs += [f'{k}={v}' for k, v in os.environ.items() if k.lower() in ('https_proxy', 'http_proxy', 'no_proxy')]
@@ -700,8 +702,11 @@ def selftest(_a):
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
         check('ізоляція: unshare · tmpfs /tmp · nobody · env -i · shell ✓ · multi_agent ✗ · read-only', w[:2] == ['unshare', '-m'] and 'tmpfs none /tmp' in w[4]
               and '--reuid=nobody' in w[4] and 'env -i' in w[4] and 'shell_tool' not in w and 'multi_agent' in w and 'read-only' in w)
-        OWN_HIDE[:] = [str(ownf)]; w2 = iso_wrap(['codex'], Path('/var/tmp/h')); OWN_HIDE[:] = []
-        check('П10 (💡 S80): файл --own під ізоляцією — bind /dev/null (Sol читає порожнім)', f'mount --bind /dev/null {ownf}' in w2[4])
+        vd = tempfile.mkdtemp(dir='/var/tmp'); ownv = Path(vd, 'own.md'); ownv.write_text('x', encoding='utf-8')   # S83: поза схованими теками
+        OWN_HIDE[:] = [str(ownv)]; w2 = iso_wrap(['codex'], Path('/var/tmp/h')); OWN_HIDE[:] = []; shutil.rmtree(vd, ignore_errors=True)
+        check('П10 (💡 S80): файл --own поза схованими теками — bind /dev/null (Sol читає порожнім)', f'mount --bind /dev/null {ownv}' in w2[4])
+        tf = tempfile.NamedTemporaryFile('w', suffix='.md', dir='/tmp', delete=False); tf.write('x'); tf.close(); OWN_HIDE.append(tf.name)
+        check('S83: файл --own під /tmp (вже схований tmpfs) — без bind, інакше mount падає', f'mount --bind /dev/null {tf.name}' not in iso_wrap(['codex'], '/h')[4]); OWN_HIDE.remove(tf.name); os.remove(tf.name)
         check('ізоляція: CODEX_HOME — копія, не /root', 'CODEX_HOME=/var/tmp/h/codex' in w[4] and '/root/.codex' not in w[4])
         c, o = go({'trigger': 'T1'}); check('T1 → effort high', 'model_reasoning_effort=high' in json.loads(argsf.read_text()))
         c, o = go({'file': [str(secret)]}); check('секрет — не відправлено (2)', c == 2)
