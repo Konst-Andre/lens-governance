@@ -3,6 +3,7 @@
 > живе доки: пункт `ROUTE-1` відкритий; закрито → §7 «Як спрацював» заповнено, файл → `archive/` (у `kernel/Lens_ARCHIVE_INDEX.md` — рядок)
 > читається коли: беруся за `ROUTE-1` (маршрут проєкту, вхідні ідеї Konst, гачок `route-remind`, прилад `route_check`) · не читається: на старті сесії — рядок черги вистачає
 > дім: `kernel/Lens_ROUTE-1_brief.md` · оголошено: `kernel/Lens_governance_CHERGA.md` · створено: 22.11.2026, EquipLens S40
+> джерела: рядок черги `ROUTE-1` · слово Konst EquipLens S40 (22.11.2026) і S43 (23.11, порядок кроків) · самері EquipLens S40–S46, S62 (§0 «Звірено»); рецензій моделей нема.
 > стежить за: `tools/claude-code/hooks/route-remind.sh` · `tools/claude-code/route_check.py` · `tools/claude-code/handoff_check.py`
 > **Бриф — щоб новий агент за 2 хвилини зрозумів пункт, що наріс рішеннями й ідеями.**
 

@@ -3,6 +3,7 @@
 > читається коли: правлю ревізію, поріг контексту, PreCompact, іспит передачі чи печатку «ревізія ✓» · не читається: на старті сесії, у звичайному ході продукту
 > стежить за: `tools/claude-code/handoff_check.py` · `tools/claude-code/handoff_exam.py` · `tools/claude-code/hooks/ctx_watch.py` · `tools/claude-code/hooks/precompact_guard.sh` · `tools/claude-code/gate_stamp.py`
 > живе доки: латки §2 застосовано й закрито зубами (або відкинуто з причиною) — тоді в `archive/summaries/Lens_gov/`.
+> джерела: слово Konst EquipLens S82 (15.12.2026, рядок нижче) · аудит Sonnet (чат S82, суть — §1 «B…») · рецензія Sol `reviews/xreview/2026-12-15_механізм-ревізія-сесії-агента-claude-code-продук.md` («Sol №N»).
 > Слово Konst (EquipLens S82, 15.12.2026): «щоб твоя ревізія, яку ти самостійно запускаєш, відповідала моїй один в один… без дірок, помилок, слабких місць». Аудит — Sonnet · high (субагент, лише читання; звіт — у чаті S82, суть нижче) і Sol gpt-6.2-sol · high (`reviews/xreview/2026-12-15_механізм-ревізія-сесії-агента-claude-code-продук.md`). Правило синтезу — `tools/claude-code/MODELS.md` «Правила»: знахідка обох — висока впевненість; однієї — звірити грепом; застосовується лише після «так» Konst.
 
 ## §0 Коротко

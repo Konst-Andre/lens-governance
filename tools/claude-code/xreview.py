@@ -482,6 +482,10 @@ def run(a):
         OWN_HIDE[:] = [] if os.environ.get('XREVIEW_OWNBUG') or not getattr(a, 'own', None) else [os.path.abspath(a.own)]
         q, ev_line, ev_tail = evidence_gate(a)
         ev_line, ev_tail = ev_line + '\n\n' + own_line, ev_tail + own_tail
+        if getattr(a, 'save', None):   # 💡 S82 («так на все» Konst S83 16.12): звіт ліг у вкладену теку — --save лише в корінь git-репо, до виклику Sol
+            top = subprocess.run(['git', '-C', a.save, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
+            if not top or os.path.realpath(top) != os.path.realpath(a.save):
+                raise ValueError(f'--save {a.save}: не корінь git-репо' + (f' (корінь — {top})' if top else '') + ' — звіт ліг би повз reviews/ репо')
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     files = (a.file or []) + (getattr(a, 'evidence', None) or [])
@@ -674,7 +678,9 @@ def selftest(_a):
               and {'shell_tool', 'unified_exec', 'code_mode_host', 'browser_use'} <= {sent[i + 1] for i, x in enumerate(sent) if x == '--disable'})
         check('| у тексті екрановано', 'a\\|b' in o)
         check('таблиця вироків і рядок самері', 'ВИРОКИ' in o and 'у самері (П8)' in o)
-        rep = Path(td, 'rep'); rep.mkdir()
+        rep = Path(td, 'rep'); rep.mkdir(); (rep / 'sub').mkdir()
+        c, o = go({'save': str(rep / 'sub'), 'subject': 'тест'}); check('--save не в корінь git-репо → 2, Sol не кликано (💡 S82)', c == 2 and 'не корінь git-репо' in o)
+        subprocess.run(['git', '-C', str(rep), 'init', '-q'])
         c, o = go({'save': str(rep), 'subject': 'тест'}); check('--save: звіт і рядок reviews/INDEX.md', c == 0 and 'xreview' in (rep / 'reviews' / 'INDEX.md').read_text())
         check('--no-evidence: причина в предметі INDEX і в звіті', 'без заміру: selftest' in (rep / 'reviews' / 'INDEX.md').read_text()
               and any('**Без заміру:** selftest' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))

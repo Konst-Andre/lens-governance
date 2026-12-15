@@ -4,6 +4,7 @@
 > читається коли: беруся за `ARCH-2` (опис логіки продукту, шаблон ARCHITECTURE, перевірка змісту документів проти коду) · не читається: на старті сесії — рядок черги вистачає.
 > стежить за: `tools/claude-code/doc_drift.py` · `tools/claude-code/templates/ARCHITECTURE_template.md` · `стоїть до: 15.01.2027` (відкладено — Konst 09.12, EquipLens S67)
 > дім: `kernel/Lens_ARCH-2_brief.md` · оголошено: `kernel/Lens_governance_CHERGA.md` рядок `ARCH-2` · створено: 08.11.2026, AE S136 (session_014fR6Wp).
+> джерела: слово Konst AE S136 (08.11.2026, §0 «Чому») · зразок `AE-Simulator:docs/ARCHITECTURE.md` · рядок черги `ARCH-2` · відкладено — Konst 09.12.2026, EquipLens S67; рецензій моделей нема.
 
 ## §0 Коротко — зараз і далі (оновлено 08.11.2026, AE S136)
 
