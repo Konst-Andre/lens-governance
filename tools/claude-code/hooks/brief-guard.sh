@@ -46,6 +46,13 @@ if [ "$mode" = selftest ]; then
   r=$(j Bash "$t/r" "git commit -m x" "" | bash "$me" post | grep -o 'X_brief[^,)]*\|W_brief' | sort -u | tr '\n' ' '); chk "названо лише бриф, що згадує файл (S116)" "$r" "X_brief.md "
   printf 'x\n' >> "$t/r/docs/briefs/X_brief.md"; git -C "$t/r" commit -qam "лише документ"
   r=$(j Bash "$t/r" "git commit -m x" "" | bash "$me" post | grep -c additionalContext); chk "коміт лише .md → тиша" "$r" 0
+  K="$t/k"; mkdir -p "$K/kernel" "$K/tools/claude-code"; git -C "$K" init -q; echo i > "$K/kernel/Lens_INDEX.md"; echo a > "$K/tools/claude-code/start_facts.py"
+  git -C "$K" add -A; git -C "$K" -c user.email=a@b -c user.name=a commit -qm "механізм; бриф: без змін"
+  r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "Продукти"); chk "S83: ядро змінило механізм без «Продукти:» → нагадування" "$r" 1
+  echo b > "$K/tools/claude-code/start_facts.py"; git -C "$K" -c user.email=a@b -c user.name=a commit -qam "механізм; бриф: без змін
+
+Продукти: не стосується — тест"
+  r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "Продукти"); chk "S83: рядок «Продукти:» у тілі → тиша" "$r" 0
   rm -rf "$t"; echo "brief-guard selftest: $ok/$n"; [ "$ok" = "$n" ]; exit
 fi
 python3 -c '
@@ -74,6 +81,16 @@ top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture
 if not top: sys.exit(0)
 msg = subprocess.run(["git", "-C", top, "log", "-1", "--format=%B"], capture_output=True, text=True).stdout
 files = [x for x in subprocess.run(["git", "-C", top, "show", "--name-only", "--format=", "HEAD"], capture_output=True, text=True).stdout.split("\n") if x.strip()]
+# S83 (Konst EquipLens 15.12: «як інші продукти дізнаються? хтось має нагадувати»): коміт ядра міняє механізм, який продукти беруть собі,
+#   а рядка «Продукти: …» нема → core_sync.py продуктів зміни не побачить (сигнал на старті кожного продукту — лише за цим рядком або WATCH).
+MECH = re.compile(r"^tools/claude-code/(start_facts\.py|codex_login\.sh|handoff_exam\.py|xreview\.py|core_sync\.py|hooks/lens-hooks\.sh|templates/)")
+if os.path.exists(os.path.join(top, "kernel/Lens_INDEX.md")) and not re.search(r"(?m)^Продукти\s*:", msg):
+    mech = [f for f in files if MECH.search(f)]
+    if mech:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
+            "Коміт ядра змінив механізм, який беруть продукти (" + ", ".join(mech)[:160] + "), а в тілі коміту нема рядка «Продукти: …». Без нього "
+            "tools/claude-code/core_sync.py не підніме ⚠ на старті інших продуктів — вони не дізнаються. Наступним комітом ядра: рядок «Продукти: що "
+            "адаптувати» або «Продукти: не стосується — чому» (S83)."}}, ensure_ascii=False)); sys.exit(0)
 if not files or all(f.endswith(".md") for f in files) or re.search(r"бриф\s*:", msg, re.I): sys.exit(0)
 briefs = [os.path.relpath(os.path.join(r, f), top) for r, _, fs in os.walk(top) if "/.git" not in r for f in fs if live(os.path.join(r, f).replace(os.sep, "/"))]
 if not briefs or any(b in files for b in briefs): sys.exit(0)
