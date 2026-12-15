@@ -53,6 +53,11 @@ if [ "$mode" = selftest ]; then
 
 Продукти: не стосується — тест"
   r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "Продукти"); chk "S83: рядок «Продукти:» у тілі → тиша" "$r" 0
+  echo n > "$K/tools/claude-code/new_tool.py"; git -C "$K" add -A; git -C "$K" -c user.email=a@b -c user.name=a commit -qm "новий прилад; бриф: без змін"
+  r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "settings.json"); chk "S83: новий прилад ядра без «Продукти:» → нагадування (правило дозволу)" "$r" 1
+  mkdir -p "$K/tools/claude-code/hooks"; echo h > "$K/tools/claude-code/hooks/ctx_watch.py"; git -C "$K" add -A; git -C "$K" -c user.email=a@b -c user.name=a commit -qm "x; бриф: без змін"
+  echo h2 > "$K/tools/claude-code/hooks/ctx_watch.py"; git -C "$K" -c user.email=a@b -c user.name=a commit -qam "гачок з клону ядра; бриф: без змін"
+  r=$(j Bash "$K" "git commit -m x" "" | bash "$me" post | grep -c "Продукти"); chk "S83: правка гачка, який продукт кличе з клону ядра → тиша" "$r" 0
   rm -rf "$t"; echo "brief-guard selftest: $ok/$n"; [ "$ok" = "$n" ]; exit
 fi
 python3 -c '
@@ -81,16 +86,19 @@ top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture
 if not top: sys.exit(0)
 msg = subprocess.run(["git", "-C", top, "log", "-1", "--format=%B"], capture_output=True, text=True).stdout
 files = [x for x in subprocess.run(["git", "-C", top, "show", "--name-only", "--format=", "HEAD"], capture_output=True, text=True).stdout.split("\n") if x.strip()]
-# S83 (Konst EquipLens 15.12: «як інші продукти дізнаються? хтось має нагадувати»): коміт ядра міняє механізм, який продукти беруть собі,
-#   а рядка «Продукти: …» нема → core_sync.py продуктів зміни не побачить (сигнал на старті кожного продукту — лише за цим рядком або WATCH).
-MECH = re.compile(r"^tools/claude-code/(start_facts\.py|codex_login\.sh|handoff_exam\.py|xreview\.py|core_sync\.py|hooks/lens-hooks\.sh|templates/)")
+# S83 (Konst EquipLens 15.12: «як інші продукти дізнаються? хтось має нагадувати»): коміт ядра міняє те, що продукт мусить адаптувати в
+#   СВОЇХ файлах, а рядка «Продукти: …» нема → core_sync.py продуктів зміни не побачить. Перелік — один дім: core_sync.py `needs_signal`.
 if os.path.exists(os.path.join(top, "kernel/Lens_INDEX.md")) and not re.search(r"(?m)^Продукти\s*:", msg):
-    mech = [f for f in files if MECH.search(f)]
+    sys.path.insert(0, os.path.join(sys.argv[2], ".."))
+    try:
+        import core_sync
+        mech = core_sync.needs_signal(subprocess.run(["git", "-C", top, "show", "--name-status", "--format=", "HEAD"], capture_output=True, text=True).stdout)
+    except Exception as e: mech = []; print(f"brief-guard: core_sync недоступний ({type(e).__name__}) — сигнал продуктам не перевірено", file=sys.stderr)
     if mech:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
-            "Коміт ядра змінив механізм, який беруть продукти (" + ", ".join(mech)[:160] + "), а в тілі коміту нема рядка «Продукти: …». Без нього "
+            "Коміт ядра змінив те, що продукти мусять адаптувати у своїх файлах (" + ", ".join(mech)[:200] + "), а в тілі коміту нема рядка «Продукти: …». Без нього "
             "tools/claude-code/core_sync.py не підніме ⚠ на старті інших продуктів — вони не дізнаються. Наступним комітом ядра: рядок «Продукти: що "
-            "адаптувати» або «Продукти: не стосується — чому» (S83)."}}, ensure_ascii=False)); sys.exit(0)
+            "адаптувати» (новий прилад — вузьке правило дозволу в .claude/settings.json продукту) або «Продукти: не стосується — чому» (S83)."}}, ensure_ascii=False)); sys.exit(0)
 if not files or all(f.endswith(".md") for f in files) or re.search(r"бриф\s*:", msg, re.I): sys.exit(0)
 briefs = [os.path.relpath(os.path.join(r, f), top) for r, _, fs in os.walk(top) if "/.git" not in r for f in fs if live(os.path.join(r, f).replace(os.sep, "/"))]
 if not briefs or any(b in files for b in briefs): sys.exit(0)
@@ -103,4 +111,4 @@ briefs = [b for b in briefs if names(b)]
 if not briefs: sys.exit(0)
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
     "Коміт змінив код (" + ", ".join(f for f in files if not f.endswith(".md"))[:120] + "), а живий бриф (" + ", ".join(briefs[:3]) + ") у нього не потрапив. Якщо коміт закриває чи змінює крок — §0 «Коротко» і рядок «Кроки» брифу правляться тим самим або наступним комітом; якщо бриф не стосується — рядок «бриф: без змін — <чому>» у повідомленні коміту (BRIEF-2)."}}, ensure_ascii=False))
-' "$mode"
+' "$mode" "$(dirname "${BASH_SOURCE[0]}")"

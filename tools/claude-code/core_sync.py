@@ -14,11 +14,32 @@
 #   Печатка старша за STALE днів, а зміни є → «звірка з ядром прострочена» — вже не годинник: власник у WARN_OWNERS або ✗ на старті.
 # Запуск: python3 <ядро>/tools/claude-code/core_sync.py check|show|seal [<репо>]   ·   selftest (зуб — CS_INJECT=blind: зміни не бачить)
 # Вихід check: 0 завжди (рядок — порада старту; ✗ робить warn_owner, коли прострочене без власника).
-import datetime, os, subprocess, sys, tempfile
+import datetime, os, re, subprocess, sys, tempfile
 
 CORE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 WATCH = ['tools/claude-code/templates/', 'tools/claude-code/audit_prompts.sh']
 TRAILER = r'^Продукти:'
+# Сигнал продуктам (S83, Konst EquipLens 15.12: «хто їм просигналізує?»; «підсиль, ще додаси» 15.12 ≈ 23:00) — ОДИН дім переліку: гачок
+#   brief-guard (post, коміт ядра) бере `needs_signal` звідси. Ознака — продукт мусить змінити СВІЙ файл; прилад, який продукт кличе з клону
+#   ядра, оновлюється сам (замір 200 комітів ядра: уся tools/ — 65 спрацювань, переважно такі гачки → шум, не беремо). WATCH не тут: його
+#   core_sync бачить і без рядка «Продукти:».
+SIGNAL = re.compile(r'^(tools/claude-code/(start_facts\.py|codex_login\.sh|handoff_exam\.py|xreview\.py|core_sync\.py|hooks/lens-hooks\.sh|ADOPT\.md)'
+                    r'|kernel/Lens_validate\.py)$')   # старт і вхід Codex (хук старту продукту) · процедура звірки · нове правило гейту → ✗ у продукті
+TOOL = re.compile(r'^tools/.+\.(py|sh|js|mjs)$')   # новий прилад → продукту вузьке правило дозволу (.claude/settings.json); прибраний → його виклик ламається
+
+def needs_signal(name_status):
+    """`git show --name-status --format=` → [опис], що вимагає рядка «Продукти: …» у коміті ядра; [] — тиша."""
+    out = []
+    for ln in name_status.splitlines():
+        f = ln.split('\t')
+        if len(f) < 2: continue
+        st = f[0][:1]; pairs = [('D', f[1]), ('A', f[2])] if st == 'R' and len(f) > 2 else [(st, f[1])]
+        for s, p in pairs:
+            if any(p.startswith(w) for w in WATCH): continue
+            if SIGNAL.search(p): out.append(p)
+            elif s in 'AD' and TOOL.search(p): out.append(f'{p} ({"новий" if s == "A" else "прибраний"} прилад)')
+    return list(dict.fromkeys(out))
+
 SEAL = os.path.join('.claude', 'core_sync')
 STALE = 14
 
@@ -101,6 +122,11 @@ def selftest():
         open(os.path.join(P, SEAL), 'w').write('deadbee 01.12.2026\n'); r = check(P)
         c('печатки нема в клоні (обрізаний) → ⓘ «не перевірено», не ⚠', r and r[0] == 'ⓘ')
         c('ядро само собі — тиша', check(CORE) is None)
+        ns = lambda t: needs_signal(t.replace(' | ', '\t'))
+        c('сигнал: старт / вхід Codex / Lens_validate → потрібен рядок', ns('M | tools/claude-code/start_facts.py\nM | kernel/Lens_validate.py') == ['tools/claude-code/start_facts.py', 'kernel/Lens_validate.py'])
+        c('сигнал: новий прилад → потрібен (правило дозволу продукту)', ns('A | tools/claude-code/new_tool.py') == ['tools/claude-code/new_tool.py (новий прилад)'])
+        c('сигнал: прибраний чи перейменований прилад → потрібен', ns('D | tools/x.sh\nR100 | tools/claude-code/a.py | tools/claude-code/b.py') == ['tools/x.sh (прибраний прилад)', 'tools/claude-code/a.py (прибраний прилад)', 'tools/claude-code/b.py (новий прилад)'])
+        c('сигнал: правка гачка з клону ядра, шаблон (WATCH), .md → тиша', ns('M | tools/claude-code/hooks/ctx_watch.py\nM | tools/claude-code/templates/x.md\nA | tools/claude-code/templates/y.sh\nM | kernel/Lens_INDEX.md') == [])
     finally: CORE = old
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)
     bad = sum(1 for _, v in ok if not v); print(f'─── core_sync selftest: {len(ok) - bad}/{len(ok)} ───'); return 1 if bad else 0
