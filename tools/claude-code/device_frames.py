@@ -12,6 +12,9 @@
 #   python3 device_frames.py sheet <відео> <вихід.webp> [--from S] [--to S] [--roi x,y,w,h] [--n 12] [--every K [--gain G] [--cols C] [--tw PX]]
 #        --every K — КОЖЕН K-й кадр вікна з номером кадру у файлі (#i · мс), до 240 плиток; --gain — контраст для тонкого скла (EquipLens S72); один діапазон на весь аркуш, світла — від білого (S73)
 #                                                                             плитка кадрів, що змінюються, з часом (очі агента: 1 картинка)
+#   python3 device_frames.py gloss <відео> --ref T,x,y,w,h [--roi x,y,w,h] [--from S] [--to S] [--matte 0.5] [--csv файл]
+#        блік кулі (краплі) у КОЖНОМУ кадрі (EquipLens S81 💡 «приймаю з підсиленням», S82): шаблон веде кулю, блік = p99 − медіана в колі; кадр
+#        «матовий», коли блік < matte × медіани вікна (відносно, як sharp) → ✗ з часом кадрів; збіг < 0,8 → ⚠ «кулю втрачено»
 #   python3 device_frames.py track <відео> --ref T,x,y,w,h [--roi x,y,w,h] [--from S] [--to S] [--still S [--tol PX]] [--csv файл]
 #        --ref  шаблон — вирізка кадру в момент T (с) у пікселях запису (напр., значок у спокої наприкінці)
 #        --still S  суддя «нерухомо після S»: кожен кадр після S ≡ останньому ±tol CSS px (типово 0,5 — як суддя кадрів A127) → ✗ з кадрами
@@ -686,8 +689,76 @@ def selftest():
     g9, c9 = ra[0] == 0, ra[1] > 0
     print(f"{'✓' if g9 else '✗'} tone --anchor без хибного ✗: рука дрейфує ±6 px, спалаху нема — вад {ra[0]}"); ok &= g9
     print(f"{'✓' if c9 else '✗'} зуб tone --anchor «спалах +12 під рукою»: {'ЗЛОВИВ' if c9 else 'ПРОПУСТИВ'} (DF_INJECT=anchor — суддя сліпий)"); ok &= c9
+    # gloss (S81 💡 → S82): куля падає, блік у кожному кадрі — ✓; блік зник у кадрах 12–14 — ✗ з цими кадрами (DF_INJECT=gloss — суддя сліпий)
+    rg = {}
+    for k, mt in (("ok", ()), ("matte", (12, 13, 14))):
+        vg = os.path.join(d, f"g_{k}.mp4"); synth_gloss(vg, mt); buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rcg, rowsg = cmd_gloss(vg, (0.0, 255, 105, 90, 90), quiet=True)
+        rg[k] = (rcg, buf.getvalue())
+    gg, cg = rg["ok"][0] == 0, rg["matte"][0] == 1 and "матова куля в 3 кадрах" in rg["matte"][1]
+    print(f"{'✓' if gg else '✗'} gloss без хибного ✗: куля падає, блік у кожному кадрі — rc {rg['ok'][0]}"); ok &= gg
+    print(f"{'✓' if cg else '✗'} зуб «куля матова 3 кадри»: {'ЗЛОВИВ' if cg else 'ПРОПУСТИВ'} (rc {rg['matte'][0]})"); ok &= cg
+    if not (gg and cg): print("".join(v[1] for v in rg.values())[:1200])
     shutil.rmtree(d, ignore_errors=True)
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
+
+def gloss_score(img):
+    """Блік у вирізці кулі: p99 яскравості мінус медіана — у вписаному колі (кути вирізки — тло, не куля).
+    Перцентиль, не максимум: один гарячий піксель шуму кодека не робить кулю глянцевою (той самий прийом — k-й перцентиль maxRGB
+    у метаданих HDR-відео, image-ppubs.uspto.gov 10659745; міра «скільки бліку в кадрі» — researchrepository.wvu.edu etd/5722, 15.12.2026)."""
+    import numpy as np
+    h, w = img.shape; yy, xx = np.ogrid[:h, :w]
+    m = ((yy - (h - 1) / 2) / (h / 2)) ** 2 + ((xx - (w - 1) / 2) / (w / 2)) ** 2 <= 1.0
+    v = img[m].astype(np.float64)
+    return float(np.percentile(v, 99) - np.median(v)) if v.size else 0.0
+
+def cmd_gloss(path, ref, roi=None, t0=None, t1=None, matte=0.5, csv=None, dpr=None, quiet=False):
+    """Режим «gloss» (EquipLens S81 💡, Konst «приймаю з підсиленням»; S82): куля (крапля) у КОЖНОМУ кадрі запису — де вона (шаблон --ref,
+    нормована кореляція, як track) і чи має блік: gloss_score у колі вирізки на знайденому місці. Суд — відносний, як sharp: кадр «матовий»,
+    коли блік < matte × медіани бліку всього вікна (типово 0,5). Абсолютних порогів нема — сцена й тема різні. ✗ — є матові кадри (час і числа);
+    ⚠ — збіг < 0,8 (кулю втрачено: кадр не судиться)."""
+    import numpy as np
+    p, s = cmd_probe(path, dpr, quiet)
+    if not s: return 2, []
+    dpr = p["dpr"]; ref, roi = ev(ref), ev(roi)
+    T, rx, ry, rw, rh = ref
+    T = min(p["ts"], key=lambda t: abs(t - T))
+    tf, _ = frames(path, p, T, T, (int(rx), int(ry), int(rw), int(rh)))
+    if not len(tf): print(f"✗ шаблон: кадру в {T} с нема"); return 2, []
+    tpl = tf[0]; roi = roi or (0, 0, p["w"], p["h"]); rows = []
+    for t, f in iter_frames(path, p, t0, t1, roi):
+        y, x, v = ncc(f, tpl); yi, xi = int(round(y)), int(round(x))
+        crop = f[max(0, yi):yi + int(rh), max(0, xi):xi + int(rw)]
+        rows.append((t, (roi[0] + x + rw / 2) / dpr, (roi[1] + y + rh / 2) / dpr, v, gloss_score(crop) if crop.size else 0.0))
+    if csv:
+        with open(csv, "w") as fh:
+            fh.write("t_ms,x_css,y_css,score,gloss\n")
+            for r in rows: fh.write(f"{r[0]*1000:.1f},{r[1]:.2f},{r[2]:.2f},{r[3]:.4f},{r[4]:.2f}\n")
+    good = [r for r in rows if r[3] >= 0.8]; lost = len(rows) - len(good)
+    if not good: print("✗ gloss: кулю не знайдено в жодному кадрі (збіг < 0,8) — інший --ref"); return 2, rows
+    med = float(np.median([r[4] for r in good])); cut = matte * med
+    bad = [r for r in good if r[4] < cut]
+    print(f"ⓘ gloss: кадрів {len(rows)} · судиться {len(good)} · блік (p99 − медіана) медіана {med:.1f} · межа матового {cut:.1f} (× {matte})")
+    if lost: print(f"⚠ кулю втрачено в {lost} кадрах (збіг < 0,8) — там блік не судився")
+    if bad:
+        print(f"✗ матова куля в {len(bad)} кадрах:")
+        for r in bad[:12]: print(f"   {r[0]*1000:7.1f} мс  блік {r[4]:5.1f}  місце ({r[1]:.1f}, {r[2]:.1f}) CSS px  збіг {r[3]:.3f}")
+        return 1, rows
+    print(f"✓ блік є в кожному з {len(good)} кадрів (мін {min(r[4] for r in good):.1f} ≥ {cut:.1f})")
+    return 0, rows
+
+def synth_gloss(out, matte=()):
+    """Запис 600×900, 60 к/с, 0,6 с: сіра куля (Ø 90 px) падає згори вниз; на кулі — блік (біла пляма). matte — кадри без бліку (вада)."""
+    from PIL import Image, ImageDraw
+    d = pathlib.Path(tempfile.mkdtemp()); W, H = 600, 900
+    for i in range(36):
+        im = Image.new("L", (W, H), 40); dr = ImageDraw.Draw(im); cy = 150 + i * 15
+        dr.ellipse((255, cy - 45, 345, cy + 45), fill=120)
+        if i not in matte: dr.ellipse((278, cy - 30, 300, cy - 12), fill=245)
+        im.convert("RGB").save(d / f"g{i:03d}.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "60", "-i", str(d / "g%03d.png"), "-video_track_timescale", "600",
+                    "-pix_fmt", "yuv420p", "-crf", "18", "-c:v", "libx264", out], check=True)
+    shutil.rmtree(d, ignore_errors=True)
 
 def tone_anchor_measure(video, anchor, patches, t0=None, t1=None):
     """tone --anchor (перенесено з EquipLens:lens/shots/PRO15-1/flash_pro15.py, REV-7 §5-б п.6, 06.12.2026 — правило «прилад двох
@@ -791,6 +862,9 @@ def main(a):
     if a[0] == "sharp":
         rc, _ = cmd_sharp(pos[0], roi, f("from"), f("to"), f("rest") or 150, f("max-share") or 0.3, opt.get("csv")); return rc
     if a[0] == "sheet": return cmd_sheet(pos[0], pos[1], f("from"), f("to"), roi, int(opt.get("n", 12)), int(opt["every"]) if "every" in opt else None, float(opt["gain"]) if "gain" in opt else None, int(opt["cols"]) if "cols" in opt else None, int(opt.get("tw", 360)))
+    if a[0] == "gloss":   # S82: блік кулі в кожному кадрі (EquipLens S81 💡)
+        r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
+        rc, _ = cmd_gloss(pos[0], ref, roi, f("from"), f("to"), f("matte") or 0.5, opt.get("csv"), dpr); return rc
     if a[0] == "track":
         r = opt["ref"].split(","); ref = (float(r[0]), *[int(float(v)) for v in r[1:]])
         rc, _ = cmd_track(pos[0], ref, roi, f("from"), f("to"), f("still"), f("tol") or 0.5, opt.get("csv"), dpr); return rc

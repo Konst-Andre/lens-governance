@@ -23,7 +23,8 @@ import datetime, glob, json, os, re, sys, time, tempfile
 
 RESERVE_OUT, STEP_MIN, REV_COST, SOFT, TTL_S = 20_000, 55_000, 25_000, 250_000, 3600
 CAP_DAY, CAP_NIGHT = 2, 3
-LIM5, LIM7 = 0.85, 0.90   # REV-8 Р5 (Sonnet B7 ⟂ Sol 10): пороги ліміту — у коді, не лише текстом (CLAUDE_CODE.md «Вікно ліміту»: важкий крок ≈ 9 % → 0,85; NIGHT_SHIFT.md §3: тиждень 0,90)
+LIM5, LIM7 = 0.85, 0.97   # REV-8 Р5 (Sonnet B7 ⟂ Sol 10): пороги ліміту — у коді (CLAUDE_CODE.md «Вікно ліміту»: важкий крок ≈ 9 % 5 год → 0,85; тиждень — формула ≈ 0,97;
+                          #   аудит Terra S82 №3: було 0,90 — це нічний поріг NIGHT_SHIFT.md §3, денне правило він бив). Ніч — текстом NIGHT_SHIFT §3 (прапорця ночі машина не має).
 STALE_S = 3600     # В-364 п. 2 (б): замір лімітів старший за годину — «зміряй»
 BASE = 80_000      # постійна база контексту (AE S144, застосунок «Використання» після стиснення № 2: 95,5 тис. = інструменти MCP 35,2 · системні 20,8 · CLAUDE.md двох репо 11,5 ·
                    #   навички 5,6 · системний промпт 5,6 · інструкції MCP 1,5 + переказ і профіль ≈ 15; відкладені інструменти (108 тис.) у вікно не входять)   # стиснень на сесію до переїзду: вдень · у нічну зміну (В-353, `tools/claude-code/CLAUDE_CODE.md` «Скільки стиснень»)
@@ -157,14 +158,15 @@ def limit_warn(n, now):
     """REV-8 Р5: свіжий замір лімітів ≥ LIM5 (5 год) чи ≥ LIM7 (тиждень) → ⚠ «ревізія зараз» (той самий шлях, що поріг контексту: гачок додає revise()).
     Нема змінної вікна → ⚠ теж: без CLAUDE_CODE_AUTO_COMPACT_WINDOW вікно 1 млн, поріг ревізії вищий за справжнє стиснення платформи — ревізія мовчить."""
     if os.environ.get('CW_INJECT') == 'lim': return ''   # зуб: стара поведінка — пороги лише текстом
-    if not n.get('wset'): return '⚠ ліміт: змінної CLAUDE_CODE_AUTO_COMPACT_WINDOW нема — пороги ctx_watch від вікна 1 млн, ревізія може не встигнути до стиснення; задай змінну середовища (CLAUDE_CODE.md «Скільки стиснень»)'
+    out = []   # аудит Terra S82 №2: обидва попередження — нема змінної вікна не ховає порога ліміту
     rs = rates(n['path']) if n.get('path') and os.path.exists(n['path']) else []
-    if not rs or now - rs[-1][0] > STALE_S or now >= rs[-1][2] > 0: return ''
-    t, f5, r5, w7, r7 = rs[-1]; d = lambda x: f'{x:.2f}'.replace('.', ',')
-    if f5 >= LIM5 or w7 >= LIM7:
-        return (f"⚠ ліміт {kyiv(t)}: 5 год {d(f5)} · тиждень {d(w7)} ≥ порога ({d(LIM5)} / {d(LIM7)}) — новий крок не починати: ревізія зараз → коміт → push "
-                f"(CLAUDE_CODE.md «Вікно ліміту»; вночі — NIGHT_SHIFT.md §3: далі send_later на скид {kyiv(r5)})")
-    return ''
+    if rs and now - rs[-1][0] <= STALE_S and not (now >= rs[-1][2] > 0):
+        t, f5, r5, w7, r7 = rs[-1]; d = lambda x: f'{x:.2f}'.replace('.', ',')
+        if f5 >= LIM5 or w7 >= LIM7:
+            out.append(f"⚠ ліміт {kyiv(t)}: 5 год {d(f5)} · тиждень {d(w7)} ≥ порога ({d(LIM5)} / {d(LIM7)}) — новий крок не починати: ревізія зараз → коміт → push "
+                       f"(CLAUDE_CODE.md «Вікно ліміту»; вночі — NIGHT_SHIFT.md §3: далі send_later на скид {kyiv(r5)})")
+    if not n.get('wset'): out.append(('⚠ ліміт: ' if not out else '') + 'змінної CLAUDE_CODE_AUTO_COMPACT_WINDOW нема — пороги ctx_watch від вікна 1 млн, ревізія може не встигнути до стиснення; задай змінну середовища (CLAUDE_CODE.md «Скільки стиснень»)')
+    return ' · '.join(out)
 
 def verdict(n, now, event):
     if not n['last']:   # AE S144: перше повідомлення після стиснення — відповіді ще нема; було тихо, Konst дивився в застосунок
@@ -346,8 +348,10 @@ def selftest():
     pl = tr('lim85', [a(120_000), le((300, 0.86, R5, 0.3))])
     case('REV-8 Р5: свіжий замір 5 год 0,86 ≥ 0,85 при контексті 120 тис. → «⚠ ліміт … ревізія зараз» (зуб CW_INJECT=lim)', (v(pl, 'PostToolUse') or '').startswith('⚠ ліміт 0') or 'ревізія зараз' in (v(pl, 'PostToolUse') or ''))
     case('REV-8 Р5: замір 0,50 — тиша після коміту', v(tr('lim50', [a(120_000), le((300, 0.5, R5, 0.3))]), 'PostToolUse') is None)
-    os.environ.pop('CLAUDE_CODE_AUTO_COMPACT_WINDOW'); nw = v(tr('now', [a(120_000)])); os.environ['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] = '450000'
+    os.environ.pop('CLAUDE_CODE_AUTO_COMPACT_WINDOW'); nw = v(tr('now', [a(120_000)])); nb = v(tr('nowb', [a(120_000), le((300, 0.9, R5, 0.3))]), 'PostToolUse'); os.environ['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] = '450000'
     case('REV-8 Р5: нема CLAUDE_CODE_AUTO_COMPACT_WINDOW → ⚠ про вікно 1 млн', (nw or '').startswith('⚠ ліміт: змінної'))
+    case('аудит Terra №2: нема змінної вікна І ліміт 0,90 → обидва попередження, ревізія ганяється («⚠ ліміт 0…»)', (nb or '').startswith('⚠ ліміт ') and 'змінної CLAUDE_CODE_AUTO_COMPACT_WINDOW' in (nb or ''))
+    case('аудит Terra №3: тиждень 0,92 удень — не поріг (LIM7 0,97)', v(tr('w92', [a(120_000), le((300, 0.3, R5, 0.92))]), 'PostToolUse') is None)
     case('замір старший за 60 хв — «зміряй», старих цифр нема', 'застарів (70 хв)' in (o := L([a(120_000), le((4200, 0.3, R5, 0.2))])) and '0,30' not in o)
     case('вікно 5 год уже скинулось — «зміряй»', 'вікно 5 год скинулось' in L([a(120_000), le((600, 0.3, T0 - 60, 0.2))]))
     case('заміру нема — підказка list_events', 'заміру нема' in L([a(120_000)]))
