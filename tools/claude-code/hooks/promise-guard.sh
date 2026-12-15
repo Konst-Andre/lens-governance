@@ -367,32 +367,37 @@ def retell(d):
     return ('retell-short', '; '.join(f'§0 п.{n}: підпунктів {k}, пунктів у звіті {m}' for n, k in short)) if short else None
 
 def codex_first(d):
-    """Тінь «вхід Codex — першим текстом» (Konst EquipLens S82 15.12.2026: «посилання й код — одразу, поки ти працюєш»). Старт видав код
-    (стан codex_login.sh: посилання · код · час) → у транскрипті після видачі текст агента з кодом має йти до першого інструмента.
-    Судиться раз на видачу (позначка <стан>.judged). → None (тиша) · ('codex-late', 'інструментів до коду N') · ('codex-missed', …).
-    Лише тінь: збирає дані — скільки ходів і секунд Konst чекає коду; блок — після заміру (⏰ у черзі ядра)."""
+    """Тінь «вхід Codex — останнім текстом ходу» (Konst EquipLens S83 15.12.2026, знімок iOS 18:53: проміжний текст ходу застосунок iOS
+    показує переказом — markdown-посилання й блок коду губляться; дослівно видно лише фінальний текст ходу; S82 «першим текстом, до інструмента» — вада).
+    Старт чи агент видав код (стан codex_login.sh: посилання · код · час) → у транскрипті код має стояти в тексті, після якого до наступного
+    повідомлення Konst нема жодного інструмента (хід закінчився на коді). Судиться раз на видачу (позначка <стан>.judged).
+    → None (тиша) · ('codex-buried', 'інструментів після коду N') · ('codex-missed', …). Лише тінь: блок — після заміру (⏰ у черзі ядра)."""
     st = env('LENS_CODEX_LOGIN_STATE', os.path.join(env('TMPDIR', '/tmp'), 'lens-codex-login.txt')); done = st + '.judged'
     tp = d.get('transcript_path') or ''
     if not os.path.exists(st) or os.path.exists(done) or not tp or not os.path.exists(tp): return None
     try:
         url, code, t0 = open(st, encoding='utf-8').read().strip().split('\t')[:3]; t0 = float(t0)
     except Exception: return None
-    import datetime; tools, hit, sec = 0, False, None
+    import datetime; hit, after, sec, closed = False, 0, None, False
+    def human(e):   # справжнє повідомлення Konst, не результат інструмента
+        c = (e.get('message') or {}).get('content')
+        return isinstance(c, str) or (isinstance(c, list) and c and not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c))
     for l in open(tp, encoding='utf-8', errors='replace'):
         try: e = json.loads(l)
         except Exception: continue
-        if e.get('type') != 'assistant': continue
         try: ts = datetime.datetime.fromisoformat(str(e.get('timestamp', '')).replace('Z', '+00:00')).timestamp()
         except Exception: continue
         if ts < t0: continue
+        if e.get('type') == 'user' and hit and human(e): closed = True; break
+        if e.get('type') != 'assistant': continue
         for c in (e.get('message') or {}).get('content') or []:
-            if c.get('type') == 'tool_use': tools += 1
-            elif c.get('type') == 'text' and code in (c.get('text') or ''): hit, sec = True, int(ts - t0); break
-        if hit: break
+            if c.get('type') == 'tool_use' and hit: after += 1
+            elif c.get('type') == 'text' and code in (c.get('text') or ''): hit, after = True, 0; sec = sec if sec is not None else int(ts - t0)
     if not hit and time.time() - t0 < 900: return None   # код ще живий — судимо на наступному Stop
-    open(done, 'w').write(f'{"ok" if hit else "missed"}\t{tools}\t{sec}\n')
-    if not hit: return ('codex-missed', f'код {code[:4]}… не віддано текстом за 15 хв (інструментів {tools})')
-    return ('codex-late', f'інструментів до коду {tools} · {sec} с') if tools else None
+    if hit and not closed: return None   # Konst ще не відповів — код може ще повторитись фінальним текстом; судимо після його відповіді
+    open(done, 'w').write(f'{"missed" if not hit else "buried" if after else "ok"}\t{after}\t{sec}\n')
+    if not hit: return ('codex-missed', f'код {code[:4]}… не віддано текстом за 15 хв')
+    return ('codex-buried', f'інструментів після коду {after} · код через {sec} с — iOS покаже переказ без коду') if after else None
 
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
@@ -515,25 +520,31 @@ def selftest_retell():
     return out
 
 def selftest_codex_first():
-    """Тінь codex-first (S82): код першим текстом → тиша; після інструмента → codex-late; судиться раз; без стану — тиша."""
+    """Тінь codex-first (S83): код останнім текстом ходу → тиша; інструмент після коду → codex-buried; код знову в кінці → тиша; судиться раз; без стану — тиша."""
     T = tempfile.mkdtemp(); st = os.path.join(T, 'st.txt'); tp = os.path.join(T, 't.jsonl'); keep = os.environ.get('LENS_CODEX_LOGIN_STATE')
     os.environ['LENS_CODEX_LOGIN_STATE'] = st; out = []
     iso = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t)); t0 = time.time() - 30
     A = lambda t, *c: json.dumps({'type': 'assistant', 'timestamp': iso(t), 'message': {'content': list(c)}}) + '\n'
+    U = lambda t, c: json.dumps({'type': 'user', 'timestamp': iso(t), 'message': {'content': c}}) + '\n'
     txt = lambda x: {'type': 'text', 'text': x}; tool = {'type': 'tool_use', 'name': 'Bash', 'input': {}}
+    res = [{'type': 'tool_result', 'content': 'ok'}]
     try:
-        out.append(('S82 тінь codex-first: стану нема — тиша', codex_first({'transcript_path': tp}) is None))
+        out.append(('S83 тінь codex-first: стану нема — тиша', codex_first({'transcript_path': tp}) is None))
         open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{t0}\n')
-        open(tp, 'w').write(A(t0 - 5, txt('старе WXYZ-98765 до видачі')) + A(t0 + 3, txt('Вхід Codex: код'), txt('WXYZ-98765')) + A(t0 + 9, tool))
+        open(tp, 'w').write(A(t0 - 5, txt('старе WXYZ-98765 до видачі')) + A(t0 + 2, tool) + U(t0 + 3, res) + A(t0 + 9, txt('Вхід Codex: код'), txt('WXYZ-98765')) + U(t0 + 20, 'увійшов'))
         v = codex_first({'transcript_path': tp})
-        out.append(('S82 тінь codex-first: код першим текстом, до інструмента → тиша; позначка «ok»', v is None and open(st + '.judged').read().startswith('ok\t0')))
-        out.append(('S82 тінь codex-first: судиться раз — повторний Stop тиша', codex_first({'transcript_path': tp}) is None))
-        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, tool) + A(t0 + 4, tool) + A(t0 + 20, txt('код WXYZ-98765')))
+        out.append(('S83 тінь codex-first: робота, тоді код останнім текстом ходу → тиша; позначка «ok»', v is None and open(st + '.judged').read().startswith('ok\t0')))
+        out.append(('S83 тінь codex-first: судиться раз — повторний Stop тиша', codex_first({'transcript_path': tp}) is None))
+        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool) + U(t0 + 5, res) + A(t0 + 6, tool) + U(t0 + 30, 'де код?'))
         v = codex_first({'transcript_path': tp})
-        out.append(('S82 тінь codex-first: два інструменти до коду → codex-late', bool(v) and v[0] == 'codex-late' and 'інструментів до коду 2' in v[1]))
-        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, tool)); r1 = codex_first({'transcript_path': tp})
+        out.append(('S83 тінь codex-first: код першим, далі 2 інструменти в тому ж ході → codex-buried', bool(v) and v[0] == 'codex-buried' and 'інструментів після коду 2' in v[1]))
+        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool) + U(t0 + 5, res) + A(t0 + 8, txt('ще раз: WXYZ-98765')) + U(t0 + 30, 'так'))
+        out.append(('S83 тінь codex-first: код повторено фінальним текстом → тиша', codex_first({'transcript_path': tp}) is None))
+        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool))
+        out.append(('S83 тінь codex-first: хід ще йде (Konst не відповів) → тиша, без позначки', codex_first({'transcript_path': tp}) is None and not os.path.exists(st + '.judged')))
+        open(tp, 'w').write(A(t0 + 2, tool)); r1 = codex_first({'transcript_path': tp})
         open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{time.time() - 1000}\n'); r2 = codex_first({'transcript_path': tp})
-        out.append(('S82 тінь codex-first: коду нема, ще живий → тиша; минуло 15 хв → codex-missed', r1 is None and bool(r2) and r2[0] == 'codex-missed'))
+        out.append(('S83 тінь codex-first: коду нема, ще живий → тиша; минуло 15 хв → codex-missed', r1 is None and bool(r2) and r2[0] == 'codex-missed'))
     finally:
         if keep is None: os.environ.pop('LENS_CODEX_LOGIN_STATE', None)
         else: os.environ['LENS_CODEX_LOGIN_STATE'] = keep

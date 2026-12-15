@@ -162,7 +162,7 @@ def logged_in():
 def classify(err):
     e = err.lower()
     if re.search(r'not logged in|unauthori[sz]ed|\b401\b', e):
-        return 3, 'нема входу Codex — bash tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням'
+        return 3, 'нема входу Codex — bash tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу'
     if re.search(r'\b429\b|rate.?limit|usage.?limit|hit your .{0,20}limit|quota', e):
         return 4, 'ліміт ChatGPT — пропусти, запиши «друга думка: пропущено (ліміт)» у самері'
     if re.search(r'model.*(not found|does not exist|unsupported|not available|unknown)', e):
@@ -379,7 +379,7 @@ def setup(_a):
     if ok is None:   # аудит №3: CLI мовчить — не «нема входу», код Konst не шлемо
         print(f'⚠ Codex {have}: {line}')
     elif not ok:
-        print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням (тапом у застосунку Claude)')
+        print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу (тапом у застосунку Claude)')
     elif not model and MODELS_CACHE.exists():   # кешу ще нема (Codex пише його з першим викликом) — типова MODEL, не тривога (S79)
         print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
     else:
@@ -494,7 +494,7 @@ def run(a):
     if ok is None:
         print(f'✗ {line}'); return 7
     if not ok:
-        print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst сповіщенням'); return 3
+        print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу'); return 3
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
     if os.environ.get('XREVIEW_ISO') != '0' and not canary_ok():   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
         print(f'пастка для Codex {cli_version()} — спершу вона:')

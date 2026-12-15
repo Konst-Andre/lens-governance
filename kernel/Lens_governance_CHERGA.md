@@ -35,7 +35,7 @@
 - ⏰ 12.01.2027 — `START-1`: сторож стартового — `tools/claude-code/start_facts.py lint-history <репо>` по кожному продукту, вирок кожному ⓘ (справжнє / хибне); хибних > 1 на 10 — прибрати, інакше ⚠ (бриф `kernel/Lens_START-1_brief.md` §0) · сесія ядра.
 - ⏰ 28.12.2026 — тінь `code-chat` у `tools/claude-code/hooks/promise-guard.sh` (аудит S77 C4): вирок за лічильником журналу гачків — блок чи прибрати · агент
 - ⏰ 05.01.2027 — тінь `retell` у `tools/claude-code/hooks/promise-guard.sh` (💡 EquipLens S82 «переказ не коротший за §0», «приймаю з підсиленням» Konst 15.12): вирок за лічильником журналу гачків — блок (≤ 1 хибне на 10 ходів, В-377) чи прибрати.
-- ⏰ 05.01.2027 — тінь `codex-first` у `tools/claude-code/hooks/promise-guard.sh` (Konst EquipLens S82 15.12: код входу Codex — першим текстом старту): вирок за журналом тіні — `codex-late` / `codex-missed` на 5+ стартах без входу → блок Stop чи прибрати.
+- ⏰ 05.01.2027 — тінь `codex-first` у `tools/claude-code/hooks/promise-guard.sh` (Konst EquipLens S82 15.12 → S83: код входу Codex — останнім текстом ходу, iOS ховає проміжний): вирок за журналом тіні — `codex-buried` / `codex-missed` на 5+ стартах без входу → блок Stop чи прибрати.
 - відкладено (Konst EquipLens S82 15.12 «не на часі»): віджет Claude з лімітами 5 год і тижня — офіційного способу читати ліміти плану не знайдено (support.claude.com, 15.12); повернутись — за словом Konst.
 - ⏰ 07.01.2027 — свіжість зовнішніх фактів (раз на місяць): `tools/claude-code/audit_prompts.sh` з haiku medium на `tools/cloudflare/CLOUDFLARE.md` і `tools/claude-code/MODELS.md` (ціни) — знахідки звірити й застосувати, ⏰ → +1 місяць · сесія ядра (Konst 07.12, `tools/claude-code/MODELS.md` «Шпаргалка»)
 
