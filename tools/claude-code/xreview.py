@@ -551,6 +551,66 @@ def state(_a):
     return 0
 
 
+KYIV = 2   # година Києва (UTC+2 узимку; літо — +3: рядок лише для очей, не для логіки)
+
+
+def limits_line(res, now=None):
+    """Відповідь `account/rateLimits/read` → рядок ЗАЛИШКУ, як його показує ChatGPT (лік від 100 % до 0 — навпаки до Claude, де від 0 до 100;
+    S82, Konst 15.12.2026: я дав «використано 0 % · 6 %», а Konst бачив «залишок 92 % · 93 %»). Метод віддає usedPercent — залишок рахуємо
+    `100 − used`, як CodexBar і burnrate (tangled.org CodexBar UsageFetcher.swift · docs.rs burnrate codex.rs, 15.12.2026). Нема даних → ''."""
+    import datetime
+    try:
+        r = res['rateLimits']; out = []
+        for k, name in (('primary', '5 год'), ('secondary', 'тиждень')):
+            w = r.get(k)
+            if not w or w.get('usedPercent') is None: continue
+            left = max(0, 100 - int(round(float(w['usedPercent']))))
+            t = datetime.datetime.fromtimestamp(int(w['resetsAt']), datetime.timezone(datetime.timedelta(hours=KYIV)))
+            out.append(f"{name} — залишок {left} % (скид {t.strftime('%H:%M') if k == 'primary' else t.strftime('%d.%m %H:%M')})")
+        return f"ChatGPT ({r.get('planType') or '?'}) · " + ' · '.join(out) if out else ''
+    except Exception:
+        return ''
+
+
+def chatgpt_limits(timeout=20, tries=2):
+    """Ліміти плану ChatGPT для Codex: `codex app-server` (JSON-RPC по stdio), метод `account/rateLimits/read` — у документації Codex нема
+    (додано PR github.com/openai/codex/pull/5302; знайдено в бінарнику 0.177.4, S82 15.12.2026; `kernel/Lens_XMODEL-1_brief.md` «Звірено
+    15.12.2026»). Відповідь одразу після initialize буває порожня (dev.to ianlpaterson, 15.12.2026) — ще одна спроба. Будь-який збій — ''
+    (без шуму): нема codex, нема входу, нема підписки, метод зник у новій версії."""
+    msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'lens', 'version': '0.1'}}},
+            {'jsonrpc': '2.0', 'method': 'initialized'}]
+    try:
+        p = subprocess.Popen([CODEX, 'app-server'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except Exception:
+        return ''
+    try:
+        p.stdin.write(''.join(json.dumps(m) + '\n' for m in msgs)); p.stdin.flush()
+        end = time.time() + timeout
+        for i in range(tries):
+            p.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 10 + i, 'method': 'account/rateLimits/read'}) + '\n'); p.stdin.flush()
+            while time.time() < end:
+                ln = p.stdout.readline()
+                if not ln: return ''
+                try: e = json.loads(ln)
+                except ValueError: continue
+                if e.get('id') == 10 + i:
+                    l = limits_line(e.get('result') or {})
+                    if l: return l
+                    break
+            time.sleep(1)
+        return ''
+    except Exception:
+        return ''
+    finally:
+        p.kill()
+
+
+def limits(_a):
+    l = chatgpt_limits()
+    if l: print(l)
+    return 0
+
+
 FAKE = r'''#!/usr/bin/env python3
 import os, sys, json
 a = sys.argv[1:]
@@ -596,6 +656,12 @@ def selftest(_a):
             nonlocal ok, bad
             ok, bad = (ok + 1, bad) if cond else (ok, bad + 1)
             print(('✓ ' if cond else '✗ ') + name)
+        # S82: ліміти ChatGPT — залишок, не «використано»; збій — тиша (Konst 15.12.2026)
+        R = {'rateLimits': {'planType': 'plus', 'primary': {'usedPercent': 9, 'resetsAt': 1797319853}, 'secondary': {'usedPercent': 8, 'resetsAt': 1797690052}}}
+        check('ліміти: usedPercent 9 · 8 → «залишок 91 %» · «залишок 92 %» (зуб: не «використано»)', 'залишок 91 %' in limits_line(R) and 'залишок 92 %' in limits_line(R))
+        check('ліміти: нема rateLimits (нема підписки, інший формат) → тиша', limits_line({}) == '' and limits_line({'rateLimits': {}}) == '')
+        check('ліміти: codex не запускається → тиша, без винятку', (lambda c: (globals().__setitem__('CODEX', '/nonexistent/codex'), chatgpt_limits(timeout=2), globals().__setitem__('CODEX', c))[1])(CODEX) == '')
+
 
         state_path().unlink(missing_ok=True)
         c, o = go({'file': [f'{good}:3-4']}); check('уривок із номерами рядків, лише 3–4', c == 0 and '| 1 | high |' in o)
@@ -724,9 +790,9 @@ def main():
     r.add_argument('--subject', help='предмет для INDEX (типово — початок питання)')
     r.add_argument('--no-save', action='store_true', help='не зберігати звіт (типово — у репо першого --file)')
     r.add_argument('--no-repo', action='store_true', help='лише уривки, без репо в робочій теці (чутливі дані)')
-    sp.add_parser('state'); sp.add_parser('setup', help='старт сесії: Codex найновіший, вхід, модель (диспетчер ядра)'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
+    sp.add_parser('limits', help='ліміти плану ChatGPT (залишок 5 год · тиждень); збій — тиша'); sp.add_parser('state'); sp.add_parser('setup', help='старт сесії: Codex найновіший, вхід, модель (диспетчер ядра)'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
     a = p.parse_args()
-    sys.exit({'run': run, 'state': state, 'selftest': selftest, 'canary': canary, 'setup': setup}[a.cmd](a))
+    sys.exit({'run': run, 'limits': limits, 'state': state, 'selftest': selftest, 'canary': canary, 'setup': setup}[a.cmd](a))
 
 
 if __name__ == '__main__':

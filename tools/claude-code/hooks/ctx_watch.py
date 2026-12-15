@@ -353,7 +353,16 @@ if __name__ == '__main__':
     if cmd == 'hold':   # AE S145 (В-373): для precompact_guard — «контекст · стеля відкладення автостиснення» (стеля = W − 20 000, вікно Claude Code)
         n = numbers(sys.argv[2] if len(sys.argv) > 2 else ''); print(n['ctx'], n['w'] - RESERVE_OUT); sys.exit(0)
     if cmd == 'line': print(line(sys.argv[2] if len(sys.argv) > 2 else newest())); sys.exit(0)
-    if cmd == 'marker': print(marker(newest(), time.time(), sys.argv[2] if len(sys.argv) > 2 else '<причина>')); sys.exit(0)
+    if cmd == 'marker':
+        av = [x for x in sys.argv[2:] if x != '--chatgpt']; out = marker(newest(), time.time(), av[0] if av else '<причина>')
+        if '--chatgpt' in sys.argv[2:]:   # S82 (Konst 15.12.2026): відповідь, де кликали модель ChatGPT (Sol · Luna · Terra), — ще рядок її ЗАЛИШКУ; нема — тиша
+            try:
+                import subprocess
+                l = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'xreview.py'), 'limits'],
+                                   capture_output=True, text=True, timeout=45).stdout.strip()
+            except Exception: l = ''
+            if l: out += f'\n- {l}'
+        print(out); sys.exit(0)
     try: inp = json.load(sys.stdin)
     except ValueError: inp = {}
     out = hook(inp)
