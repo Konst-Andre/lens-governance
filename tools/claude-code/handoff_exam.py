@@ -180,7 +180,12 @@ def repeats(head, items, texts):
             if not any(o['head'] == head and o['n'] == c['n'] for o in old): f.write(json.dumps(c, ensure_ascii=False) + '\n')
     return sorted(seen.items())
 
-def complete(ans, qs): return all(re.search(rf'(?m)^## {n}\b', ans) for n, _ in qs)
+def complete(ans, qs):
+    """Усі блоки є, і блоки, крім останнього, не порожні (≥ 10 знаків): REV-8 Р4 — порожня відповідь давала «незрозуміло 0» (зуб EXAM_INJECT=empty)."""
+    if not all(re.search(rf'(?m)^## {n}\b', ans) for n, _ in qs): return False
+    if os.environ.get('EXAM_INJECT') == 'empty': return True
+    body = lambda n: (re.search(rf'(?ms)^## {n}\b[^\n]*\n(.*?)(?=^## \d+\b|\Z)', ans) or [None, ''])[1]
+    return all(len(body(n).strip()) >= 10 for n, _ in qs[:-1])
 
 SNAP_OLD = 1800   # с: старший знімок /tmp/exam-* — від упалого прогону (стеля прогону 900 с)
 
@@ -242,7 +247,8 @@ def _run(root, rs, model, effort, sline):
 VLINE = re.compile(r'^\s*(\d+)\s*[|·.)]?\s*(✓|✗|\?)\s*[|·]?\s*`?([^\s`|]+:\d+)?`?\s*[|·—-]?\s*(.*)$')
 
 def _ref_git(path, line, rs, mark):
-    """Рядок є в коміті мітки? Шлях — абсолютний у знімку /tmp/exam-*/<репо>/… чи в корені, `<репо>/…` або від кореня репо."""
+    """Рядок є в коміті мітки? Шлях — абсолютний у знімку /tmp/exam-*/<репо>/… чи в корені, `<репо>/…` або від кореня репо.
+    → текст рядка (str) · False — файл є, рядка нема · None — файла в коміті нема."""
     p = re.sub(r'^/tmp/exam-[^/]+/', '', path); p = re.sub(r'^/home/user/', '', p)
     heads = dict(zip(rs, mark.split(' '))) if mark else {}
     for r in rs:
@@ -250,19 +256,33 @@ def _ref_git(path, line, rs, mark):
         rel = p[len(b):] if p.startswith(b) else p
         if r not in heads: continue
         q = subprocess.run(['git', '-C', r, 'show', f'{heads[r]}:{rel}'], capture_output=True, text=True, errors='replace')
-        if q.returncode == 0: return 1 <= int(line) <= len(q.stdout.splitlines())
+        if q.returncode == 0: L = q.stdout.splitlines(); return L[int(line) - 1] if 1 <= int(line) <= len(L) else False
     return None
 
-def _ref_ok(ref, root, rs, mark=''):
+def _ref_text(ref, root, rs, mark=''):
+    """Текст рядка `шлях:рядок` (коміт мітки, інакше робоче дерево — --live читав і незакомічене) або None — нема файла чи рядка."""
     path, line = ref.rsplit(':', 1)
     g = _ref_git(path, line, rs, mark)
-    if g: return True   # у коміті мітки є; нема — ще робоче дерево (--live читав і незакомічене)
+    if isinstance(g, str): return g
     for base in [root] + list(rs):
         f = path if os.path.isabs(path) else os.path.join(base, path)
         if os.path.isfile(f):
-            try: return 1 <= int(line) <= sum(1 for _ in open(f, encoding='utf-8', errors='replace'))
-            except OSError: return False
-    return False
+            try: L = open(f, encoding='utf-8', errors='replace').read().splitlines(); return L[int(line) - 1] if 1 <= int(line) <= len(L) else None
+            except OSError: return None
+    return None
+
+def _ref_ok(ref, root, rs, mark=''): return _ref_text(ref, root, rs, mark) is not None
+
+_NORM = lambda t: re.sub(r'\s+', ' ', re.sub(r'[`*_]', '', t)).strip().lower()
+def quoted(why, line):
+    """REV-8 Р4 (Sonnet B6 ⟂ Sol 3): ✗ іспиту — з цитатою: у «чому» є «…» — підрядок рядка доказу, ≥ min(6, довжина рядка) знаків.
+    Без цього «справжніх 0 з K» отримувалось без звірки — посилання на будь-який наявний рядок.
+    Практика (15.12.2026): цитату перевіряють машинно — точний підрядок після нормалізації пробілів (Förster & Schröder, medRxiv 2026
+    «Verifiable by Construction»); беремо. Суддю-модель «чи цитата підтримує вирок» (GRACE, arXiv 2609.23726) — ні: вирок — агента (MODELS.md П1–П9).
+    Лише для ✗: ✓ і «?» лічаться справжніми — хибний ✓ не дає печатки."""
+    ln = _NORM(line)
+    if not ln: return True   # рядок — сама розмітка (```, ---): цитувати нічого
+    return any(len(q) >= min(6, len(ln)) and q in ln for q in (_NORM(x) for x in re.findall(r'«([^«»]+)»', why)) if q)
 
 def verdict(src, root='/home/user'):
     """Вирок агента на кожен пункт блоку 6 мітки (той самий HEAD) → дописується в мітку. → (рядок, код)."""
@@ -278,8 +298,10 @@ def verdict(src, root='/home/user'):
         if not m: continue
         n, v, ref, why = int(m.group(1)), m.group(2), m.group(3), m.group(4).strip()
         if v == '✗' and not ref: errs.append(f'{n}: ✗ без `шлях:рядок`')
-        elif ref and not _ref_ok(ref, root, rs, ls[0]): errs.append(f'{n}: `{ref}` — нема такого файла чи рядка')
+        elif ref and (lt := _ref_text(ref, root, rs, ls[0])) is None: errs.append(f'{n}: `{ref}` — нема такого файла чи рядка')
         elif v == '✗' and len(why) < 10: errs.append(f'{n}: ✗ без «чому» (≥ 10 знаків)')
+        elif v == '✗' and os.environ.get('EXAM_INJECT') != 'quote' and not quoted(why, lt):   # зуб EXAM_INJECT=quote — стара поведінка
+            errs.append(f'{n}: ✗ без цитати рядка доказу — у «чому» «…» з `{ref}` (≥ 6 знаків; рядок: «{lt.strip()[:60]}»)')
         items[n] = dict(v=v, ref=ref, why=why)
     miss = [n for n in range(1, k + 1) if n not in items]
     if miss: errs.append(f'бракує пунктів {miss} з {k}')
@@ -368,22 +390,25 @@ def selftest():
     case('2 суперечності + рядок «свідомо пропущено: 7» у блоці 6 → «незрозуміло 2» (лічильник — не пункт), стан без ✓', 'незрозуміло 2' in out and state(rs)[2] == 'іспит · незрозуміло 2')
     vf = os.path.join(d, 'v.md'); W = lambda t: (open(vf, 'w').write(t), vf)[1]
     S = 'Prod/docs/summary/P_SUMMARY_2026-11-18.md'
-    case('вирок: ✗ з неіснуючим рядком → не прийнято, стан без ✓', verdict(W(f'1 ✗ {S}:99 рядок історії, не стан\n2 ✗ {S}:2 рядок історії, не стан\n'), d)[1] == 1 and state(rs)[2] == 'іспит · незрозуміло 2')
-    case('вирок: бракує пункту → не прийнято', verdict(W(f'1 ✗ {S}:2 рядок історії, не стан\n'), d)[1] == 1)
-    case('вирок: ✗ без «чому» → не прийнято', verdict(W(f'1 ✗ {S}:2 так\n2 ✗ {S}:3 рядок історії, не стан\n'), d)[1] == 1)
-    case('вирок: обидва ✗ з доказом → «іспит ✓ · справжніх 0 з 2», печатка ✓', verdict(W(f'1 ✗ `{S}:2` рядок історії, не стан\n2 · ✗ · docs/summary/P_SUMMARY_2026-11-18.md:3 · читач не дочитав\n'), d)[1] == 0 and state(rs)[:2] == (True, 0) and 'справжніх 0 з 2' in state(rs)[2])
-    case('вирок: «?» не певен → рахується справжнім, не ✓', verdict(W(f'1 ? не певен, чи стан\n2 ✗ {S}:3 рядок історії, не стан\n'), d)[1] == 0 and state(rs)[:2] == (True, 1))
-    case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2] == 'іспит · справжніх 1 з 2')
+    case('вирок: ✗ з неіснуючим рядком → не прийнято, стан без ✓', verdict(W(f'1 ✗ {S}:99 «§0 ВІДКРИТЕ» рядок історії, не стан\n2 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії, не стан\n'), d)[1] == 1 and state(rs)[2] == 'іспит · незрозуміло 2')
+    case('вирок: бракує пункту → не прийнято', verdict(W(f'1 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії, не стан\n'), d)[1] == 1)
+    case('вирок: ✗ без «чому» → не прийнято', verdict(W(f'1 ✗ {S}:2 так\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 1)
+    case('вирок: обидва ✗ з доказом → «іспит ✓ · справжніх 0 з 2», печатка ✓', verdict(W(f'1 ✗ `{S}:2` «§0 ВІДКРИТЕ» рядок історії, не стан\n2 · ✗ · docs/summary/P_SUMMARY_2026-11-18.md:3 · «AE-Q зараз» — читач не дочитав\n'), d)[1] == 0 and state(rs)[:2] == (True, 0) and 'справжніх 0 з 2' in state(rs)[2])
+    case('вирок: «?» не певен → рахується справжнім, не ✓', verdict(W(f'1 ? не певен, чи стан\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[:2] == (True, 1))
+    case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2] == 'іспит · справжніх 1 з 2')
+    case('REV-8 Р4: ✗ з вигаданою цитатою → не прийнято (зуб EXAM_INJECT=quote)', verdict(W(f'1 ✗ {S}:2 «стан закрито» рядок історії\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 1)
     # повтор хибного між раундами: той самий ✗ на новому HEAD → підказка; інший пункт — тиша; той самий HEAD (перевирок) — тиша
     if os.path.exists(hist_path()): os.remove(hist_path())
     two = full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» ключ CLOUDFLARE_ACCOUNT_ID понад перевірку · `a.md:2`\n'
-    fake(two); run(d); verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 ключ понад перевірку, свідомо\n'), d)
-    o_same = verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 ключ понад перевірку, свідомо\n'), d)[0]
+    fake(two); run(d); verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» ключ понад перевірку, свідомо\n'), d)
+    o_same = verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» ключ понад перевірку, свідомо\n'), d)[0]
     open(os.path.join(r, 'h'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'раунд 2')
     fake(two.replace('застаріле «чекає» ключ', 'чекає: ключ')); run(d)
-    o_rep = verdict(W(f'1 ✗ {S}:2 тепер хибне, вперше\n2 ✗ {S}:4 ключ понад перевірку, свідомо\n'), d)[0]
+    o_rep = verdict(W(f'1 ✗ {S}:2 «§0 ВІДКРИТЕ» тепер хибне, вперше\n2 ✗ {S}:4 «§1 · ХІД» ключ понад перевірку, свідомо\n'), d)[0]
     case('повтор ✗ на новому HEAD → «повтор ✗: пункт 2»; новий ✗ (пункт 1) і перевирок на тому самому HEAD — без підказки',
          'повтор ✗: пункт 2' in o_rep and 'пункт 1 уже' not in o_rep and 'повтор' not in o_same)
+    fake('\n'.join(f'## {i}\n' for i in range(1, 6)) + '## 6\n—\n'); out, code = run(d)
+    case('REV-8 Р4: блоки є, але порожні → «іспит неповний», не «незрозуміло 0» (зуб EXAM_INJECT=empty)', code == 1 and 'неповний' in out)
     fake('## 1\nлише одне'); out, code = run(d)
     case('модель не дала всі блоки → «іспит неповний», вихід 1', code == 1 and 'неповний' in out and state(rs)[2] == 'іспит неповний')
     fake(full + '—\n'); run(d); open(os.path.join(r, 'x'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'новий')
@@ -424,7 +449,7 @@ def selftest():
     case('--live: робоче дерево (незакомічене видно), «знімок: нема»', cl[1] == 'True' and 'знімок: нема' in o_live)
     os.remove(os.path.join(r, 'dirty.md')); run(d)
     L = len(open(SP).read().splitlines()); edit('| 1 | А |\n', '| 1 | А |\n| 10 | e |\n', extra='w')
-    vo, vc = verdict(W(f'1 ✗ {S}:{L} рядок історії, не стан\n'), d)
+    vo, vc = verdict(W(f'1 ✗ {S}:{L} рядок історії, не стан (рядок — сама розмітка)\n'), d)
     case('вирок після нового коміту: прийнято на коміті мітки, каже «печатка лише з іспитом на поточному HEAD»; печатка не ✓',
          vc == 0 and 'коміті мітки' in vo and not state(rs)[0])
     os.remove(mark_path())

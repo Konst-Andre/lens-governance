@@ -183,7 +183,7 @@ def start(root, launch=True):
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]} · знімок HEAD до коміту народження; '
                    f'вивід — {log} (порожній, доки йде; готово — рядок «іспит … незрозуміло N»); сам `run` не кличеш; '
-                   f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` чому»>')
+                   f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` «цитата» чому»>')
     return out
 
 
