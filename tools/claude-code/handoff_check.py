@@ -995,6 +995,10 @@ def revision(root='/home/user', once=None):
     ev = env_lines(rs)   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
     if ev: txt += '\n— env_check (свіжий прогін)\n' + '\n'.join(f'  {g} {t}' for g, t in ev); bad = bad or any(g == '✗' for g, _ in ev)
     br = branch_lines(rs)   # (18) BR-1: влиті гілки — агент видаляє сам
+    try:   # S83 (Konst ≈ 23:00: «агент нагадав змінити токен до дати»): вхід Codex оновився в цій сесії — змінна CODEX_AUTH_JSON_B64 стара → ⚠ export
+        import start_facts as _sf; tk = _sf.codex_token_line()
+        if tk and tk.startswith('⚠'): txt += '\n— вхід Codex\n  ' + tk
+    except Exception: pass
     if br: txt += '\n— гілки\n' + '\n'.join(f'  {g} {t_}' for g, t_ in br)
     try:   # START-1: сторож стартового в ТІНІ — лише ⓘ (⏰ 12.01.2027 у черзі ядра: ⚠ або прибрати)
         import importlib.util as _iu

@@ -194,10 +194,42 @@ def repo_facts(repo, sid, kernel_session=False):
     return lines, new
 
 
+CODEX_REFRESH_DAYS = 8   # Codex оновлює токени, коли last_refresh старший за ≈ 8 дн. (learn.chatgpt.com/docs/auth/ci-cd-auth.md, 15.12.2026)
+
+def codex_token_line(now=None, env=None, live=None):
+    """Строк входу Codex зі змінної CODEX_AUTH_JSON_B64 (Konst EquipLens S83 ≈ 23:00: «треба, щоб агент нагадав мені змінити токен до цієї дати»).
+    Документація OpenAI: після оновлення Codex пише нові токени в auth.json; збережену копію треба замінити оновленим файлом, не ділити її між
+    машинами («another machine … rotated the token first» — причина пересіву). Тому: (а) живий auth.json контейнера свіжіший за копію в змінній →
+    ⚠ копія застаріла, агент робить `codex_login.sh export` → файл Konst → Konst міняє змінну; (б) інакше — відлік до оновлення (≤ 2 дн. — ⚠).
+    → рядок або None (змінної нема / не читається). Значень токенів не виводить."""
+    import base64, datetime as dt, json
+    env = os.environ if env is None else env
+    raw = env.get('CODEX_AUTH_JSON_B64')
+    if not raw: return None
+    def lr(t):
+        try: return dt.datetime.fromisoformat(str(json.loads(t).get('last_refresh', ''))[:19])
+        except Exception: return None
+    try: e = lr(base64.b64decode(raw).decode('utf-8'))
+    except Exception: e = None
+    if not e: return '⚠ вхід Codex: змінна CODEX_AUTH_JSON_B64 не розбирається (не base64 auth.json чи нема last_refresh) — Konst: заміни її свіжим файлом'
+    live = Path(live or Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'auth.json')
+    lv = lr(live.read_text(encoding='utf-8')) if live.is_file() else None
+    exp = ('bash <ядро>/tools/claude-code/codex_login.sh export <scratchpad>/codex_auth_b64.txt → файл Konst (SendUserFile) → Konst міняє змінну '
+           'середовища CODEX_AUTH_JSON_B64 → файл видалити')
+    if lv and lv > e:
+        return (f'⚠ вхід Codex оновився в цьому контейнері ({lv:%d.%m %H:%M}), а змінна CODEX_AUTH_JSON_B64 — стара копія ({e:%d.%m}): наступна сесія '
+                f'отримає застарілий токен і код пристрою. Агент, цим ходом: {exp}')
+    now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); due = e + dt.timedelta(days=CODEX_REFRESH_DAYS); d = (due - now).total_seconds() / 86400
+    if d <= 2:
+        return (f'⚠ вхід Codex зі змінної: оновлення токенів ≈ {due:%d.%m} ({"минуло" if d < 0 else f"за {d:.1f} дн."}) — після нього змінна застаріє. '
+                f'Агент: перший запуск codex після цієї дати оновить вхід; тоді {exp}')
+    return f'ⓘ вхід Codex зі змінної: оновлення токенів ≈ {due:%d.%m} (за {int(d)} дн.); після нього агент дасть Konst новий файл для змінної'
+
 def start(root, launch=True):
     """Рядок входу Codex — першим (вище за блоки репо): агент віддає його Konst останнім текстом першої відповіді й закінчує хід (S83: iOS ховає проміжний текст)."""
     line, login = codex_login_line(launch)
-    return ([line] if line else []) + _start(root, launch, login)
+    tok = codex_token_line()
+    return ([line] if line else []) + ([tok] if tok else []) + _start(root, launch, login)
 
 
 def _start(root, launch=True, login=False):
@@ -393,6 +425,19 @@ def selftest():
         t('№12: журнал тіні з git (живі й архівні самері), графа вироку порожня', len(lh) >= 6 and all(l.count('\t') == 3 and l.endswith('\t') for l in lh) and any('archive/summaries/' in l for l in lh))
         s.write_text('## §6 · Стартове\n\n```text\nP — нова сесія. Правила — CLAUDE.md.\nЗАРАЗ — самері §0 п.0.\n```\n')
         t('тінь: чисте стартове — тиша', lint(s) == [])
+    import base64, datetime as dt, json
+    b = lambda d: base64.b64encode(json.dumps({'last_refresh': d, 'tokens': {'refresh_token': 'x'}}).encode()).decode()
+    now = dt.datetime(2026, 12, 16)
+    with tempfile.TemporaryDirectory() as td:
+        lv = Path(td, 'auth.json'); lv.write_text(json.dumps({'last_refresh': '2026-12-15T17:42:41.37Z'}))
+        r = codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv)
+        t('токен Codex: копія ≡ живому, до оновлення 7 дн. → ⓘ з датою ≈ 23.12', r and r.startswith('ⓘ') and '23.12' in r)
+        t('токен Codex: за ≤ 2 дн. до оновлення → ⚠', (codex_token_line(dt.datetime(2026, 12, 22), {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv) or '').startswith('⚠'))
+        lv.write_text(json.dumps({'last_refresh': '2026-12-23T18:00:00Z'}))
+        r = codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv)
+        t('токен Codex: живий auth.json оновився, змінна стара → ⚠ «export → файл Konst»', r and r.startswith('⚠') and 'export' in r and 'оновився' in r)
+        t('токен Codex: змінної нема → тиша; не base64 → ⚠', codex_token_line(now, {}, lv) is None and codex_token_line(now, {'CODEX_AUTH_JSON_B64': '@@'}, lv).startswith('⚠'))
+        t('токен Codex: значення токена не виводиться', 'refresh_token' not in (r or '') and "'x'" not in (r or ''))
     print(f'selftest {ok}/{ok + bad}')
     return 1 if bad else 0
 

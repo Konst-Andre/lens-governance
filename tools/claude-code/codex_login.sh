@@ -27,8 +27,16 @@ if [ "${1:-}" = selftest ]; then   # підставний codex у PATH; «см�
   printf '#!/usr/bin/env bash\ncase "$1 $2" in "login status") [ -s "$CODEX_HOME/auth.json" ] && echo "Logged in using ChatGPT" || echo "Not logged in";; esac\n' > "$T/bin/codex"
   CODEX_HOME="$T/ch" CODEX_AUTH_JSON_B64=$(printf '{"t":1}' | base64) PATH="$T/bin:$PATH" bash "$0" > "$T/b.txt" 2>&1
   chk "Б: auth.json із CODEX_AUTH_JSON_B64 → «вхід є», файл 600" "вхід є 600" "$(grep -o '^вхід є' "$T/b.txt") $(stat -c %a "$T/ch/auth.json" 2>/dev/null)"
+  o=$(CODEX_HOME="$T/ch" bash "$0" export "$T/e.txt"); chk "export: файл 600 ≡ base64 auth.json, значення не у виводі (S83)" "600 так ні" "$(stat -c %a "$T/e.txt") $(base64 -d "$T/e.txt" | grep -q '"t":1' && echo так || echo ні) $(printf %s "$o" | grep -q "$(cat "$T/e.txt")" && echo так || echo ні)"
   if [ "${CL_INJECT_TEST:-}" = 1 ]; then chk "зуб: без setsid процес мав би вижити (очікується ✗)" живий "$a"; else chk "без setsid процес умирає з оболонкою — тест бачить ваду" мертвий "$a"; fi
   kill "$p" "$p2" 2>/dev/null; rm -rf "$T"; echo "─── codex_login selftest: $ok/$n ───"; [ "$ok" = "$n" ]; exit $?
+fi
+# S83 (Konst ≈ 23:00: «нагадай змінити токен до дати»): export — свіжий auth.json контейнера → base64 у файл для Konst (змінна CODEX_AUTH_JSON_B64).
+#   Значення не виводиться — лише шлях і довжина; файл 600; після передачі Konst — видалити. Коли — рядок start_facts «вхід Codex оновився».
+if [ "${1:-}" = export ]; then
+  A="${CODEX_HOME:-$HOME/.codex}/auth.json"; O="${2:?export <файл>}"
+  [ -s "$A" ] || { echo "✗ $A нема — експортувати нічого"; exit 1; }
+  (umask 077; base64 -w0 "$A" > "$O") && echo "файл $O ($(wc -c < "$O") знаків, 600) — значення не виводжу; передай Konst файлом, тоді rm $O"; exit $?
 fi
 command -v codex >/dev/null || { echo "✗ codex не встановлено — npm i -g @openai/codex (хук старту продукту)"; exit 1; }
 # Варіант Б (Konst S83 15.12.2026, його рішення й ризик): вхід зі збереженого auth.json — змінна середовища CODEX_AUTH_JSON_B64 (base64 файла).
