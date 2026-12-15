@@ -186,8 +186,10 @@ def items6(ans):
     """Пункти блоку 6 (текстом): None — блоку нема (відповідь неповна); [] — «—»."""
     m = re.search(r'(?ms)^## 6\b[^\n]*\n(.*?)(?=^## \d+\b|\Z)', ans)
     if not m: return None
-    return [l for l in m.group(1).splitlines() if re.match(r'\s*[-*•]\s+\S', l) and not re.match(r'\s*[-*•]\s+—\s*$', l)
-            and not re.match(r'\s*[-*•]\s+свідомо пропущено\b', l, re.I)]   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
+    L = m.group(1).splitlines(); B = r'\s*(?:[-*•]|\d+[.)])\s+'   # EXAM-2 крок 1 (Sol №1): нумерований список — теж пункти
+    it = [l for l in L if re.match(B + r'\S', l) and not re.match(B + r'—\s*$', l) and not re.match(B + r'свідомо пропущено\b', l, re.I)]
+    if not it and not any(re.match(r'\s*(?:[-*•]\s+)?(—|свідомо пропущено\b)', l, re.I) for l in L): return None   # ні списку, ні явного «—» — неповний
+    return it   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
 
 def unclear(ans):
     it = items6(ans); return None if it is None else len(it)
@@ -290,7 +292,7 @@ def _run(root, rs, model, effort, sline):
     repo = subject(rs)
     qs = questions(); t0 = time.time()
     ans, meta = run_model(root, prompt(root, repo, rs, qs), model, effort)
-    k = unclear(ans); ok = complete(ans, qs)
+    k = unclear(ans); ok = complete(ans, qs) and not meta.get('is_error')   # EXAM-2 крок 1: помилка моделі — іспит неповний, не ✓
     line = f"іспит {heads_short(rs)} · незрозуміло {k}" if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
     open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
@@ -484,6 +486,10 @@ def selftest():
     case('REV-8 Р4: блоки є, але порожні → «іспит неповний», не «незрозуміло 0» (зуб EXAM_INJECT=empty)', code == 1 and 'неповний' in out)
     fake('## 1\nлише одне'); out, code = run(d)
     case('модель не дала всі блоки → «іспит неповний», вихід 1', code == 1 and 'неповний' in out and state(rs)[2] == 'іспит неповний')
+    fake(full + '1. перша\n2) друга\n'); out, code = run(d)
+    case('EXAM-2 крок 1: нумерований список у блоці 6 — пункти лічаться (2)', 'незрозуміло 2' in out)
+    fake(full + 'нічого не можу сказати\n'); out, code = run(d)
+    case('EXAM-2 крок 1: блок 6 без списку й без «—» → «іспит неповний»', 'неповний' in out)
     fake(full + '—\n'); run(d); open(os.path.join(r, 'x'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'новий')
     case('новий коміт після іспиту → «іспит застарів», не ✓', not state(rs)[0] and 'застарів' in state(rs)[2])
     SP = os.path.join(r, 'docs/summary/P_SUMMARY_2026-11-18.md')
