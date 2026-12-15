@@ -18,7 +18,7 @@
 #   selftest
 # Дім правила першого ходу (і що робити з ⚠ гілки) — tools/claude-code/CLAUDE_CODE.md, рядок start_facts.py у «Прилади — старт сесії»;
 # шаблон стартового — templates/SUMMARY_template.md §6; бриф — kernel/Lens_START-1_brief.md.
-import os, re, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile, time
 from datetime import date
 from pathlib import Path
 
@@ -44,6 +44,12 @@ def codex_login_line(launch=True):
     codex є, входу нема → codex_login.sh (свій сеанс процесів: процес входу переживає гачок) → рядок «ВХІД CODEX» з посиланням і кодом.
     → (рядок | None, вхід видано так/ні). Вимикач LENS_CODEX_LOGIN=0; підстава для selftest — LENS_CODEX_LOGIN_CMD."""
     cmd = os.environ.get('LENS_CODEX_LOGIN_CMD')
+    # S83: гачок старту продукту ставить codex паралельно з диспетчером ядра (codex з'явився о 16:50:02, start_facts дивився о 16:49 —
+    #   ні коду, ні Terra); чекаємо встановлення до LENS_CODEX_WAIT с (типово 60), тоді судимо.
+    if not cmd and os.environ.get('LENS_CODEX_LOGIN', '1') != '0':
+        for _ in range(int(os.environ.get('LENS_CODEX_WAIT', '60'))):
+            if shutil.which('codex'): break
+            time.sleep(1)
     if os.environ.get('LENS_CODEX_LOGIN', '1') == '0' or codex_ok() or not (cmd or shutil.which('codex')): return None, False
     if not (launch or cmd): return None, False
     try:

@@ -24,10 +24,18 @@ if [ "${1:-}" = selftest ]; then   # підставний codex у PATH; «см�
   c1=$(grep '^КОД' "$T/out.txt"); run; chk "повторний виклик, поки процес живий, — той самий код" "$c1" "$(grep '^КОД' "$T/out.txt")"
   chk "повторний виклик — той самий процес, новий не запущено" "$p" "$(cut -f4 "$T/st.txt" 2>/dev/null)"
   kill "$p" 2>/dev/null; rm -f "$T/st.txt"; run nosetsid; p2=$(cut -f4 "$T/st.txt" 2>/dev/null); sleep 1; kill -0 "$p2" 2>/dev/null && a=живий || a=мертвий
+  printf '#!/usr/bin/env bash\ncase "$1 $2" in "login status") [ -s "$CODEX_HOME/auth.json" ] && echo "Logged in using ChatGPT" || echo "Not logged in";; esac\n' > "$T/bin/codex"
+  CODEX_HOME="$T/ch" CODEX_AUTH_JSON_B64=$(printf '{"t":1}' | base64) PATH="$T/bin:$PATH" bash "$0" > "$T/b.txt" 2>&1
+  chk "Б: auth.json із CODEX_AUTH_JSON_B64 → «вхід є», файл 600" "вхід є 600" "$(grep -o '^вхід є' "$T/b.txt") $(stat -c %a "$T/ch/auth.json" 2>/dev/null)"
   if [ "${CL_INJECT_TEST:-}" = 1 ]; then chk "зуб: без setsid процес мав би вижити (очікується ✗)" живий "$a"; else chk "без setsid процес умирає з оболонкою — тест бачить ваду" мертвий "$a"; fi
   kill "$p" "$p2" 2>/dev/null; rm -rf "$T"; echo "─── codex_login selftest: $ok/$n ───"; [ "$ok" = "$n" ]; exit $?
 fi
 command -v codex >/dev/null || { echo "✗ codex не встановлено — npm i -g @openai/codex (хук старту продукту)"; exit 1; }
+# Варіант Б (Konst S83 15.12.2026, його рішення й ризик): вхід зі збереженого auth.json — змінна середовища CODEX_AUTH_JSON_B64 (base64 файла).
+#   Документація дозволяє копіювати ~/.codex/auth.json на машину без браузера, «як пароль» (developers.openai.com/codex/auth, 15.12.2026).
+#   Токен може застаріти (оновлення токенів) — тоді «Not logged in» і звичайний код пристрою нижче.
+A="${CODEX_HOME:-$HOME/.codex}/auth.json"
+if [ -n "${CODEX_AUTH_JSON_B64:-}" ] && [ ! -s "$A" ]; then mkdir -p "$(dirname "$A")" && (umask 077; printf %s "$CODEX_AUTH_JSON_B64" | base64 -d > "$A" 2>/dev/null) || rm -f "$A"; fi
 if codex login status 2>&1 | grep -q "Logged in"; then echo "вхід є: $(codex login status 2>&1 | tail -1)"; exit 0; fi
 # S82 (Konst 15.12.2026 «код — першим рядком старту»): видачу пише стан ST (посилання · код · час); start_facts кличе цей скрипт на старті.
 #   Повторний виклик, поки процес входу живий і коду < 14 хв, — той самий код (новий скасував би вже виданий Konst).

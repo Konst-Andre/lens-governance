@@ -62,6 +62,12 @@ env_all() {   # $1 — ідентифікатор сесії
     #   підтримки змінну ігнорує.
     bad="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null | grep -E '^[[:space:]]*(⚠|✗)|✗ ?[1-9]|ПОРА|треба pull|розібратись' | cut -c1-400 )"
     names="$names $(basename "$r")"
+    # S83 (💡 агента, Konst «виріши сам, не послабивши»): повний env_check — фоном одразу після старту (свій сеанс), щоб печатка на дерево
+    #   була до першого коміту: перший коміт S83 чекав 2 × ≈ 20 хв. Не слабше: печатка — на дерево; змінилось не лише .md — коміт ганяє повний сам.
+    #   Вимикач LENS_ENV_BG=0; лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT).
+    if [ "${LENS_ENV_BG:-1}" != 0 ] && [ -z "${LENS_REPOS_ROOT:-}" ]; then
+      (cd "$r" && setsid nohup bash tools/env_check.sh > "${TMPDIR:-/tmp}/lens-env-bg-$(basename "$r").log" 2>&1 < /dev/null &)
+    fi
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
   # Друга думка й звіти моделей (XMODEL-1, Konst S74 12.12.2026: «щоб інший продукт при старті сам звірив, чого бракує, і довстановив»):
