@@ -31,6 +31,12 @@ BRANCH = re.compile(r'Гілка харнеса — `([^`]+)`')
 SID = re.compile(r'`session_(\w+)`')
 RULE = 'правило «гілка розійшлась / брудне» — tools/claude-code/CLAUDE_CODE.md рядок start_facts.py'   # №10: один дім правила дій
 EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
+EXAM2 = ('terra', '≈ $0,08 · ≈ 2 кредити Codex, 86–89 с (заміри S82)')   # друга модель іспиту (S82), коли є codex і вхід
+
+def codex_ok():
+    try:
+        sys.path.insert(0, str(KERNEL / 'tools/claude-code')); import handoff_exam; return handoff_exam.codex_ok()
+    except Exception: return False
 START_MAX = 8          # рядків стартового: шаблон — 4, запас на «Чекає Konst» і продуктове
 MACHINE = {'env_check.sh': 'гейти старту кличе диспетчер', 'ls-remote': 'гілки звіряє start_facts', 'handoff_exam.py run': 'іспит запускає start_facts',
            'xreview.py state': 'Codex звіряє xreview setup', 'git mv': 'витіснення самері називає start_facts', 'codex_login.sh': 'вхід Codex називає xreview setup'}
@@ -178,10 +184,15 @@ def start(root, launch=True):
         log = Path(tempfile.gettempdir(), f'lens-exam-auto-{sid or "nosid"}.txt')
         if log.exists():   # №6: замок — іспит цієї сесії вже запущено
             return out + [f'ⓘ іспит цієї сесії вже запущено — {log}; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
+        duo = codex_ok()   # S82 (Konst 15.12: «Хаукі разом з Терою»): є codex і вхід — Terra другою, своя мітка; нема — лише Haiku, без шуму
         if launch:
             subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
-        out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]} · знімок HEAD до коміту народження; '
+            if duo:
+                subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0]],
+                                 stdout=open(str(log)[:-4] + '.terra.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
+        out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]}'
+                   + (f' + {EXAM2[0]} ({EXAM2[1]}; вивід — {str(log)[:-4]}.terra.txt; вирок — verdict <файл> --model terra)' if duo else '') + ' · знімок HEAD до коміту народження; '
                    f'вивід — {log} (порожній, доки йде; готово — рядок «іспит … незрозуміло N»); сам `run` не кличеш; '
                    f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` «цитата» чому»>')
     return out
@@ -249,12 +260,15 @@ def selftest():
         sh(r, 'git', 'push', '-q', 'origin', 'claude/old'); sh(r, 'git', 'checkout', '-q', 'main'); sh(r, 'git', 'checkout', '-qb', 'claude/new')
         try:
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_BBB'
-            out = start(Path(td, 'root'), launch=False)
+            global codex_ok; _ck = codex_ok; codex_ok = lambda: True   # S82: є codex і вхід — Terra другою
+            try: out = start(Path(td, 'root'), launch=False)
+            finally: codex_ok = _ck
             t('позаду й дерево чисте — fast-forward сам', any('перемотано до `claude/old`' in l for l in out) and (r / 'x.txt').exists())
             t('main не чіпає', git(r, 'rev-parse', 'main').stdout == git(r, 'rev-parse', 'origin/main').stdout)
             t('нова сесія — «народи S8» і витіснення S6', any('народи S8' in l and 'S6_Z.md' in l for l in out))
             t('рядок іспиту — команда стану й вироків', any('handoff_exam.py state' in l and 'verdict' in l for l in out))
             t('нова сесія — іспит з моделлю й ціною в рядку', any('іспит нового агента запущено машиною: claude-haiku-5-5 · medium' in l for l in out))
+            t('S82: є codex — іспит удвох: Haiku + terra, свій вивід і вирок --model terra', any('+ terra (' in l and '.terra.txt' in l and '--model terra' in l for l in out))
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_AAA'
             out = start(Path(td, 'root'), launch=False)
             t('та сама сесія (resume) — ні народження, ні іспиту', not any('народи' in l or 'іспит' in l for l in out))

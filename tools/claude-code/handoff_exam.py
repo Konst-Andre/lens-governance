@@ -53,7 +53,44 @@ def questions(path=QFILE):
     t = open(path, encoding='utf-8').read()
     return [(m.group(1), m.group(2).strip()) for m in re.finditer(r'(?ms)^## (\d+)\n(.*?)(?=^## \d+\n|\Z)', t)]
 
-def mark_path(): return os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md'
+# Іспит удвох (Konst EquipLens S82 15.12.2026: «Хаукі працює разом з Терою… вбудуй»; заміри S82 — Terra 86–89 с · ≈ $0,08 · ≈ 2 кредити, справжніх 2–4 з 3–5;
+#   Haiku 141–167 с · $0,14–0,17, справжніх 3 з 7): Claude — `claude -p`, моделі Codex — `codex exec --json` (вихід переводиться в той самий вигляд).
+#   Кожна модель — своя мітка (`<мітка>.<модель>.md`); печатка «іспит ✓» — коли чисті ВСІ мітки на HEAD (Haiku обов'язкова; Codex — якщо прогнав на цьому HEAD).
+#   Нема `codex` чи входу (~/.codex/auth.json) — лише Haiku, без шуму. Тарифи — developers.openai.com/api/docs/pricing (звірено 15.12.2026, XMODEL-1).
+#   Формат подій — developers.openai.com/codex/noninteractive (15.12.2026): item.completed → agent_message (синонім assistant_message — PR openai/codex#4525), токени — turn.completed.
+CODEX = {'terra': 'gpt-6.1-terra', 'luna': 'gpt-6-luna', 'sol': 'gpt-6.2-sol'}
+PRICE = {'gpt-6-luna': (.10, .01, .50, 2.5, .25, 12.5), 'gpt-6.1-terra': (1, .05, 5, 25, 1.25, 125), 'gpt-6.2-sol': (2, .10, 10, 50, 2.5, 250)}   # $ і кредити за 1 млн: вхід · кеш · вихід
+
+def codex_ok():
+    return bool(shutil.which('codex')) and os.path.isfile(os.path.expanduser('~/.codex/auth.json')) and os.environ.get('LENS_EXAM_CODEX') != '0'
+
+def who(model):
+    """Ім'я мітки моделі: '' — основна (Claude), 'terra' / 'luna' / 'sol' — Codex."""
+    m = (model or '').lower()
+    return next((k for k, v in CODEX.items() if m in (k, v)), '')
+
+def mark_path():
+    b = os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md'; w = os.environ.get('LENS_EXAM_WHO', '')
+    return (b[:-3] + f'.{w}.md' if b.endswith('.md') else b + f'.{w}') if w else b
+
+def codex_run(name, text, root):
+    """`codex exec --json` → (тексти, meta) у тій самій формі, що claude stream-json (обгортка S82 зі scratchpad — сюди)."""
+    t = time.time(); mid = CODEX.get(name, name)
+    p = subprocess.run(['codex', 'exec', '-m', mid, '--sandbox', 'read-only', '--skip-git-repo-check', '-C', root, '--json', '-'],
+                       input=text, capture_output=True, text=True, timeout=880)
+    texts, u = [], {}
+    for ln in p.stdout.splitlines():
+        try: e = json.loads(ln)
+        except ValueError: continue
+        it = e.get('item') or {}
+        if e.get('type') == 'item.completed' and it.get('type') in ('agent_message', 'assistant_message'): texts.append(it.get('text', ''))
+        if e.get('type') == 'turn.completed':
+            for k in ('input_tokens', 'cached_input_tokens', 'output_tokens'): u[k] = u.get(k, 0) + ((e.get('usage') or {}).get(k) or 0)
+    pr = PRICE.get(mid); i, c, o = u.get('input_tokens', 0), u.get('cached_input_tokens', 0), u.get('output_tokens', 0)
+    meta = {'duration_ms': int((time.time() - t) * 1000), 'is_error': p.returncode != 0}
+    if pr: meta.update(total_cost_usd=round(((i - c) * pr[0] + c * pr[1] + o * pr[2]) / 1e6, 4), credits=round(((i - c) * pr[3] + c * pr[4] + o * pr[5]) / 1e6, 2))
+    if not texts: meta['error'] = (p.stderr or p.stdout)[-400:]
+    return texts, meta
 
 def heads_short(rs): return ' '.join(f'{os.path.basename(r)}@{hc.git(r, "rev-parse", "--short=7", "HEAD")}' for r in rs)
 
@@ -125,6 +162,11 @@ def run_model(root, text, model, effort='medium'):
     """claude -p у stream-json: усі повідомлення моделі (не лише останнє — прогін на зуби 18.11: `result` дав лише приписку після відповіді).
     --setting-sources local — без гачків користувача (профіль середовища робив з екзаменованого працівника: «Пам'ять: нового нема»)."""
     cmd = os.environ.get('LENS_EXAM_CMD')
+    if who(model) and not cmd:   # Codex: свій запуск, вихід — у ту саму форму
+        texts, meta = codex_run(who(model), text, root)
+        if not texts: return '', meta
+        full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
+        return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
     argv = shlex.split(cmd) if cmd else exam_argv(model, effort)
     p = subprocess.run(argv, input=text, capture_output=True, text=True, cwd=root, timeout=900)
     texts, meta = [], {}
@@ -221,6 +263,13 @@ def snap_drop(d, rs):
     shutil.rmtree(d, ignore_errors=True)
 
 def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False):
+    w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = who(model)   # мітка цієї моделі
+    try: return _run_top(root, model, effort, live, dry)
+    finally:
+        if w0 is None: os.environ.pop('LENS_EXAM_WHO', None)
+        else: os.environ['LENS_EXAM_WHO'] = w0
+
+def _run_top(root, model, effort, live, dry):
     if effort not in EFFORTS: return f'іспит: effort «{effort}» — не з {EFFORTS}', 2
     rs0 = hc.session_repos(root)
     if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
@@ -342,7 +391,26 @@ def journal_only(rs, old):
     return n <= JOURNAL_MAX, n
 
 def state(rs):
-    """→ (на_HEAD, K або None, рядок). Для печатки ревізії (Л3)."""
+    """→ (на_HEAD, K або None, рядок). Для печатки ревізії (Л3). Удвох (S82): основна мітка (Claude) обов'язкова; мітка Codex на цьому HEAD
+    додає свої K до основних і свій рядок; стара мітка Codex (інший HEAD) не судиться — Haiku лишається порогом."""
+    w0 = os.environ.get('LENS_EXAM_WHO')
+    try:
+        os.environ['LENS_EXAM_WHO'] = ''; on, k, line = _state1(rs)
+        for name in CODEX:
+            os.environ['LENS_EXAM_WHO'] = name
+            if not os.path.exists(mark_path()): continue
+            o2, k2, l2 = _state1(rs)
+            if not o2: continue
+            k = None if k is None or k2 is None else k + k2
+            line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
+        if k != 0 and line.startswith('іспит ✓'): line = 'іспит' + line[len('іспит ✓'):]   # друга модель знайшла K > 0 — основна «✓» не каже за обох
+        return on, k, line
+    finally:
+        if w0 is None: os.environ.pop('LENS_EXAM_WHO', None)
+        else: os.environ['LENS_EXAM_WHO'] = w0
+
+def _state1(rs):
+    """Стан однієї мітки (mark_path() поточної моделі)."""
     try: ls = open(mark_path(), encoding='utf-8').read().split('\n')
     except OSError: return False, None, 'іспит не робився'
     m = re.search(r'незрозуміло (\d+)', ls[1] if len(ls) > 1 else '')
@@ -433,6 +501,18 @@ def selftest():
     os.environ['EXAM_INJECT'] = 'journal'; inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
     case('зуб: EXAM_INJECT=journal (без розбору diff) → інший файл пройшов би; без зуба — «застарів»', inj and not state(rs)[0])
     os.remove(mark_path()); os.path.exists(hist_path()) and os.remove(hist_path())
+    # S82: іспит удвох — Haiku + Terra, кожна своя мітка, печатка — коли чисті обидві на HEAD
+    fake(full + '—\n'); run(d)
+    fake(full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» · `a.md:2`\n'); ot, ct = run(d, model='terra')
+    os.environ['LENS_EXAM_WHO'] = 'terra'; tp = mark_path(); os.environ.pop('LENS_EXAM_WHO')
+    st2 = state(rs)
+    case('удвох: terra пише свою мітку (.terra.md), основна не зачеплена; стан — сума K, не ✓', tp.endswith('.terra.md') and os.path.exists(tp) and tp != mark_path()
+         and 'незрозуміло 0' in open(mark_path()).read().split('\n')[1] and st2[1] == 2 and 'terra: незрозуміло 2' in st2[2] and not st2[2].startswith('іспит ✓'))
+    os.environ['LENS_EXAM_WHO'] = 'terra'; vt = verdict(W(f'1 ✗ {S}:3 «AE-Q далі» рядок історії, не стан\n2 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії\n'), d); os.environ.pop('LENS_EXAM_WHO')
+    case('удвох: вирок terra (--model terra) → обидві чисті → стан k 0', vt[1] == 0 and state(rs)[:2] == (True, 0))
+    os.environ['LENS_EXAM_CODEX'] = '0'; nc = codex_ok(); os.environ.pop('LENS_EXAM_CODEX')
+    case('LENS_EXAM_CODEX=0 (чи нема codex / входу) → codex_ok False — лише Haiku', nc is False and who('terra') == 'terra' and who('haiku') == '' and who('gpt-6.1-terra') == 'terra')
+    os.remove(tp); os.path.exists(tp + '.false.jsonl') and os.remove(tp + '.false.jsonl'); os.remove(mark_path())
     # знімок HEAD (S56): незакомічене не бачить; прибирання; dry-run; вирок після нового коміту — на коміті мітки
     open(os.path.join(r, 'dirty.md'), 'w').write('НЕЗАКОМІЧЕНЕ')
     open(stub, 'w').write(f"import sys,os,json\nopen({seen!r},'w').write(os.getcwd()+'\\n'+str(os.path.exists('Prod/dirty.md'))+'\\n'+str(os.path.exists('Prod/h')))\n"
@@ -478,6 +558,7 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: sys.exit(selftest())
     if a[:1] == ['verdict'] and len(a) > 1:
+        if '--model' in a: os.environ['LENS_EXAM_WHO'] = who(a[a.index('--model') + 1]); a = [x for i, x in enumerate(a) if x != '--model' and (i == 0 or a[i - 1] != '--model')]
         out, code = verdict(a[1], a[2] if len(a) > 2 else '/home/user'); print(out); sys.exit(code)
     if a[:1] == ['state']:
         print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2]); sys.exit(0)
@@ -487,4 +568,4 @@ if __name__ == '__main__':
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku] [--effort medium] [--journal <Репо>:<шлях>] [--live] [--dry-run] | verdict <файл> [<корінь>] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
