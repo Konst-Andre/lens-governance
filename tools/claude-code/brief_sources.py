@@ -131,10 +131,13 @@ def orphans(repo):
 
 
 def check(repo='.'):
-    repo = os.path.abspath(repo); L = []
+    repo = os.path.abspath(repo); L = []; nos = []
     for p in sorted(glob.glob(os.path.join(repo, '**', '*.md'), recursive=True)):
         rel = os.path.relpath(p, repo).replace(os.sep, '/')
-        if live_brief(rel): L += check_brief(repo, rel)
+        if live_brief(rel):
+            L += check_brief(repo, rel)
+            if not re.search(r'джерела\s*:', open(p, encoding='utf-8', errors='replace').read().split('\n## ', 1)[0]): nos.append(rel)
+    if nos: L.append(('ⓘ', f'брифів без рядка «джерела:» у шапці — {len(nos)} (сторож їх не звіряє; новий бриф без нього не пропустить brief-guard): ' + ' · '.join(nos[:4]) + (' …' if len(nos) > 4 else '')))
     return L + orphans(repo)
 
 
@@ -169,6 +172,7 @@ def selftest():
     G = lambda *a: subprocess.run(['git', '-C', R, '-c', 'user.email=t@t', '-c', 'user.name=t', *a], capture_output=True)
     G('add', '-A'); G('commit', '-qm', 'a'); G('rm', '-q', 'reviews/xreview/2026-12-15_gone.md'); G('commit', '-qm', 'prune')
     c('звіт прибрано prune — читається з історії git, пропуски №2 · №4 видно', sum(1 for x in check(R) if x[0] == '✗' and 'Z_brief' in x[1]) == 2)
+    c('бриф без «джерела:» → ⓘ лічильник (💡 S83)', any(x[0] == 'ⓘ' and 'без рядка «джерела:»' in x[1] for x in check(R)) is False and (W('kernel/Lens_N_brief.md', '# N\n## §3 Рішення\n') or True) and any('без рядка «джерела:»' in x[1] for x in check(R)))
     c('archive/ і шаблони — не живі брифи', not live_brief('archive/a_brief.md') and not live_brief('tools/claude-code/templates/BRIEF_template.md'))
     subprocess.run(['rm', '-rf', d])
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)

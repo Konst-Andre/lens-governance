@@ -22,8 +22,12 @@ if [ "$mode" = selftest ]; then
   printf '# B\n## §0 Коротко\n- **Стан:** x · `site/a.js`\n' > "$t/r/docs/briefs/X_brief.md"; printf '# W\n## §0 Коротко\n- **Стан:** інше\n' > "$t/r/docs/briefs/W_brief.md"; echo a > "$t/r/site/a.js"; echo a > "$t/r/site/b.js"; git -C "$t/r" add -A; git -C "$t/r" commit -qm init
   r=$(j Write "$t/r" "$t/r/docs/briefs/Y_brief.md" "# Y\n## Курс" | bash "$me" pre | grep -c deny); chk "новий бриф без «§0 Коротко» → deny" "$r" 1
   r=$(j Write "$t/r" "$t/r/docs/briefs/Y_brief.md" "# Y
+> джерела: —
 ## §0 Коротко
 - **Стан:** y" | bash "$me" pre | grep -c deny); chk "новий бриф із шаблону → тиша" "$r" 0
+  r=$(j Write "$t/r" "$t/r/docs/briefs/Y_brief.md" "# Y
+## §0 Коротко
+- **Стан:** y" | bash "$me" pre | grep -c "джерела"); chk "💡 S83: новий бриф без «джерела:» у шапці → deny" "$r" 1
   r=$(j Write "$t/r" "$t/r/docs/briefs/X_brief.md" "# стара форма" | bash "$me" pre | grep -c deny); chk "правка наявного брифу → тиша" "$r" 0
   r=$(j Write "$t/r" "$t/r/archive/briefs/Z_brief.md" "# Z" | bash "$me" pre | grep -c deny); chk "archive/ → тиша" "$r" 0
   r=$(j Write "$t/r" "$t/r/sessions/P_session_summary_S70_BRIEFS.md" "# S70" | bash "$me" pre | grep -c deny); chk "самері з «BRIEF» у тезі → тиша (EquipLens S70)" "$r" 0
@@ -81,7 +85,12 @@ if mode == "pre":
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
                 "За змістом це бриф (§1 Навіщо + §5 Кроки), а назва — ні: назви файл `<id>_brief.md` (і в теці `briefs/` — теж так) — інакше його не бачать ні цей гачок, ні handoff_check (8)/(9), і він протухне непомітно (BRIEF-2 5г)."}}, ensure_ascii=False))
         sys.exit(0)
-    if re.search(r"§0\s+Коротко", c): sys.exit(0)
+    if re.search(r"§0\s+Коротко", c):
+        # 💡 S83 («приймаю з підсиленням» Konst 15.12): без рядка «джерела:» у шапці сторож повноти (brief_sources.py) бриф не бачить
+        if re.search(r"джерела\s*:", c.split("\n## ", 1)[0]): sys.exit(0)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
+            "Новий бриф без рядка «джерела:» у шапці (до першого «## »): звіти рецензій `reviews/…` з міткою («Sol-К №N»), слова Konst з датою, самері — або «джерела: —». Без нього сторож повноти (tools/claude-code/brief_sources.py, EXAM-2 крок 14) не звірить, чи прийняте з рецензій стало рішенням чи кроком (S83)."}}, ensure_ascii=False))
+        sys.exit(0)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
         "Новий бриф — лише з шаблону: скопіюй lens-governance:tools/claude-code/templates/BRIEF_template.md (§0 Коротко: Стан · Далі · Чекає → §1 Навіщо → §2 Готово, коли → §3 Рішення → §4 Що є → §5 Кроки → §6 Відкрите → §7 Як спрацював) і заповни. Бриф AE-PORT народився повз шаблон і за день протух (BRIEF-2, AE S93)."}}, ensure_ascii=False))
     sys.exit(0)

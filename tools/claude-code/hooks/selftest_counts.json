@@ -1,8 +1,8 @@
 {
  "audit_class.py selftest": 13,
  "audit_prompts.sh selftest": 5,
- "brief-guard.sh selftest": 19,
- "brief_sources.py selftest": 11,
+ "brief-guard.sh selftest": 20,
+ "brief_sources.py selftest": 12,
  "clip.py selftest": 15,
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
