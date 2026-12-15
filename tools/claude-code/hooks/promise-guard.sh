@@ -30,7 +30,7 @@ mode="${1:-stop}"
 case "$mode" in selftest|tally) HOOK_IN="{}" ;; *) HOOK_IN="$(cat)" ;; esac
 export HOOK_IN PG_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python3 - "$mode" "${@:2}" <<'PY'
-import json, os, re, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile, time
 HERE = os.environ['PG_SELF']
 CLAIM = re.compile(r"(?<![«\"„])(?<!не )(?<!не\s\s)можна\s+(?:робити\s+|запускати\s+)?/compact", re.I)   # у лапках — цитата правила, не заява (хибне S146, хід 11: стартове цитувало сторож)
 MISS = re.compile(r"пропуск Konst", re.I)
@@ -366,19 +366,47 @@ def retell(d):
     short = [(n, k) for n in refs for k in [subpoints(s0, n)] if k and m < k]
     return ('retell-short', '; '.join(f'§0 п.{n}: підпунктів {k}, пунктів у звіті {m}' for n, k in short)) if short else None
 
+def codex_first(d):
+    """Тінь «вхід Codex — першим текстом» (Konst EquipLens S82 15.12.2026: «посилання й код — одразу, поки ти працюєш»). Старт видав код
+    (стан codex_login.sh: посилання · код · час) → у транскрипті після видачі текст агента з кодом має йти до першого інструмента.
+    Судиться раз на видачу (позначка <стан>.judged). → None (тиша) · ('codex-late', 'інструментів до коду N') · ('codex-missed', …).
+    Лише тінь: збирає дані — скільки ходів і секунд Konst чекає коду; блок — після заміру (⏰ у черзі ядра)."""
+    st = env('LENS_CODEX_LOGIN_STATE', os.path.join(env('TMPDIR', '/tmp'), 'lens-codex-login.txt')); done = st + '.judged'
+    tp = d.get('transcript_path') or ''
+    if not os.path.exists(st) or os.path.exists(done) or not tp or not os.path.exists(tp): return None
+    try:
+        url, code, t0 = open(st, encoding='utf-8').read().strip().split('\t')[:3]; t0 = float(t0)
+    except Exception: return None
+    import datetime; tools, hit, sec = 0, False, None
+    for l in open(tp, encoding='utf-8', errors='replace'):
+        try: e = json.loads(l)
+        except Exception: continue
+        if e.get('type') != 'assistant': continue
+        try: ts = datetime.datetime.fromisoformat(str(e.get('timestamp', '')).replace('Z', '+00:00')).timestamp()
+        except Exception: continue
+        if ts < t0: continue
+        for c in (e.get('message') or {}).get('content') or []:
+            if c.get('type') == 'tool_use': tools += 1
+            elif c.get('type') == 'text' and code in (c.get('text') or ''): hit, sec = True, int(ts - t0); break
+        if hit: break
+    if not hit and time.time() - t0 < 900: return None   # код ще живий — судимо на наступному Stop
+    open(done, 'w').write(f'{"ok" if hit else "missed"}\t{tools}\t{sec}\n')
+    if not hit: return ('codex-missed', f'код {code[:4]}… не віддано текстом за 15 хв (інструментів {tools})')
+    return ('codex-late', f'інструментів до коду {tools} · {sec} с') if tools else None
+
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
 def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell), ('codex-first', codex_first)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell'):
+    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell', 'codex-first'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -484,6 +512,31 @@ def selftest_retell():
     finally:
         if keep is None: os.environ.pop('LENS_ROOT', None)
         else: os.environ['LENS_ROOT'] = keep
+    return out
+
+def selftest_codex_first():
+    """Тінь codex-first (S82): код першим текстом → тиша; після інструмента → codex-late; судиться раз; без стану — тиша."""
+    T = tempfile.mkdtemp(); st = os.path.join(T, 'st.txt'); tp = os.path.join(T, 't.jsonl'); keep = os.environ.get('LENS_CODEX_LOGIN_STATE')
+    os.environ['LENS_CODEX_LOGIN_STATE'] = st; out = []
+    iso = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t)); t0 = time.time() - 30
+    A = lambda t, *c: json.dumps({'type': 'assistant', 'timestamp': iso(t), 'message': {'content': list(c)}}) + '\n'
+    txt = lambda x: {'type': 'text', 'text': x}; tool = {'type': 'tool_use', 'name': 'Bash', 'input': {}}
+    try:
+        out.append(('S82 тінь codex-first: стану нема — тиша', codex_first({'transcript_path': tp}) is None))
+        open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{t0}\n')
+        open(tp, 'w').write(A(t0 - 5, txt('старе WXYZ-98765 до видачі')) + A(t0 + 3, txt('Вхід Codex: код'), txt('WXYZ-98765')) + A(t0 + 9, tool))
+        v = codex_first({'transcript_path': tp})
+        out.append(('S82 тінь codex-first: код першим текстом, до інструмента → тиша; позначка «ok»', v is None and open(st + '.judged').read().startswith('ok\t0')))
+        out.append(('S82 тінь codex-first: судиться раз — повторний Stop тиша', codex_first({'transcript_path': tp}) is None))
+        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, tool) + A(t0 + 4, tool) + A(t0 + 20, txt('код WXYZ-98765')))
+        v = codex_first({'transcript_path': tp})
+        out.append(('S82 тінь codex-first: два інструменти до коду → codex-late', bool(v) and v[0] == 'codex-late' and 'інструментів до коду 2' in v[1]))
+        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, tool)); r1 = codex_first({'transcript_path': tp})
+        open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{time.time() - 1000}\n'); r2 = codex_first({'transcript_path': tp})
+        out.append(('S82 тінь codex-first: коду нема, ще живий → тиша; минуло 15 хв → codex-missed', r1 is None and bool(r2) and r2[0] == 'codex-missed'))
+    finally:
+        if keep is None: os.environ.pop('LENS_CODEX_LOGIN_STATE', None)
+        else: os.environ['LENS_CODEX_LOGIN_STATE'] = keep
     return out
 
 def selftest_seal():
@@ -609,6 +662,7 @@ def selftest():
     cases += selftest_claim()
     cases += selftest_seal()
     cases += selftest_retell()
+    cases += selftest_codex_first()
     bad = 0
     for name, ok in cases:
         bad += not ok; print(('✓ ' if ok else '✗ ') + name)

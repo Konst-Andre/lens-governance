@@ -7,7 +7,7 @@
 # Світ: I-PASS — приймальник переказує сам (UCSF, 2012; 18.11.2026); «Handoff Debt» — ціну передачі міряє наступник (arXiv 2606.02875, 06.2026).
 #   `claude -p`: --allowedTools лише схвалює, НЕ обмежує — тому ще --permission-mode dontAsk (решту відхиляє) і --disallowedTools;
 #   --max-budget-usd — стеля (оцінка клієнта, може перейти — запас); total_cost_usd у JSON (code.claude.com/docs/en/headless · best-practices, 18.11.2026).
-# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
+# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--wait-login <с>] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
 #          python3 tools/claude-code/handoff_exam.py state [<корінь>]                         → рядок стану мітки (на HEAD? незрозуміло K)
 #          python3 tools/claude-code/handoff_exam.py selftest                                 → зуби на підставній моделі (LENS_EXAM_CMD), без витрат
 # Вихід:   run — 0, якщо відповіді повні (6 блоків); 1 — модель не відповіла чи формат зламано. Оцінку «правда з репо» робить агент таблицею.
@@ -278,6 +278,11 @@ def _run_top(root, model, effort, live, dry):
     except RuntimeError as e: return f'іспит: {e}', 1
     try:
         if dry: return f"{sline}\n(--dry-run: тека {d} · репо {len(rs)} · модель не викликано)", 0
+        wl = float(os.environ.get('LENS_EXAM_WAIT_LOGIN') or 0)   # вхід Codex на старті (Konst EquipLens S82 15.12.2026): знімок — зараз, модель — коли Konst увійшов
+        if wl and who(model) and not codex_ok():
+            t1 = time.time()
+            while time.time() - t1 < wl and not codex_ok(): time.sleep(float(os.environ.get('LENS_EXAM_WAIT_STEP') or 10))
+            if not codex_ok(): return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
         return _run(d, rs, model, effort, sline)
     finally: snap_drop(d, rs0)
 
@@ -513,6 +518,19 @@ def selftest():
     os.environ['LENS_EXAM_CODEX'] = '0'; nc = codex_ok(); os.environ.pop('LENS_EXAM_CODEX')
     case('LENS_EXAM_CODEX=0 (чи нема codex / входу) → codex_ok False — лише Haiku', nc is False and who('terra') == 'terra' and who('haiku') == '' and who('gpt-6.1-terra') == 'terra')
     os.remove(tp); os.path.exists(tp + '.false.jsonl') and os.remove(tp + '.false.jsonl'); os.remove(mark_path())
+    # S82: вхід Codex на старті — terra чекає входу Konst (--wait-login); знімок — до очікування
+    g = globals(); _co = g['codex_ok']; g['codex_ok'] = lambda: False
+    os.environ['LENS_EXAM_WAIT_LOGIN'] = '0.3'; os.environ['LENS_EXAM_WAIT_STEP'] = '0.1'
+    try:
+        ow, cw = run(d, model='terra')
+        case('S82 вхід: terra чекала, входу нема — «лише основною моделлю», мітки terra нема, код 0', cw == 0 and 'вхід Codex не зроблено' in ow and not os.path.exists(tp))
+        ow2, cw2 = run(d, model='haiku')
+        case('S82 вхід: основна модель (haiku) входу не чекає — іспит іде', 'вхід Codex' not in ow2 and os.path.exists(mark_path()))
+        g['codex_ok'] = lambda: True; ow3, cw3 = run(d, model='terra')
+        case('S82 вхід: вхід є — terra не чекає, мітка є', 'вхід Codex' not in ow3 and os.path.exists(tp))
+    finally:
+        g['codex_ok'] = _co; os.environ.pop('LENS_EXAM_WAIT_LOGIN'); os.environ.pop('LENS_EXAM_WAIT_STEP')
+    for f in (tp, tp + '.false.jsonl', mark_path()): os.path.exists(f) and os.remove(f)
     # знімок HEAD (S56): незакомічене не бачить; прибирання; dry-run; вирок після нового коміту — на коміті мітки
     open(os.path.join(r, 'dirty.md'), 'w').write('НЕЗАКОМІЧЕНЕ')
     open(stub, 'w').write(f"import sys,os,json\nopen({seen!r},'w').write(os.getcwd()+'\\n'+str(os.path.exists('Prod/dirty.md'))+'\\n'+str(os.path.exists('Prod/h')))\n"
@@ -566,6 +584,7 @@ if __name__ == '__main__':
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
-        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'))]
+        if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
+        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
