@@ -605,7 +605,7 @@ def shallow_line(repo):
 
 def shadow_tally(sid, mine, d='/tmp'):
     """💡 ядро SYN1_0912 (Konst 09.12 «приймаю з підсиленням»): тінь `promise-guard` пише вироки в /tmp/lens-shadow-<сесія>.tsv — гине з контейнером.
-    Переїзд вимагає рядок «тінь promise-guard — …» серед рядків сесії в журналі гачків і друкує його готовим (агент лише вставляє).
+    Переїзд вимагає рядок «тінь promise-guard — …» серед рядків сесії в журналі гачків і друкує його готовим (агент лише вставляє); частини — через « ; », бо «|» рве рядок таблиці журналу (S82).
     Чому: тінь судді Г1 3 тижні «збирала дані», яких ніхто не переносив (`archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` §7).
     Практика (09.12.2026): лічильники тіні не переживають перемикання в блок (docs-fairvisor.pages.dev «Shadow Mode»), правило має тривкий
     звіт по днях і версіях (docs.lithic.com «Analytics and Observability») — беремо тривкий запис; окреме сховище — ні: журнал гачків і є ним."""
@@ -617,7 +617,7 @@ def shadow_tally(sid, mine, d='/tmp'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]
         out.append(f"{name}: ходів {len(rr)} · не тиша {sum(r[2] != 'тиша' for r in rr)}")
     if not out or any('тінь promise-guard' in l for l in mine): return []
-    return [('✗', 'тінь promise-guard без рядка в журналі гачків (tsv гине з контейнером) — встав у рядок сесії: «тінь promise-guard — ' + ' | '.join(out) + '»')]
+    return [('✗', 'тінь promise-guard без рядка в журналі гачків (tsv гине з контейнером) — встав у рядок сесії: «тінь promise-guard — ' + ' ; '.join(out) + '»')]
 
 
 INFO_HOOKS = {'ctx-watch'}   # рядок лічильника контексту щоходу — інформація, вердикту не потребує (AE S144)
