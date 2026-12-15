@@ -361,7 +361,7 @@ if __name__ == '__main__':
                 l = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'xreview.py'), 'limits'],
                                    capture_output=True, text=True, timeout=45).stdout.strip()
             except Exception: l = ''
-            if l: out += f'\n- {l}'
+            if l: out = f'{l}\n\n' + out   # над маркером: маркер — останній блок звіту (ворота «маркер», REV-7 Г1)
         print(out); sys.exit(0)
     try: inp = json.load(sys.stdin)
     except ValueError: inp = {}
