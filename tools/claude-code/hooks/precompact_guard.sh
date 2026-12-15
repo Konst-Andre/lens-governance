@@ -34,7 +34,8 @@ $cm}"
   local hc="$hooks/../handoff_check.py" x="" mark="${LENS_REV_MARK:-/tmp/lens-revision-$(printf '%s' "${CLAUDE_CODE_SESSION_ID:-${CLAUDE_CODE_REMOTE_SESSION_ID:-x}}" | tr -cd '[:alnum:]_')}"
   [ -z "$dirty" ] && [ -f "$hc" ] && x="$(python3 "$hc" gate "$root" 2>/dev/null | head -8 | cut -c1-300)"
   [ -n "$x" ] && dirty="$dirty handoff_check:✗($(printf '%s\n' "$x" | wc -l))"
-  [ -f "$hc" ] && [ ! -f "$mark" ] && dirty="$dirty ревізії-після-стиснення-не-було"
+  # REV-8 латка 1 (Р1): не «мітка є», а «ревізію завершено» — печатка ✓ на HEAD + іспит на HEAD + push (handoff_check.py done); мітку пише й гачок порога ДО дій агента
+  local dn; [ -f "$hc" ] && { dn="$(LENS_REV_MARK="$mark" python3 "$hc" done "$root" 2>/dev/null)" || dirty="$dirty ревізію-не-завершено(${dn:-печатки ревізії на HEAD нема})"; }
   local held="${LENS_HELD:-/tmp/lens-autocompact-held}" hc_ctx hc_cap tries
   if [ "$trig" = auto ] && [ -n "$dirty" ] && [ "${LENS_AUTO_HOLD:-1}" = 1 ]; then
     read -r hc_ctx hc_cap <<<"$(printf '%s' "$in" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("transcript_path",""))' 2>/dev/null | xargs -r -I{} python3 "$hooks/ctx_watch.py" hold {} 2>/dev/null)"
@@ -69,15 +70,17 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
   u 300000 > "$t/small.jsonl"; u 431000 > "$t/big.jsonl"
   run() { printf '{"hook_event_name":"PreCompact","trigger":"%s","custom_instructions":%s,"transcript_path":"%s"}' "$1" "${2:-null}" "${TR:-$t/small.jsonl}" | CLAUDE_CODE_AUTO_COMPACT_WINDOW=450000 CLAUDE_CODE_REMOTE_SESSION_ID=cse_TESTSID CLAUDE_CODE_SESSION_ID=TESTSID LENS_REV_MARK="$t/rev" LENS_ROOT="$t/w" LENS_HOOKS="$t/hooks" LENS_FLAG="$t/flag" LENS_HELD="$t/held" LENS_LOG="$t/log" LENS_TRANSCRIPT="$t/none.jsonl" bash "$me" 2>"$t/err" >"$t/out"; echo $?; }
   say() { [ $# = 1 ] && set -- "" "$1"; [ "$1" = 1 ] && echo "✓ $2" || { echo "✗ $2"; bad=1; }; }   # $# = 1: порожній $(…) без лапок — провал тесту, не «unbound variable» (AE S155)
-  mkdir -p "$t/hooks"; cp "$(dirname "$me")/../handoff_check.py" "$t/"; cp "$(dirname "$me")/../doc_health.py" "$t/" 2>/dev/null; cp "$(dirname "$me")/ctx_watch.py" "$t/hooks/"
-  e=$(run manual); say $([ "$e" = 2 ] && grep -q "ревізії-після-стиснення-не-було" "$t/err" && echo 1) "REV-1: чисте, але ревізії після стиснення не було + manual → 2"
+  sealed() { local h; h="$(git -C "$t/w/repoA" rev-parse HEAD)"; printf '1 %s\nревізія ✓ · HEAD repoA · ✗ 0\n' "$h" > "$t/rev"; printf '%s\nіспит · незрозуміло 0\n' "$h" > "$t/exam"; }   # REV-8: печатка ✓ + іспит на HEAD
+  export LENS_EXAM_MARK="$t/exam"
+  mkdir -p "$t/hooks"; cp "$(dirname "$me")/../handoff_check.py" "$(dirname "$me")/../handoff_exam.py" "$t/"; cp "$(dirname "$me")/../doc_health.py" "$t/" 2>/dev/null; cp "$(dirname "$me")/ctx_watch.py" "$t/hooks/"
+  e=$(run manual); say $([ "$e" = 2 ] && grep -q "ревізію-не-завершено" "$t/err" && echo 1) "REV-1: чисте, але ревізії після стиснення не було + manual → 2"
   e=$(run auto); say $([ "$e" = 2 ] && grep -q "tries=1" "$t/held" && grep -q "ревізії" "$t/held" && echo 1) "В-373: без ревізії + auto, контекст 300 тис. < стелі 430 → 2 (відкладено), позначка для агента"
   e=$(run auto); say $([ "$e" = 2 ] && grep -q "tries=2" "$t/held" && echo 1) "В-373: друга спроба — лік спроб 2"
   e=$(TR="$t/big.jsonl" run auto); say $([ "$e" = 0 ] && [ ! -e "$t/held" ] && grep -q "НЕ ЗБЕРЕЖЕНО.*ревізії" "$t/out" && echo 1) "В-373: контекст 431 тис. ≥ стелі → 0 (рятунок не блокуємо), позначку знято, у переказі «спершу: ревізія»"
   printf 'tries=40\n' > "$t/held"; e=$(run auto); say $([ "$e" = 0 ] && echo 1) "В-373: 41-ша спроба → 0 (стеля спроб)"
   e=$(LENS_AUTO_HOLD=0 run auto); say $([ "$e" = 0 ] && echo 1) "LENS_AUTO_HOLD=0 → auto не відкладається"
-  touch "$t/rev"
-  e=$(run manual); say $([ "$e" = 0 ] && grep -q "HEAD" "$t/out" && grep -q "c1" "$t/out" && echo 1) "чисте + ревізія є + manual → 0; у фактах HEAD і коміт цієї сесії"
+  touch "$t/rev"; e=$(run manual); say $([ "$e" = 2 ] && grep -q "ревізію-не-завершено" "$t/err" && echo 1) "REV-8 Р1: мітка є, печатки ✓ нема (мітку пише гачок порога до дій агента) → 2"
+  sealed; e=$(run manual); say $([ "$e" = 0 ] && grep -q "HEAD" "$t/out" && grep -q "c1" "$t/out" && echo 1) "чисте + печатка ✓ + іспит на HEAD + manual → 0; у фактах HEAD і коміт цієї сесії"
   sed -i 's/```text/```txt/' "$t/w/repoA/docs/summary/A_SUMMARY_X.md"; ( cd "$t/w/repoA" && git commit -qam c1b && git push -q origin HEAD 2>/dev/null )
   e=$(run manual); say $([ "$e" = 2 ] && grep -q "handoff_check:✗" "$t/err" && grep -q "стартове повідомлення нема" "$t/err" && echo 1) "REV-1: ✗ handoff_check (самері без стартового) + manual → 2, рядок ✗ бачить Konst"
   sed -i 's/```txt/```text/' "$t/w/repoA/docs/summary/A_SUMMARY_X.md"; ( cd "$t/w/repoA" && git commit -qam c1c && git push -q origin HEAD 2>/dev/null )
@@ -87,8 +90,8 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
   e=$(run manual '"без ревізії: чернетка, не шкода"'); say $([ "$e" = 0 ] && grep -q "обхід" "$t/log" && echo 1) "«/compact без ревізії …» → 0, слід у журналі"
   e=$(run manual '"збережи рішення про рейку"'); say $([ "$e" = 2 ] && echo 1) "інші слова в /compact обходу не дають → 2"
   ( cd "$t/w/repoA" && git add new && git commit -qm c2 ); e=$(run manual); say $([ "$e" = 2 ] && grep -q "не-на-GitHub" "$t/err" && echo 1) "закомічено, не запушено + manual → 2"
-  ( cd "$t/w/repoA" && git push -q origin HEAD 2>/dev/null ); e=$(run manual); say $([ "$e" = 0 ] && echo 1) "запушено → 0"
-  ( cd "$t/w/repoA" && git checkout -qb side && echo s > side && git add side && git commit -qm c3 && git push -q origin HEAD:elsewhere 2>/dev/null ); e=$(run manual); say $([ "$e" = 0 ] && echo 1) "локальна гілка side, push у іншу гілку origin (HEAD:elsewhere) → 0"
+  ( cd "$t/w/repoA" && git push -q origin HEAD 2>/dev/null ); sealed; e=$(run manual); say $([ "$e" = 0 ] && echo 1) "запушено → 0"
+  ( cd "$t/w/repoA" && git checkout -qb side && echo s > side && git add side && git commit -qm c3 && git push -q origin HEAD:elsewhere 2>/dev/null ); sealed; e=$(run manual); say $([ "$e" = 0 ] && echo 1) "локальна гілка side, push у іншу гілку origin (HEAD:elsewhere) → 0"
   touch "$t/w/repoA/.git/lens-readonly"; echo y > "$t/w/repoA/z"; e=$(run manual); say $([ "$e" = 0 ] && echo 1) "клон лише для читання (lens-readonly) не судиться → 0"
   # S143 (тест Konst): `/compact` пройшов, бо обгортка в ~/.claude/settings.json закінчувалась «|| true» і ковтала вихід 2. Тест — справжнім шляхом виклику:
   # команда з settings.json (шаблон §3 ENVIRONMENT.md і живий) → обгортка ~/.claude/lens-hooks.sh → підставний диспетчер з виходом 2
@@ -99,6 +102,6 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
       e=$(LENS_HOOKS_SH="$t/fake.sh" bash -c "${c//\~\/.claude\/lens-hooks.sh/$w}" </dev/null >/dev/null 2>&1; echo $?)
       want=0; [ $ev = PreCompact ] && want=2
       say "$([ -n "$c" ] && [ "$e" = $want ] && echo 1)" "обгортка $ev ($(basename "$s")): вихід диспетчера 2 → $want ($([ $want = 2 ] && echo '«/compact» справді зупиняється' || echo 'збій гачка Konst не блокує'))"; done; done
-  echo "─── precompact_guard selftest: $([ $bad = 0 ] && echo 17+обгортки || echo є ✗) ───"; return $bad
+  echo "─── precompact_guard selftest: $([ $bad = 0 ] && echo 18+обгортки || echo є ✗) ───"; return $bad
 }
 if [ "${1:-}" = selftest ]; then selftest; else guard; fi

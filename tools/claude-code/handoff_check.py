@@ -831,7 +831,7 @@ def seal(rs, n_bad, n_checks=None, n_unver=0, warns=()):
     І іспит нового агента на цьому HEAD без незрозумілого; інакше «ревізія ⚠ · … · іспит не робився / незрозуміло K» — звучить як є, не як «повно».
     «не перевірено M» — окрема категорія, не «пройдено» (практика Linaro LAVA: пропущене — свій статус, бракує очікуваного — провал; 18.11.2026)."""
     on, k, ex = exam_state(rs)
-    word = '✗' if n_bad else ('✓' if on and k == 0 else '⚠')
+    word = '✗' if n_bad else ('✓' if on and k == 0 and (not n_unver or os.environ.get('HC_INJECT') == 'unver') else '⚠')   # REV-8 Р2: «не перевірено N» — не ✓ (зуб HC_INJECT=unver — стара поведінка)
     return (f"ревізія {word} · HEAD " + ' '.join(f'{os.path.basename(r)}@{git(r, "rev-parse", "--short=7", "HEAD")}' for r in rs) + f' · ✗ {n_bad}'
             + (f' · машина: {n_checks} перевірок' if n_checks is not None else '') + (f' · не перевірено {n_unver}' if n_unver else '') + f' · {ex}'
             + (f" · ⚠ {len(warns)}: " + ' · '.join(warns[:6]) + (' …' if len(warns) > 6 else '') if warns and os.environ.get('HC_INJECT') != 'sealw' else ''))   # 💡 Konst EquipLens S61 05.12 «ревізія з розшифровкою» (з підсиленням): «ревізія ⚠» без предметів сховала журнал гачків 27 КБ — печатка сама каже, що за ⚠
@@ -855,6 +855,31 @@ def seal_ok(rs):
     on, k, _ = exam_state(rs)
     return bool(on and k == 0)
 
+def pushed(r, timeout=8):
+    """REV-8 Р1 (Sol 4: remote-tracking бреше після чужого push): HEAD репо — верхівка якоїсь гілки origin, за `git ls-remote`, не за origin/*.
+    Без origin — True (пушити нікуди); мережа не відповіла — None: не блокує (вето мусить мати умову звільнення й бути швидким —
+    agentpatterns.ai «PreCompact hook compaction veto», 15.12.2026)."""
+    if not git(r, 'remote'): return True
+    try: o = subprocess.run(['git', '-C', r, 'ls-remote', '--heads', 'origin'], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired: return None
+    if o.returncode: return None
+    return git(r, 'rev-parse', 'HEAD') in {l.split('\t', 1)[0] for l in o.stdout.splitlines()}
+
+def done(rs):
+    """REV-8 латка 1 (Р1 · Р2 · Р7; «так» Konst EquipLens S82 15.12.2026): ОДНА перевірка «ревізію завершено» для всіх шляхів —
+    PreCompact (hooks/precompact_guard.sh), «переїжджаємо» (REV-2, hooks/handoff-remind.sh), заява «ревізія ✓» (hooks/promise-guard.sh):
+    печатка «ревізія ✓» на поточному HEAD (її пише лише revision) + іспит на цьому HEAD без незрозумілого + HEAD на origin (ls-remote).
+    Раніше сторож стиснення дивився лише, чи мітка Є, — а мітку пише сам гачок порога ДО дій агента (аудит Sonnet B2 ⟂ Sol 1, 2).
+    → (True, '') або (False, чого бракує)."""
+    if os.environ.get('HC_INJECT') == 'done': return os.path.exists(rev_mark()), 'мітки нема'   # зуб: стара поведінка — досить мітки
+    if not rs: return True, ''
+    if not seal_ok(rs):
+        s = stored_seal(rs)
+        return False, ('печатки ревізії на HEAD нема' if not s else 'печатка на HEAD не ✓: ' + s[:120])
+    for r in rs:
+        if pushed(r) is False: return False, f'{os.path.basename(r)}: HEAD не на origin (ls-remote)'
+    return True, ''
+
 def rev_table(rs):
     """`revision --table`: таблиця ревізії з git log сесії (що · коміт); «дім» дописує агент."""
     try:   # 💡 аудиту 24.11 (вирок агента 25.11, Konst делегував): коміт — посиланням GitHub (ghlink), без origin чи не запушено — текстом
@@ -872,8 +897,9 @@ def env_stamp(repo):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp
         s = json.load(open(gate_stamp.stamp_path(repo)))
         k = os.path.join(os.path.dirname(os.path.abspath(repo)), 'lens-governance')
-        kt = int(git(k, 'log', '-1', '--format=%ct') or 0) if os.path.isdir(k) and os.path.abspath(k) != os.path.abspath(repo) else 0
-        return int(s['code']) if s.get('tree') == gate_stamp.work_tree(repo) and s.get('time', 0) >= kt else None
+        if os.path.isdir(k) and os.path.abspath(k) != os.path.abspath(repo):   # REV-8 Р2: свіжість — «ядро змінилось не лише в .md» (gate_stamp.kernel_moved), не час коміту ядра:
+            if not s.get('kernel') or gate_stamp.kernel_moved(s['kernel'], git(k, 'rev-parse', 'HEAD')): return None   # запис у журнал гачків ядра старив печатку → env_check ⓘ «не встиг» майже завжди
+        return int(s['code']) if s.get('tree') == gate_stamp.work_tree(repo) else None
     except Exception: return None
 
 ENV_BAD = re.compile(r'^\s*✗|✗ ?[1-9]')   # ✗-частина фільтра env_all гачка старту (hooks/lens-hooks.sh): рядок з ✗ або «✗ N», N > 0; «✗ 0» — не тривога
@@ -918,6 +944,7 @@ def env_lines(repos, budget=None):
 def merged_branches(repo, timeout=5):
     """→ [(гілка, sha)] на origin, повністю влиті в origin/main (крім main, поточної й верхівки ≡ main); None — не перевірено."""
     if os.environ.get('HC_BRANCH') == '0' or os.environ.get('HC_INJECT') == 'branch': return []
+    if 'origin' not in git(repo, 'remote').split(): return []   # нема origin — нема чого перевіряти (не «не відповів»: REV-8 Р2 — ⓘ знімає ✓)
     try: r = subprocess.run(['git', '-C', repo, 'ls-remote', '--heads', 'origin'], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired: return None
     if r.returncode: return None
@@ -969,7 +996,7 @@ def revision(root='/home/user', once=None):
     ls_ = [l.strip() for l in txt.splitlines()]
     s = seal(rs, sum(1 for l in ls_ if l.startswith('✗')), sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l),
              list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠'))))
-    open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}')   # precompact_guard дивиться лише, чи мітка є; другий рядок — для promise-guard ④
+    open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}')   # другий рядок — печатка: її судить done() (PreCompact · REV-2 · promise-guard ④), не наявність мітки (REV-8 Р1)
     if once: open(once, 'w').write(h)
     return txt + '\n\n' + CHECKLIST + '\n\n' + s, bool(bad or miss)
 
@@ -1223,7 +1250,11 @@ def selftest():
     tn, _ = revision(g4); okn = seal_ok([r4])   # REV-5 Л3: машина ✗ 0, іспиту нема → «ревізія ⚠ · … · іспит не робився», не «✓»
     open(os.environ['LENS_EXAM_MARK'], 'w').write(heads([r4]) + '\nіспит · незрозуміло 2\n{}\n'); tk, _ = revision(g4); okk = seal_ok([r4])
     open(os.environ['LENS_EXAM_MARK'], 'w').write(heads([r4]) + '\nіспит · незрозуміло 0\n{}\n')
-    tb, bb = revision(g4); okb = seal_ok([r4])
+    _hl = f"/tmp/lens-hooks-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.tsv"; open(_hl, 'a').close()   # REV-8 Р2: ⓘ «логу нема» знімає ✓ — фікстура з логом
+    tb, bb = revision(g4); okb = seal_ok([r4]); os.remove(_hl)
+    su = seal([r4], 0, 5, 3); dn_ok = done([r4])[0]; _m = open(rev_mark()).read(); open(rev_mark(), 'w').write(_m.split('\n')[0] + '\nревізія ⚠ · x'); dn_no = done([r4]); open(rev_mark(), 'w').write(_m)
+    rcases += [('REV-8 Р2: «не перевірено 3» при іспиті ✓ → печатка ⚠, не ✓ (зуб HC_INJECT=unver)', su.startswith('ревізія ⚠') and 'не перевірено 3' in su),
+               ('REV-8 латка 1: done — печатка ✓ + іспит на HEAD → так; мітка з печаткою ⚠ → ні, з причиною (зуб HC_INJECT=done)', dn_ok and not dn_no[0] and 'не ✓' in dn_no[1])]
     open(os.path.join(r4, 'lens/A.md'), 'a').write('w'); sh(r4, 'git', 'commit', '-qam', 'ще прилад\n\nClaude-Session: https://claude.ai/code/session_T')
     stale = seal_ok([r4]); tab = rev_table([r4])
     rcases += [('REV-4 (а): коміт сесії без запису в самері → ✗ з хешем, печатка «ревізія ✗»', ba and 'коміти сесії без запису' in ta and h4 in ta and ta.splitlines()[-1].startswith('ревізія ✗')),
@@ -1379,6 +1410,8 @@ if __name__ == '__main__':
         if '--table' in a:   # REV-4 (в): заготовка таблиці ревізії з git log сесії
             print(rev_table(session_repos(next((x for x in a[1:] if x != '--table'), '/home/user')))); sys.exit(0)
         t, b = revision(a[1] if len(a) > 1 else '/home/user'); print(t or 'репо сесії не знайдено'); sys.exit(1 if b else 0)
+    if a[0] == 'done':   # REV-8 латка 1: для precompact_guard · REV-2 — «ревізію завершено» (печатка ✓ на HEAD + іспит + push)
+        ok, why = done(session_repos(a[1] if len(a) > 1 else '/home/user')); print(why); sys.exit(0 if ok else 1)
     if a[0] == 'gate':   # REV-1: для hooks/precompact_guard.sh — лише ✗
         x = gate(a[1] if len(a) > 1 else '/home/user'); print('\n'.join(x)); sys.exit(1 if x else 0)
     sys.exit(selftest() if a[0] == 'selftest' else report(a))

@@ -199,9 +199,11 @@ def revise():
         # незмінний, крім одного ✗). Повний — перший раз; далі — лише ✗ і рядки, яких не було в попередньому прогоні, + печатка.
         prev_p = once + '.txt'; prev = open(prev_p, encoding='utf-8').read() if os.path.exists(prev_p) else None
         open(prev_p, 'w', encoding='utf-8').write(t)
-        if prev is None:
-            return '\n\nРЕВІЗІЯ — сама, на порозі (REV-1; той самий прохід, що на слово Konst «ревізія»):\n' + t[:6000]
         body, seal = t.split('\n\n' + hc.CHECKLIST)[0], t.rstrip().splitlines()[-1]
+        if prev is None:   # REV-8 Р3 (Sonnet B3 ⟂ Sol 6): `t[:6000]` різав хвіст — печатку й кінець CHECKLIST; тіло ріжемо, хвіст — завжди
+            if os.environ.get('CW_INJECT') == 'cut': return '\n\nРЕВІЗІЯ — сама, на порозі:\n' + t[:6000]   # зуб: стара поведінка
+            return ('\n\nРЕВІЗІЯ — сама, на порозі (REV-1; той самий прохід, що на слово Konst «ревізія»):\n' + body[:5000]
+                    + ('\n… (обрізано — повний: python3 <ядро>/tools/claude-code/handoff_check.py revision)' if len(body) > 5000 else '') + '\n\n' + hc.CHECKLIST + '\n\n' + seal)
         old = set(prev.splitlines())
         new = [l for l in body.splitlines() if l.strip() and (l not in old or l.strip().startswith('✗')) and l != seal]
         return ('\n\nРЕВІЗІЯ на порозі — лише ✗ і нове проти попереднього прогону (повний звіт і чек-лист — '
@@ -221,6 +223,9 @@ def hook(inp, now=None):
         v += \
             f"наступне стиснення на {k(n['t'])}, ревізія на {k(n['r'])} (ctx_watch). Перша відповідь — звір переказ із самері §0 і допиши в §1 рядок «стиснення N: переказ ✓ / що загубив»." + cap(n)
         try: os.remove(_hc().rev_mark())   # REV-1: мітка «ревізію зроблено» — до стиснення; після нього для ручного /compact потрібна нова
+        except (OSError, ImportError): pass
+        try:   # REV-8 Р3 (Sol 5): після стиснення перший звіт порога — знову повний, з CHECKLIST (раніше — лише дельта назавжди)
+            for f_ in (f'/tmp/lens-ctxrev-{_hc().sid()}', f'/tmp/lens-ctxrev-{_hc().sid()}.txt'): os.path.exists(f_) and os.remove(f_)
         except (OSError, ImportError): pass
     else:
         v = verdict(n, now or time.time(), ev)
@@ -333,10 +338,11 @@ def selftest():
         CHECKLIST = 'ЧЕК'; n = 0
         def sid(self): return 'st-' + str(os.getpid())
         def revision(self, root, once):
-            _F.n += 1; return (f'  ✓ старе\n  ✗ біда\n  ⚠ нове{_F.n}\n\nЧЕК\n\nревізія ✗ · HEAD x@{_F.n}', True)
+            _F.n += 1; return (f'  ✓ старе\n  ✗ біда\n  ⚠ нове{_F.n}\n' + ('  ⓘ довге\n' * (900 if _F.n == 3 else 0)) + f'\nЧЕК\n\nревізія ✗ · HEAD x@{_F.n}', True)
     global _hc; keep = _hc; _hc = lambda: _F()
     try:
         r1, r2 = revise(), revise()
+        os.remove(f'/tmp/lens-ctxrev-st-{os.getpid()}.txt'); r3 = revise()   # REV-8 Р3: довгий перший звіт (≈ 9 тис. знаків) — хвіст цілий
     finally:
         _hc = keep
         for x in ('', '.txt'):
@@ -345,6 +351,8 @@ def selftest():
     case('ревізія на порозі: перша — повна з чек-листом', 'ЧЕК' in r1 and '✓ старе' in r1)
     case('ревізія на порозі: друга — лише ✗ і нове + печатка, без старого ✓ і чек-листа',
          '✗ біда' in r2 and '⚠ нове2' in r2 and '✓ старе' not in r2 and 'ЧЕК' not in r2 and r2.rstrip().endswith('HEAD x@2'))
+    case('REV-8 Р3: перший звіт > 6000 знаків — тіло обрізано, CHECKLIST і печатка в кінці цілі (зуб CW_INJECT=cut)',
+         'ЧЕК' in r3 and r3.rstrip().endswith('HEAD x@3') and 'обрізано' in r3)
     print(f'─── ctx_watch selftest: {total - bad}/{total} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':

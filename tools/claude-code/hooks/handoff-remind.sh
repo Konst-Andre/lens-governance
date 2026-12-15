@@ -109,13 +109,16 @@ def selftest():
     hh = subprocess.run(['git', '-C', r, 'log', '-1', '--format=%h', '--abbrev=7'], capture_output=True, text=True).stdout.strip()
     TB = '| що | дім | коміт |\n|---|---|---|\n| прилад | tool.py | ' + hh + ' |\n'
     MV = 'Переїжджаємо. ```text\nСтарт: …\n```\n'
+    em = os.environ['LENS_EXAM_MARK'] = os.path.join(t, 'exam-rev2')
+    def sealed(word='✓'):   # REV-8 латка 1: REV-2 судить done() — печатка ✓ на HEAD + іспит + push, не свіжість мітки
+        hs = HCK.heads(HCK.session_repos(t)); open(rm, 'w').write(f'1 {hs}\nревізія {word} · x'); open(em, 'w').write(hs + '\nіспит · незрозуміло 0\n')
     if os.path.exists(rm): os.remove(rm)
-    o = stop(S(MV + TB, s='v1'), [t], t); ok = o is not None and 'REV-2' in o and 'ревізії після останнього коміту не було' in o
+    o = stop(S(MV + TB, s='v1'), [t], t); ok = o is not None and 'REV-2' in o and 'ревізію не завершено' in o
     print(('✓' if ok else '✗') + ' Stop REV-2: стартове без мітки ревізії → block'); bad += not ok
-    open(rm, 'w').close(); os.utime(rm, (time.time() - 99999, time.time() - 99999))
-    o = stop(S(MV + TB, s='v2'), [t], t); ok = o is not None and 'ревізії після останнього коміту' in o
-    print(('✓' if ok else '✗') + ' Stop REV-2: мітка старша за останній коміт → block'); bad += not ok
-    open(rm, 'w').close()
+    sealed('⚠')
+    o = stop(S(MV + TB, s='v2'), [t], t); ok = o is not None and 'ревізію не завершено' in o
+    print(('✓' if ok else '✗') + ' Stop REV-2: мітка є, печатка ⚠ (мітку пише й гачок порога) → block'); bad += not ok
+    sealed()
     o = stop(S(MV, s='v3'), [t], t); ok = o is not None and 'таблиці ревізії' in o and hh in o
     print(('✓' if ok else '✗') + ' Stop REV-2: свіжа мітка, без таблиці й без коміту сесії → block з обома'); bad += not ok
     o = stop(S(MV + TB, s='v4'), [t], t); ok = o is None or 'REV-2' not in o
@@ -123,7 +126,7 @@ def selftest():
     if os.path.exists(rm): os.remove(rm)   # без мітки REV-2 блокував би будь-яке «переїзд»-повідомлення — тиша доводить, що тригер не спрацював
     ok = stop(S('💡 Переїзд коштує одного «переїжджаємо» від тебе; `переїжджаємо` у коді.', s='p7'), [t], t) is None and stop(S('Переїжджаємо.', s='p8'), [t], t) is not None
     print(('✓' if ok else '✗') + ' Stop: «переїжджаємо» в лапках чи коді — не оголошення → тиша; без лапок → суд (хибне AE S149)'); bad += not ok
-    open(rm, 'w').close()
+    sealed()
     for name, d, want in [('Stop: агент дає стартове, є ✗ → block', S(MV + TB), True),
                           ('Stop: звичайна відповідь → тиша', S('Готово, коміт abc.', s='p2'), False),
                           ('Stop: «переїжджає» в описі (межа G6 переїжджає в скрипт) → тиша', S('Стара межа G6 переїжджає в новий скрипт.', s='p4'), False),
@@ -253,9 +256,9 @@ def rev_gap(msg, rs):
     (в) кожен коміт сесії (крім тих, що правили самері) згаданий у відповіді або в самері репо. Звірка з фактами git, не з заявою агента
     (практика: Stop-гачок, що перевіряє стан, а не слова — codingwithroby «The Stop Hook That Won't Let Claude Lie to You», 13.11.2026)."""
     gaps = []
-    m = rev_mark(); last = max((int(subprocess.run(['git', '-C', r, 'log', '-1', '--format=%ct'], capture_output=True, text=True).stdout.strip() or 0) for r in rs), default=0)
-    if not os.path.exists(m) or os.path.getmtime(m) < last:
-        gaps.append('ревізії після останнього коміту не було → python3 lens-governance/tools/claude-code/handoff_check.py revision (✗ — виправ, коміт, push, ще раз)')
+    ok, why = HCK.done(rs)   # REV-8 латка 1: та сама перевірка, що в PreCompact — печатка ✓ на HEAD + іспит + push, не «мітка свіжіша за коміт»
+    if not ok:
+        gaps.append(f'ревізію не завершено ({why}) → python3 lens-governance/tools/claude-code/handoff_check.py revision (✗ — виправ, коміт, push, ще раз) і іспит handoff_exam.py run на HEAD')
     if not TABLE.search(msg):
         gaps.append('у відповіді нема таблиці ревізії «| що | дім | коміт |» — кожне рішення · прилад · правило сесії з домом і комітом')
     miss = HCK.uncovered_commits(rs, msg)   # REV-4 (а): той самий код, що в handoff_check.py revision
