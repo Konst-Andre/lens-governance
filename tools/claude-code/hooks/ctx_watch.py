@@ -19,7 +19,7 @@
 #   стиснення не губить (той самий журнал); пороги нічної зміни — NIGHT_SHIFT.md §3, тут не дублюються. Звірено AE S144: list_events 0,10 · 0,25 о 00:33 ≡ застосунок «Використання» 10 % · 25 % о 00:27.
 # Після стиснення (AE S144): перше повідомлення Konst ще без відповіді агента → рядок «≈ переказ + постійна база» замість тиші (база — BASE).
 # Запуск: echo '<json гачка>' | python3 ctx_watch.py hook   ·   python3 ctx_watch.py line [журнал]   ·   python3 ctx_watch.py selftest
-import datetime, glob, json, os, sys, time, tempfile
+import datetime, glob, json, os, re, sys, time, tempfile
 
 RESERVE_OUT, STEP_MIN, REV_COST, SOFT, TTL_S = 20_000, 55_000, 25_000, 250_000, 3600
 CAP_DAY, CAP_NIGHT = 2, 3
@@ -201,6 +201,25 @@ def line(path):
     n = numbers(path); k = lambda x: f'{x // 1000} тис.'
     return f"контекст {k(n['ctx'])} · {n['ctx'] * 100 // n['w']}% вікна {k(n['w'])} · стиснення на {k(n['t'])} · ревізія на {k(n['r'])} (найбільший крок {k(n['step'])}) · стиснень у сесії {n['comp']}" + cache(n, time.time()) + lim(path, time.time())
 
+GPT_RE = re.compile(r'xreview\.py\s+(?:run|ask)\b|\bcodex\s+exec\b|handoff_exam\.py\s+run\b[^\n]*--model\s+(?:terra|luna|sol|gpt-)')
+def chatgpt_used(path):
+    """S82 (Konst 15.12.2026: «щоб наступний агент вмів це автоматично… доповнити наявний механізм… як з маркером»): у цьому ході (від останнього
+    повідомлення Konst) агент кликав модель ChatGPT — Bash з `xreview.py run`, `codex exec` чи `handoff_exam.py run --model terra|luna|sol`.
+    Тоді `marker` сам ставить над маркером рядок залишку ChatGPT (прапорець `--chatgpt` лишається — на випадок виклику поза Bash). Зуб — CW_INJECT=gpt."""
+    if os.environ.get('CW_INJECT') == 'gpt' or not path or not os.path.exists(path): return False
+    hit = False
+    for ln in open(path, encoding='utf-8', errors='replace'):
+        try: r = json.loads(ln)
+        except ValueError: continue
+        if r.get('isSidechain'): continue
+        c = (r.get('message') or {}).get('content')
+        if r.get('type') == 'user' and (isinstance(c, str) or (isinstance(c, list) and c and not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c))):
+            hit = False   # нове повідомлення Konst — новий хід
+        elif r.get('type') == 'assistant' and isinstance(c, list):
+            for x in c:
+                if isinstance(x, dict) and x.get('type') == 'tool_use' and GPT_RE.search(str((x.get('input') or {}).get('command', ''))): hit = True
+    return hit
+
 def _hc():
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import handoff_check; return handoff_check
 
@@ -374,6 +393,13 @@ def selftest():
          '✗ біда' in r2 and '⚠ нове2' in r2 and '✓ старе' not in r2 and 'ЧЕК' not in r2 and r2.rstrip().endswith('HEAD x@2'))
     case('REV-8 Р3: перший звіт > 6000 знаків — тіло обрізано, CHECKLIST і печатка в кінці цілі (зуб CW_INJECT=cut)',
          'ЧЕК' in r3 and r3.rstrip().endswith('HEAD x@3') and 'обрізано' in r3)
+    U = lambda t: {'type': 'user', 'message': {'role': 'user', 'content': t}}
+    B = lambda c: {'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': c}}]}}
+    TR = lambda c: {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'content': 'ok'}]}}
+    g1 = chatgpt_used(tr('g1', [U('зроби'), B('python3 x/xreview.py run --trigger T1 f.md'), TR(0), B('ls')]))
+    g2 = chatgpt_used(tr('g2', [U('а'), B('codex exec -m gpt-6.1-terra -'), TR(0), U('б'), B('python3 xreview.py limits')]))
+    g3 = chatgpt_used(tr('g3', [U('а'), B('python3 handoff_exam.py run /home/user --model terra')]))
+    case('S82: у ході кликали ChatGPT (xreview run · handoff_exam --model terra) → рядок над маркером сам; попередній хід чи лише limits — ні (зуб CW_INJECT=gpt)', g1 and g3 and not g2)
     print(f'─── ctx_watch selftest: {total - bad}/{total} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':
@@ -384,7 +410,7 @@ if __name__ == '__main__':
     if cmd == 'line': print(line(sys.argv[2] if len(sys.argv) > 2 else newest())); sys.exit(0)
     if cmd == 'marker':
         av = [x for x in sys.argv[2:] if x != '--chatgpt']; out = marker(newest(), time.time(), av[0] if av else '<причина>')
-        if '--chatgpt' in sys.argv[2:]:   # S82 (Konst 15.12.2026): відповідь, де кликали модель ChatGPT (Sol · Luna · Terra), — ще рядок її ЗАЛИШКУ; нема — тиша
+        if '--chatgpt' in sys.argv[2:] or chatgpt_used(newest()):   # S82 (Konst 15.12.2026): відповідь, де кликали модель ChatGPT (Sol · Luna · Terra), — ще рядок її ЗАЛИШКУ; нема — тиша
             try:
                 import subprocess
                 l = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'xreview.py'), 'limits'],
