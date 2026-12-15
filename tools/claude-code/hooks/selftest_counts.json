@@ -18,7 +18,7 @@
  "extract_check.py selftest": 6,
  "frame_init.sh selftest": 5,
  "fx_state.py selftest": 6,
- "gate_stamp.py selftest": 28,
+ "gate_stamp.py selftest": 30,
   "xreview.py selftest": 55,
   "review_store.py selftest": 17,
   "start_facts.py selftest": 25,

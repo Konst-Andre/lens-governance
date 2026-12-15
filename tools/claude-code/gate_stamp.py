@@ -113,6 +113,14 @@ def kernel_moved(old, new):
     hit = readers_hit(KERN, ch, ['*.js'])
     return f'ядро: {hit}' if hit else None
 
+def kernel_dirty():
+    """REV-8 Р9 (Sonnet A2): незакомічена правка ядра (не .md) невидима для kernel_moved, що порівнює HEAD, — а прилади беруться з робочого дерева.
+    Практика (15.12.2026): ключ кешу — зі змісту входів (docs.github.com «Dependency caching reference»): змінений вхід → кешу нема. → причина або None."""
+    if os.environ.get('GS_INJECT') == 'kdirty': return None   # зуб: стара поведінка
+    st = git(KERN, 'status', '--porcelain').stdout.splitlines()
+    other = [l[3:] for l in st if l[3:] and not l[3:].endswith('.md')]
+    return f"ядро: незакомічена правка не лише .md — {', '.join(other[:3])} — прилади поза печаткою" if other else None
+
 def quick(repo, readers):
     """(база, рядок) — швидкий режим дозволено; (None, причина) — ні."""
     try: s = json.load(open(stamp_path(repo)))
@@ -122,13 +130,16 @@ def quick(repo, readers):
     kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
     km = kernel_moved(s.get('kernel'), kh)
     if km: return None, km
+    kd = kernel_dirty()
+    if kd: return None, kd
     base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
     if names is None: return None, f'дерево бази {base[:7]} недоступне (git diff не вдався)'
     other = [n for n in names if not n.endswith('.md')]
     if other: return None, 'від повної печатки змінено не лише .md: ' + ', '.join(other[:3])
     hit = readers_hit(repo, names, readers)
     if hit: return None, hit
-    return base, f'швидкий режим: від повної зеленої печатки {base[:7]} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1)'
+    via = f" (печатка — трейлер Lens-Gate коміту {s['from'][:7]})" if s.get('from') and os.environ.get('GS_INJECT') != 'via' else ''   # REV-8 Р9 (Sonnet A1): звідки база — видно
+    return base, f'швидкий режим: від повної зеленої печатки {base[:7]}{via} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1)'
 
 def prepush(repo, lines):
     try: s = json.load(open(stamp_path(repo)))
@@ -178,8 +189,12 @@ def install(repo):
     return f'✓ pre-push · prepare-commit-msg: {hp}'
 
 def selftest():
+    global KERN
     ok = n = 0
     d = tempfile.mkdtemp(); r = os.path.join(d, 'r')
+    KR = KERN; KERN = os.path.join(d, 'kc'); git(d, 'init', '-q', KERN)   # REV-8 Р9: тест не залежить від стану справжнього ядра (брудне → kernel_dirty)
+    for k_, v_ in (('user.email', 't@t'), ('user.name', 't')): git(KERN, 'config', k_, v_)
+    open(os.path.join(KERN, 'k.md'), 'w').write('k'); git(KERN, 'add', '-A'); git(KERN, 'commit', '-qm', 'k')
     try:
         os.makedirs(r); git(r, 'init', '-q', '-b', 'main')
         for k, v in (('user.email', 't@t'), ('user.name', 't')): git(r, 'config', k, v)
@@ -233,13 +248,14 @@ def selftest():
         os.remove(stamp_path(t2)); open(os.path.join(t2, 's.md'), 'w').write('самері 2'); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'S82 р.2')
         case('правка після печатки (дерево ≠) → трейлера нема (зуб)', not git(t2, 'log', '-1', '--format=%(trailers:key=Lens-Gate,valueonly)').stdout.strip())
         b2, why2 = quick(t2, ['*.js']); case('новий контейнер: печатки в .git нема, трейлер на гілці → швидкий режим ✓', b2 == git(t2, 'rev-parse', 'HEAD~1^{tree}').stdout.strip())
+        case('REV-8 Р9: база з трейлера — рядок каже «трейлер Lens-Gate коміту …» (зуб GS_INJECT=via)', 'трейлер Lens-Gate коміту' in (why2 or ''))
         os.environ['GS_NO_TRAILER'] = '1'; case('без трейлера (GS_NO_TRAILER) → повний (зуб: база лише з трейлера)', quick(t2, ['*.js'])[0] is None); del os.environ['GS_NO_TRAILER']
         open(os.path.join(t2, 'a.js'), 'w').write('2'); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'x\n\nLens-Gate: full ' + 'f' * 40 + ' -')
         case('підроблений трейлер (дерево ≠ дереву коміту) → не база; найближча справжня — від неї змінено код → повний', quick(t2, ['*.js'])[0] is None)
         k = os.path.join(d, 'k'); git(d, 'init', '-q', k)
         for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(k, 'config', kk, v)
         open(os.path.join(k, 'j.js'), 'w').write("read('R.md')"); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k0'); k0 = git(k, 'rev-parse', 'HEAD').stdout.strip()
-        global KERN; KO = KERN; KERN = k
+        KO = KERN; KERN = k
         try:
             open(os.path.join(k, 'J.md'), 'w').write('журнал'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k1'); k1 = git(k, 'rev-parse', 'HEAD').stdout.strip()
             case('ядро: змінено лише .md, якого не читає JS ядра → швидкий дозволено', kernel_moved(k0, k1) is None)
@@ -247,10 +263,13 @@ def selftest():
             case('ядро: .md, який читає JS ядра → повний (зуб)', kernel_moved(k1, k2) is not None)
             open(os.path.join(k, 'j.js'), 'w').write('2'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k3')
             case('ядро: змінено код → повний (зуб)', kernel_moved(k2, git(k, 'rev-parse', 'HEAD').stdout.strip()) is not None)
+            open(os.path.join(k, 'N.md'), 'w').write('н'); md_only = kernel_dirty()
+            open(os.path.join(k, 'j.js'), 'w').write('3'); kd = kernel_dirty()
+            case('REV-8 Р9: незакомічена правка коду ядра → повний; лише .md → тиша (зуб GS_INJECT=kdirty)', md_only is None and kd is not None and 'j.js' in kd)
         finally:
             KERN = KO
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        KERN = KR; shutil.rmtree(d, ignore_errors=True)
     print(f'gate_stamp selftest: {ok}/{n}'); return 0 if ok == n else 1
 
 if __name__ == '__main__':
