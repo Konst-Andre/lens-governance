@@ -334,19 +334,51 @@ def code_chat(d):
     msg = d.get('last_assistant_message') or ''; miss = [x for x in it if x not in msg]
     return ('code-chat', 'у сповіщенні, не в чаті: ' + ', '.join(miss)[:120]) if miss else None
 
+REF0 = re.compile(r'§0\s*п\.\s*(\d+)')
+def subpoints(s0, n):
+    """Число пунктів першого рівня під пунктом n §0 («п.n» у рядку чи «- **n.»): нумеровані рядки з глибшим відступом до кінця пункту."""
+    L = s0.splitlines(); i = next((k for k, l in enumerate(L) if re.search(rf'п\.\s*{n}\b|^\s*[-*]\s*\*\*{n}\.', l)), None)
+    if i is None: return 0
+    base = len(L[i]) - len(L[i].lstrip()); kids, lvl = 0, None
+    for l in L[i + 1:]:
+        if not l.strip(): continue
+        ind = len(l) - len(l.lstrip())
+        if ind <= base: break
+        if re.match(r'\s*\d+[.)]\s', l):
+            lvl = ind if lvl is None else lvl
+            kids += ind == lvl
+    return kids
+
+def retell(d):
+    """Тінь «переказ не коротший за §0» (💡 EquipLens S82, Konst 15.12.2026 «приймаю з підсиленням»): звіт посилається на «§0 п.N» —
+    пунктів у звіті не менше, ніж підпунктів першого рівня в п.N живого самері; виняток — «коротко — бо …». Причина: агент переказав доручення
+    з пам'яті вужче, ніж записано, — Konst пояснював удруге. Практика (15.12.2026): дотримання меряють бінарними пунктами чек-листа, не враженням
+    (OctoBench, arXiv 2601.10343); суддю-модель не беремо — дорого; спершу тінь (В-377): блок — після заміру хибних. Зуб — PG_INJECT=11."""
+    if INJ == '11': return None
+    msg = d.get('last_assistant_message') or ''
+    refs = sorted(set(REF0.findall(msg)))
+    if not refs or re.search(r'коротко\s*[—-]\s*бо', msg): return None
+    try:
+        h = hck(); rs = h.session_repos(env('LENS_ROOT', '/home/user')); f = next(filter(None, (h.latest_summary(r) for r in rs)), None)
+        s0 = h.section(open(f, encoding='utf-8').read(), r'^## §0') or '' if f else ''
+    except Exception: return None
+    m = len(re.findall(r'(?m)^\s*(?:\d+[.)]|[-*•])\s+\S', msg))
+    short = [(n, k) for n in refs for k in [subpoints(s0, n)] if k and m < k]
+    return ('retell-short', '; '.join(f'§0 п.{n}: підпунктів {k}, пунктів у звіті {m}' for n, k in short)) if short else None
+
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
 def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat'):
+    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -433,6 +465,26 @@ def selftest_claim():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
     return cases
+
+def selftest_retell():
+    """Тінь «переказ не коротший за §0» (S82): §0 п.0 має 3 підпункти першого рівня (вкладені не рахуються)."""
+    T = tempfile.mkdtemp(); r = os.path.join(T, 'w', 'Q'); os.makedirs(os.path.join(r, 'sessions'))
+    G = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True)
+    G('init', '-q'); G('config', 'user.email', 't@t'); G('config', 'user.name', 't')
+    open(os.path.join(r, 'sessions', 'Q_session_summary_S1_X.md'), 'w').write('# S\n## §0 ВІДКРИТЕ\n- **0. Черга (п.0):**\n   1. латки\n      - (а) вкладене\n   2. іспит\n   3. ліміти\n- **1. Інше:** x\n## §1\n')
+    G('add', '-A'); G('commit', '-qm', 's')
+    D = lambda m: {'last_assistant_message': m, 'session_id': 'rt'}
+    keep = os.environ.get('LENS_ROOT'); os.environ['LENS_ROOT'] = os.path.join(T, 'w'); out = []
+    try:
+        out.append(('S82 тінь retell: підпунктів п.0 — 3 (вкладене «(а)» не рахується)', subpoints(open(os.path.join(r, 'sessions', 'Q_session_summary_S1_X.md')).read(), '0') == 3))
+        v = retell(D('Черга §0 п.0:\n1. латки\n2. іспит\n'))
+        out.append(('S82 тінь retell: переказ §0 п.0 двома пунктами з трьох → retell-short (зуб PG_INJECT=11)', bool(v) and v[0] == 'retell-short' and 'підпунктів 3' in v[1]))
+        out.append(('S82 тінь retell: три пункти → тиша; «коротко — бо …» → тиша; без «§0 п.N» → тиша',
+                    retell(D('§0 п.0:\n1. латки\n2. іспит\n3. ліміти\n')) is None and retell(D('§0 п.0 — коротко — бо Konst просив одним рядком')) is None and retell(D('1. а')) is None))
+    finally:
+        if keep is None: os.environ.pop('LENS_ROOT', None)
+        else: os.environ['LENS_ROOT'] = keep
+    return out
 
 def selftest_seal():
     """④ REV-4: заява ревізії без печатки · печатка без прогону · стара печатка → block; свіжа печатка revision → тиша; «ревізія ✗» і цитата — тиша."""
@@ -556,6 +608,7 @@ def selftest():
     cases += selftest_block()
     cases += selftest_claim()
     cases += selftest_seal()
+    cases += selftest_retell()
     bad = 0
     for name, ok in cases:
         bad += not ok; print(('✓ ' if ok else '✗ ') + name)
