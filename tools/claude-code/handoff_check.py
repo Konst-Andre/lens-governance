@@ -644,7 +644,9 @@ def hooks_journal(repos):
     # Тепер кожен гачок, що спрацював, має бути названий у рядку цієї сесії; INFO_HOOKS — лічильники, не рішення.
     key = 'session_' + tail[:16] if tail else None   # 8 знаків не унікальні: сесії одного акаунта мають спільний початок — рядки S60 давали S61 «вердикти є» (EquipLens S61, 05.12)
     mine = [l for l in open(k, encoding='utf-8').read().splitlines() if key and key in l]
-    miss = [h for h in sorted(by) if h not in INFO_HOOKS and not any(h in l for l in mine)]
+    VERD = re.compile(r'справжн|хибн|дубл|пропуск', re.I)   # REV-8 Р8 (Sol 9): згадка назви — не вирок; рядок сесії мусить мати слово вироку
+    judged = mine if os.environ.get('HC_INJECT') == 'verdword' else [l for l in mine if VERD.search(l)]
+    miss = [h for h in sorted(by) if h not in INFO_HOOKS and not any(h in l for l in judged)]
     crash = crash + shadow_tally(sid, mine)
     if not miss: return crash + [('✓', msg + ' — вердикти в журналі гачків є')]
     if mine: return crash + [('✗', msg + f' — без вердикту: {", ".join(miss)} (рядки сесії `{key}` є, але цих гачків не названо) — дописати в tools/claude-code/hooks/HOOK_JOURNAL.md §1')]
@@ -1173,7 +1175,8 @@ def selftest():
     d = tempfile.mkdtemp(prefix='hj-'); prod = os.path.join(d, 'Prod'); os.makedirs(prod); jd = os.path.join(d, 'lens-governance/tools/claude-code/hooks'); os.makedirs(jd)
     os.environ['CLAUDE_CODE_SESSION_ID'] = 'hjtest' + str(os.getpid()); log = f"/tmp/lens-hooks-{os.environ['CLAUDE_CODE_SESSION_ID']}.tsv"
     open(log, 'w').write('2026-10-10T00:00:00Z\tprompt\thandoff-remind\tx\n')
-    jcases = [('журнал ядра поруч з рядком сесії → ✓', '| 10.10 | `session_T` | `handoff-remind` | x |\n', '✓', 'handoff-remind'),
+    jcases = [('журнал ядра поруч з рядком сесії → ✓', '| 10.10 | `session_T` | `handoff-remind` — справжнє | x |\n', '✓', 'handoff-remind'),
+              ('REV-8 Р8: рядок сесії називає гачок, але без слова вироку → ✗ (зуб HC_INJECT=verdword)', '| 10.10 | `session_T` | `handoff-remind` | x |\n', '✗', 'handoff-remind'),
               ('журнал ядра поруч без рядка → ✗', '| 10.10 | `session_Z` | x |\n', '✗', 'handoff-remind'),
               ('рядок сесії є, але гачка в ньому нема → ✗ (дірка AE S144)', '| 10.10 | `session_T` | `env-remind` | x |\n', '✗', 'handoff-remind\nx\tprompt\tenv-remind'),
               ('спрацював лише ctx-watch → ✓ без рядка', '| 10.10 | `session_Z` | x |\n', '✓', 'ctx-watch')]
@@ -1185,7 +1188,7 @@ def selftest():
     sid0 = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_AAAAAAAABBBBBBBBCCCCCCCC'
     open(log, 'w').write('2026-10-10T00:00:00Z\tprompt\thandoff-remind\tx\n')
     for name, body, want in [('рядок чужої сесії з тим самим початком id (8 знаків) → ✗, не ✓ (S61)', '| 10.10 | `session_AAAAAAAA` | `handoff-remind` | x |\n', '✗'),
-                             ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', '✓')]:
+                             ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` хибне | x |\n', '✓')]:
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
     # 💡 tally тіні (09.12): tsv тіні є, рядка «тінь promise-guard» у рядках сесії нема → ✗ з готовим рядком; є — тиша; зуб HC_INJECT=shadow
