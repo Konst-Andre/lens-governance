@@ -11,7 +11,8 @@
 # Обхід: `git push --no-verify`, конектор GitHub (MCP) — гачок їх не бачить (прийнятий ризик; правило — CLAUDE.md продукту «Гілка»).
 # Запуск:  gate_stamp.py write <репо> <код>   (у кінці env_check; ENV_INJECT — не пише)
 #          gate_stamp.py prepush <репо>        (stdin git pre-push: «<лок. ref> <лок. sha> <віддал. ref> <віддал. sha>»)
-#          gate_stamp.py install <репо>        (.git/hooks/pre-push; кличе session-start продукту)
+#          gate_stamp.py install <репо>        (.git/hooks/pre-push і prepare-commit-msg; кличе session-start продукту)
+#          gate_stamp.py trailer <репо> <файл> (prepare-commit-msg: зелена печатка дерева коміту → трейлер Lens-Gate; S82)
 #          gate_stamp.py quick <репо> <читачі…> (на початку env_check: друкує базу швидкого режиму або exit 1 з причиною)
 #          gate_stamp.py selftest              (тимчасове репо: зелена ✓ · змінене дерево ✗ · код 1 ✗ · нема печатки ✗ · інша гілка ✓ · швидкий режим ✓ / ✗)
 # Швидкий режим (💡 «час гейтів» (а), «так» Konst S71 і 11.12.2026, EquipLens S74): повний env_check — ≈ 12 хв, з них більшість — браузерні
@@ -84,13 +85,43 @@ def readers_hit(repo, names, readers):
                 if b in l: return f'{n} читає гейт ({f}:{i})'
     return None
 
+TRAILER = 'Lens-Gate'   # S82 (Konst EquipLens 15.12.2026: «пів години ганяв на старті»): печатка — у .git, гине з контейнером → перший коміт кожної
+#   нової сесії платив повний прогін ≈ 12 хв. Тепер зелена печатка того дерева, що комітимо, їде трейлером коміту (`prepare-commit-msg`) —
+#   на гілці, тож новий контейнер бере базу з історії. Довіра — як до `--no-verify`: трейлер пише гачок, руками не пишемо (прийнятий ризик);
+#   push у `main` і далі вимагає ЛОКАЛЬНОЇ печатки (prepush не читає трейлер). Практика — git-трейлери для метаданих перевірки коміту
+#   (git-scm.com/docs/git-interpret-trailers, 15.12.2026; так само «Signed-off-by» · «Reviewed-by»); не беремо git notes — окремий ref на сервері.
+
+def from_trailer(repo, n=200):
+    """Найновіший коміт гілки з трейлером Lens-Gate, чиє дерево ≡ дереву з трейлера → печатка-словник (code 0) або None."""
+    out = git(repo, 'log', f'-n{n}', '--format=%H%x1f%T%x1f%(trailers:key=' + TRAILER + ',valueonly,separator=%x1e)%x1d').stdout
+    for rec in out.split('\x1d'):
+        p = rec.strip('\n').split('\x1f')
+        if len(p) < 3 or not p[2].strip(): continue
+        v = p[2].split('\x1e')[-1].split()
+        if len(v) >= 3 and v[0] == 'full' and v[1] == p[1]: return {'tree': v[1], 'code': 0, 'kernel': v[2], 'from': p[0]}
+        if len(v) >= 4 and v[0] == 'quick' and v[1] == p[1]: return {'tree': v[1], 'code': 0, 'base': v[2], 'kernel': v[3], 'from': p[0]}
+    return None
+
+def kernel_moved(old, new):
+    """Ядро змінилось після печатки: None — можна швидкий (лише .md, які не читає код JS ядра); інакше — причина.
+    💡 S82 «так з підсиленням» (Konst 15.12.2026): запис у журнал гачків ядра скидав швидкий режим продукту (≈ 12 хв на коміт)."""
+    if not old or not new or old == new: return None
+    ch = changed(KERN, old, new)
+    if ch is None: return f'ядро змінилось ({old[:7]} → {new[:7]}), а diff не вдався — прилади поза деревом'
+    other = [n for n in ch if not n.endswith('.md')]
+    if other: return f"ядро змінилось після повної печатки ({old[:7]} → {new[:7]}) не лише .md: {', '.join(other[:3])} — прилади поза деревом"
+    hit = readers_hit(KERN, ch, ['*.js'])
+    return f'ядро: {hit}' if hit else None
+
 def quick(repo, readers):
     """(база, рядок) — швидкий режим дозволено; (None, причина) — ні."""
     try: s = json.load(open(stamp_path(repo)))
-    except Exception: return None, 'печатки нема'
+    except Exception: s = None if os.environ.get('GS_NO_TRAILER') else from_trailer(repo)
+    if not s: return None, 'печатки нема (ні в .git, ні трейлером Lens-Gate на гілці)'
     if s['code'] != 0: return None, f"остання печатка червона (exit {s['code']})"
     kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
-    if s.get('kernel') and kh and s['kernel'] != kh: return None, f"ядро змінилось після повної печатки ({s['kernel'][:7]} → {kh[:7]}) — прилади поза деревом"
+    km = kernel_moved(s.get('kernel'), kh)
+    if km: return None, km
     base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
     if names is None: return None, f'дерево бази {base[:7]} недоступне (git diff не вдався)'
     other = [n for n in names if not n.endswith('.md')]
@@ -121,6 +152,18 @@ def prepush(repo, lines):
             if other: return 1, '✗ push у main зупинено: печатка швидкого режиму, а від повної змінено не лише .md (' + ', '.join(other[:3]) + ') — ENV_FULL=1 bash tools/env_check.sh'
     return 0, ''
 
+def trailer(repo, msgfile):
+    """prepare-commit-msg: зелена печатка ≡ дереву, що комітимо (індекс) → трейлер Lens-Gate у повідомлення. Інакше — тиша."""
+    try: s = json.load(open(stamp_path(repo)))
+    except Exception: return ''
+    t = git(repo, 'write-tree').stdout.strip()   # індекс коміту (GIT_INDEX_FILE git ставить сам і для `commit -a`)
+    if s.get('code') != 0 or not t or s.get('tree') != t: return ''
+    v = f"quick {t} {s['base']} {s.get('kernel', '-')}" if s.get('base') else f"full {t} {s.get('kernel', '-')}"
+    git(repo, 'interpret-trailers', '--in-place', '--if-exists', 'replace', '--trailer', f'{TRAILER}: {v}', msgfile)
+    return v
+
+PCM = '#!/bin/sh\n# поставив lens-governance:tools/claude-code/gate_stamp.py install — зелена печатка їде трейлером Lens-Gate (S82)\npython3 "{me}" trailer "$(git rev-parse --show-toplevel)" "$1" >/dev/null 2>&1 || true\n'
+
 HOOK = '#!/bin/sh\n# поставив lens-governance:tools/claude-code/gate_stamp.py install — push у main лише з зеленою печаткою env_check\nexec python3 "{me}" prepush "$(git rev-parse --show-toplevel)"\n'
 
 def install(repo):
@@ -129,7 +172,10 @@ def install(repo):
     if os.path.exists(f) and 'gate_stamp.py' not in open(f).read():
         return f'⚠ {f} уже є і не наш — не перезаписую'
     open(f, 'w').write(HOOK.format(me=ME)); os.chmod(f, 0o755)
-    return f'✓ pre-push: {f}'
+    g = os.path.join(hp, 'prepare-commit-msg')
+    if os.path.exists(g) and 'gate_stamp.py' not in open(g).read(): return f'✓ pre-push: {f} · ⚠ {g} уже є і не наш — трейлера Lens-Gate не буде'
+    open(g, 'w').write(PCM.format(me=ME)); os.chmod(g, 0o755)
+    return f'✓ pre-push · prepare-commit-msg: {hp}'
 
 def selftest():
     ok = n = 0
@@ -177,6 +223,32 @@ def selftest():
         case('справжній git push: зелена печатка того дерева → проходить', git(r, 'push', '-q', 'o', 'HEAD:main').returncode == 0)
         open(os.path.join(r, 'a.txt'), 'w').write('3'); git(r, 'commit', '-qam', 'd')
         case('справжній git push: коміт після печатки → git відмовляє (зуб наскрізний)', git(r, 'push', '-q', 'o', 'HEAD:main').returncode != 0)
+        # S82: печатка трейлером Lens-Gate (новий контейнер) і правка ядра лише .md
+        t2 = os.path.join(d, 't2'); git(d, 'init', '-q', '-b', 'claude/x', t2)
+        for k, v in (('user.email', 't@t'), ('user.name', 't')): git(t2, 'config', k, v)
+        open(os.path.join(t2, 'a.js'), 'w').write('1'); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'a'); install(t2)
+        open(os.path.join(t2, 's.md'), 'w').write('самері'); write(t2, 0); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'S82')
+        tr = git(t2, 'log', '-1', '--format=%(trailers:key=Lens-Gate,valueonly)').stdout.strip()
+        case('зелена печатка ≡ дереву коміту → трейлер Lens-Gate full', tr.startswith('full ' + git(t2, 'rev-parse', 'HEAD^{tree}').stdout.strip()))
+        os.remove(stamp_path(t2)); open(os.path.join(t2, 's.md'), 'w').write('самері 2'); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'S82 р.2')
+        case('правка після печатки (дерево ≠) → трейлера нема (зуб)', not git(t2, 'log', '-1', '--format=%(trailers:key=Lens-Gate,valueonly)').stdout.strip())
+        b2, why2 = quick(t2, ['*.js']); case('новий контейнер: печатки в .git нема, трейлер на гілці → швидкий режим ✓', b2 == git(t2, 'rev-parse', 'HEAD~1^{tree}').stdout.strip())
+        os.environ['GS_NO_TRAILER'] = '1'; case('без трейлера (GS_NO_TRAILER) → повний (зуб: база лише з трейлера)', quick(t2, ['*.js'])[0] is None); del os.environ['GS_NO_TRAILER']
+        open(os.path.join(t2, 'a.js'), 'w').write('2'); git(t2, 'add', '-A'); git(t2, 'commit', '-qm', 'x\n\nLens-Gate: full ' + 'f' * 40 + ' -')
+        case('підроблений трейлер (дерево ≠ дереву коміту) → не база; найближча справжня — від неї змінено код → повний', quick(t2, ['*.js'])[0] is None)
+        k = os.path.join(d, 'k'); git(d, 'init', '-q', k)
+        for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(k, 'config', kk, v)
+        open(os.path.join(k, 'j.js'), 'w').write("read('R.md')"); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k0'); k0 = git(k, 'rev-parse', 'HEAD').stdout.strip()
+        global KERN; KO = KERN; KERN = k
+        try:
+            open(os.path.join(k, 'J.md'), 'w').write('журнал'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k1'); k1 = git(k, 'rev-parse', 'HEAD').stdout.strip()
+            case('ядро: змінено лише .md, якого не читає JS ядра → швидкий дозволено', kernel_moved(k0, k1) is None)
+            open(os.path.join(k, 'R.md'), 'w').write('числа'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k2'); k2 = git(k, 'rev-parse', 'HEAD').stdout.strip()
+            case('ядро: .md, який читає JS ядра → повний (зуб)', kernel_moved(k1, k2) is not None)
+            open(os.path.join(k, 'j.js'), 'w').write('2'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k3')
+            case('ядро: змінено код → повний (зуб)', kernel_moved(k2, git(k, 'rev-parse', 'HEAD').stdout.strip()) is not None)
+        finally:
+            KERN = KO
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print(f'gate_stamp selftest: {ok}/{n}'); return 0 if ok == n else 1
@@ -192,5 +264,6 @@ if __name__ == '__main__':
     if a[:1] == ['quick'] and len(a) >= 2:
         b, why = quick(a[1], a[2:] or ['*.js']); print(b if b else why); print(why, file=sys.stderr) if b else None; sys.exit(0 if b else 1)
     if a[:1] == ['install'] and len(a) == 2: print(install(a[1])); sys.exit(0)
+    if a[:1] == ['trailer'] and len(a) == 3: print(trailer(a[1], a[2])); sys.exit(0)
     if a[:1] == ['selftest']: sys.exit(selftest())
-    print('gate_stamp.py write <репо> <код> | prepush <репо> | install <репо> | selftest'); sys.exit(2)
+    print('gate_stamp.py write <репо> <код> | prepush <репо> | install <репо> | quick <репо> <читачі…> | trailer <репо> <файл повідомлення> | selftest'); sys.exit(2)
