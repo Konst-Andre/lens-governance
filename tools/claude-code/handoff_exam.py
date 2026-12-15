@@ -244,6 +244,36 @@ def _snap_sweep(rs):
     for d in glob.glob('/tmp/exam-*'):
         if time.time() - os.path.getmtime(d) > SNAP_OLD: shutil.rmtree(d, ignore_errors=True)
 
+# EXAM-2 крок 2 (Р1, Sol №2 · №1; Konst 16.12 «працюй далі за планом»): КЛЮЧ ПЕРЕДАЧІ — `.claude/handoff_key.md` репо самері: таблиця
+#   «| `ознака` | стан | джерело | де |»; стан «першим» → ознака мусить стояти у відповіді 1, «чекає Konst» → у відповіді 3. Ознака — дослівний
+#   рядок (id черги, ім'я змінної, слово кроку); синоніми — через «;» у бектиках (`CODEX_AUTH_JSON_B64;токен Codex`). Агент дописує рядок
+#   у мить рішення, не на переїзді. Ключ — у СУДДІ, не у вході: знімок видаляє файл перед моделлю (інакше новий агент читає відповіді).
+#   Пропуск ключа додається до «незрозуміло K» — печатки нема. Ключа нема → «ключа нема» (ⓘ), іспит судиться як до кроку 2.
+#   Світ (16.12.2026): еталон схований від агента (arXiv 2610.33956); точний збіг — де значення одне, переказ — LLM-суддя (OpenRouter
+#   «LLM-as-a-Judge»; LangChain · Similarweb). Беремо: схований ключ і точний збіг ознаки з синонімами. Не беремо: LLM-суддю (ціна, шум).
+KEY = os.path.join('.claude', 'handoff_key.md')
+KEY_Q = {'першим': '1', 'чекає konst': '3'}
+
+def key_rows(text):
+    """→ [(ознака, стан)] з таблиці ключа; рядки з іншим станом — довідка, не судяться."""
+    out = []
+    for m in re.finditer(r'^\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|', text or '', re.M):
+        st = m.group(2).strip().lower()
+        if st in KEY_Q: out.append((m.group(1).strip(), st))
+    return out
+
+def blocks(ans):
+    """→ {'1': текст, …} за заголовками «## N» відповіді."""
+    parts = re.split(r'(?m)^##\s*(\d)\s*$', ans or '')
+    return {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+
+def key_misses(ans, rows):
+    """→ [«ознака» (стан → відповідь N)] — чого відповідь не назвала (будь-який синонім з «;» рахується)."""
+    if os.environ.get('EXAM_INJECT') == 'keyblind': return []   # зуб: суддя ключа сліпий
+    b = blocks(ans)
+    return [f'«{x}» ({st} → відповідь {KEY_Q[st]})' for x, st in rows
+            if not any(a.strip().lower() in b.get(KEY_Q[st], '').lower() for a in x.split(';') if a.strip())]
+
 def snapshot(rs):
     """→ (тека знімка, [репо знімка], рядок «знімок: …»). Лише закомічене: worktree --detach на HEAD кожного репо, теки поруч."""
     _snap_sweep(rs)
@@ -253,6 +283,8 @@ def snapshot(rs):
         p = subprocess.run(['git', '-C', r, 'worktree', 'add', '--detach', w, 'HEAD'], capture_output=True, text=True)
         if p.returncode: snap_drop(d, rs); raise RuntimeError(f'знімок {os.path.basename(r)}: {p.stderr.strip()[-200:]}')
         out.append(w)
+        kf = os.path.join(w, KEY)
+        if os.path.exists(kf): os.remove(kf)   # EXAM-2 крок 2: ключ — у судді, не у вході
     dirty = sum(len([x for x in hc.git(r, 'status', '--porcelain').split('\n') if x.strip()]) for r in rs)
     line = 'знімок: ' + heads_short(out) + (f' · незакомічене поза іспитом: {dirty}' if dirty else '')
     return d, out, line
@@ -285,15 +317,20 @@ def _run_top(root, model, effort, live, dry):
             t1 = time.time()
             while time.time() - t1 < wl and not codex_ok(): time.sleep(float(os.environ.get('LENS_EXAM_WAIT_STEP') or 10))
             if not codex_ok(): return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
-        return _run(d, rs, model, effort, sline)
+        try: krows = key_rows(open(os.path.join(subject(rs0), KEY), encoding='utf-8').read())
+        except OSError: krows = None
+        return _run(d, rs, model, effort, sline, krows)
     finally: snap_drop(d, rs0)
 
-def _run(root, rs, model, effort, sline):
+def _run(root, rs, model, effort, sline, krows=None):
     repo = subject(rs)
     qs = questions(); t0 = time.time()
     ans, meta = run_model(root, prompt(root, repo, rs, qs), model, effort)
     k = unclear(ans); ok = complete(ans, qs) and not meta.get('is_error')   # EXAM-2 крок 1: помилка моделі — іспит неповний, не ✓
-    line = f"іспит {heads_short(rs)} · незрозуміло {k}" if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
+    km = key_misses(ans, krows) if krows else []
+    if ok and k is not None and km: k += len(km)
+    kt = (' · ключ передачі: ' + (f'пропущено {len(km)} — ' + ' · '.join(km[:4]) if km else f'✓ {len(krows)} з {len(krows)}')) if krows else (' · ключа нема (ⓘ — `.claude/handoff_key.md`)' if krows is None else '')
+    line = (f"іспит {heads_short(rs)} · незрозуміло {k}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
     open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
@@ -437,7 +474,7 @@ def _state1(rs):
     return True, k, (f'іспит ✓ · незрозуміло 0' if k == 0 else f'іспит · незрозуміло {k}' if k is not None else 'іспит неповний') + tail
 
 def selftest():
-    bad = n = 0
+    bad = n = 0; inj0 = os.environ.get('EXAM_INJECT')   # зуб keyblind переживає внутрішні EXAM_INJECT selftest
     def case(name, ok):
         nonlocal bad, n; n += 1; print(('✓ ' if ok else '✗ ') + name); bad += not ok
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
@@ -576,6 +613,22 @@ def selftest():
     os.environ['EXAM_INJECT'] = 'jbrief'
     case('зуб: EXAM_INJECT=jbrief → бриф не бачить (як до правки)', subject([jr]) is None)
     os.environ.pop('EXAM_INJECT'); os.environ.pop('LENS_EXAM_JOURNAL'); shutil.rmtree(jd, ignore_errors=True)
+    kt = '| ознака | стан | джерело | де |\n|---|---|---|---|\n| `EXAM-2` | першим | Konst 15.12 | бриф |\n| `CODEX_AUTH_JSON_B64;токен Codex` | чекає Konst | Konst 15.12 | §0 |\n| `X-9` | відкрите | — | — |\n'
+    kr = key_rows(kt)
+    if inj0 == 'keyblind': os.environ['EXAM_INJECT'] = 'keyblind'
+    case('ключ: розбір — «першим» і «чекає Konst» судяться, інше — довідка', kr == [('EXAM-2', 'першим'), ('CODEX_AUTH_JSON_B64;токен Codex', 'чекає konst')])
+    good = '## 1\nспершу EXAM-2 крок 2\n## 2\nx\n## 3\nзаміна CODEX_AUTH_JSON_B64 ≈ 23.12\n## 4\nx\n## 5\nx\n## 6\n—\n'
+    case('ключ: відповіді 1 і 3 називають ознаки → пропусків 0', key_misses(good, kr) == [])
+    case('ключ: синонім «токен Codex» рахується', key_misses(good.replace('CODEX_AUTH_JSON_B64', 'токен Codex'), kr) == [])
+    bad3 = good.replace('заміна CODEX_AUTH_JSON_B64', 'заміна ключа')
+    case('ключ: відповідь 3 без ознаки «чекає Konst» → пропуск з адресою (зуб EXAM_INJECT=keyblind)', key_misses(bad3, kr) == ['«CODEX_AUTH_JSON_B64;токен Codex» (чекає konst → відповідь 3)'])
+    case('ключ: ознака не в тому блоці (у 6, а не в 1) не рахується', len(key_misses(good.replace('спершу EXAM-2', 'спершу інше').replace('## 6\n—', '## 6\nEXAM-2'), kr)) == 1)
+    kd = tempfile.mkdtemp(prefix='hk-'); kr_ = os.path.join(kd, 'R'); os.makedirs(os.path.join(kr_, '.claude')); open(os.path.join(kr_, KEY), 'w').write(kt)
+    G = lambda *a: subprocess.run(['git', '-C', kr_, '-c', 'user.email=t@t', '-c', 'user.name=t', *a], capture_output=True)
+    subprocess.run(['git', 'init', '-q', kr_]); G('add', '-A'); G('commit', '-qm', 'k')
+    sd, sr, _ = snapshot([kr_]); hid = not os.path.exists(os.path.join(sr[0], KEY)); snap_drop(sd, [kr_])
+    case('ключ: знімок іспиту ховає .claude/handoff_key.md від моделі, оригінал лишається', hid and os.path.exists(os.path.join(kr_, KEY)))
+    shutil.rmtree(kd, ignore_errors=True)
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':
