@@ -15,6 +15,7 @@
 #          gate_stamp.py trailer <репо> <файл> (prepare-commit-msg: зелена печатка дерева коміту → трейлер Lens-Gate; S82)
 #          gate_stamp.py quick <репо> <читачі…> (на початку env_check: друкує базу швидкого режиму або exit 1 з причиною)
 #          gate_stamp.py begin <репо>          (ДО прогону env_check: відбиток «дерево продукту:дерево ядра»; write бере його зі змінної GS_BEGIN)
+#          gate_stamp.py job <репо> [с]        (черга env_check: печатка · готове · іде · запуск фоном; ENVBG-1 крок 2)
 #          gate_stamp.py selftest              (тимчасове репо: зелена ✓ · змінене дерево ✗ · код 1 ✗ · нема печатки ✗ · інша гілка ✓ · швидкий режим ✓ / ✗)
 # Швидкий режим (💡 «час гейтів» (а), «так» Konst S71 і 11.12.2026, EquipLens S74): повний env_check — ≈ 12 хв, з них більшість — браузерні
 #   гейти, а правка самері чи черги їх не зачіпає. `quick` дозволяє env_check пропустити БРАУЗЕРНІ гейти (усі інші біжать), коли від дерева
@@ -122,6 +123,59 @@ def readers_hit(repo, names, readers):
             for i, l in enumerate(uncommented(open(os.path.join(repo, f), errors='replace').read(), os.path.splitext(f)[1]).split('\n'), 1):
                 if b in l: return f'{n} читає гейт ({f}:{i})'
     return None
+
+# ENVBG-1 крок 2 (Sol-Е №3 · №5 · №6, EquipLens S84 16.12.2026): одна черга env_check — «отримати або запустити». Старт (hooks/lens-hooks.sh env_all)
+#   і ревізія (handoff_check env_lines) кличуть `job`; ключ — відбиток `begin` (дерево продукту : дерево ядра). Те саме дерево вже біжить →
+#   другого процесу нема; завершене → його код (і рядки ✗ з логу); біжить прогін іншого дерева → нового не ставимо (спільні теки суддів, Sol-Е №3);
+#   ревізія не вбиває, а чекає бюджет і йде — процес від'єднаний (setsid) доробляє, наступна ревізія бере печатку чи код. Код виходу — файлом .rc.
+#   Практика: get-or-create з замком — flock (man7.org flock(2), 16.12.2026: «advisory lock … on an open file»); не беремо демон-планувальник —
+#   процес на виклик + файл стану дешевші, і контейнер гине разом з усім. Ручний `bash tools/env_check.sh` у чергу не йде — прийнятий ризик (бриф §6).
+def job_paths(repo):
+    b = os.path.join(repo, git(repo, 'rev-parse', '--git-dir').stdout.strip(), 'lens-env-job')
+    return b + '.json', b + '.log', b + '.rc', b + '.lock'
+
+def _alive(pid):
+    try: os.kill(pid, 0); return True
+    except ProcessLookupError: return False
+    except Exception: return True
+
+def stamp_code(repo):
+    """Код env_check із печатки, придатної для цього дерева й ядра (kernel_fit); нема — None."""
+    try: s = json.load(open(stamp_path(repo)))
+    except Exception: return None
+    if os.path.abspath(KERN) != os.path.abspath(repo) and kernel_fit(s): return None
+    return int(s['code']) if s.get('tree') == work_tree(repo) else None
+
+def job(repo, wait=0.0, cmd='bash tools/env_check.sh'):
+    """→ (стан, код, рядок). стан: stamp (печатка) · done (код із завершеного завдання цього ключа) · running · started · busy (біжить інше дерево)."""
+    c = stamp_code(repo)
+    if c is not None: return 'stamp', c, f'печатка цього дерева: exit {c}'
+    import fcntl
+    jf, lf, rf, kf = job_paths(repo); key = begin(repo)
+    with open(kf, 'a+') as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try: st = json.load(open(jf))
+        except Exception: st = {}
+        same = st.get('key') == key and os.environ.get('GS_INJECT') != 'nolock'
+        if st and not os.path.exists(rf) and _alive(st.get('pid', 0)) and os.environ.get('GS_INJECT') != 'nolock':
+            if not same: return 'busy', None, f"біжить прогін іншого дерева ({(time.time() - st['start']) / 60:.0f} хв, лог {lf}) — це дерево поставить наступна ревізія"
+            state = 'running'
+        elif same and os.path.exists(rf):
+            return 'done', int(open(rf).read().strip() or 1), lf
+        else:
+            for f in (rf, lf):
+                if os.path.exists(f): os.remove(f)
+            p = subprocess.Popen(['sh', '-c', f'{cmd} > "{lf}" 2>&1; echo $? > "{rf}.t"; mv "{rf}.t" "{rf}"'], cwd=repo, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            st = {'key': key, 'pid': p.pid, 'start': time.time()}
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(jf), prefix='.lens-env-job-')
+            with os.fdopen(fd, 'w') as f: json.dump(st, f)
+            os.replace(tmp, jf); state = 'started'
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        if os.path.exists(rf): return 'done', int(open(rf).read().strip() or 1), lf
+        time.sleep(0.2)
+    return state, None, f"env_check іде фоном ({(time.time() - st['start']) / 60:.0f} хв, лог {lf}) — наступна ревізія візьме результат"
 
 TRAILER = 'Lens-Gate'   # S82 (Konst EquipLens 15.12.2026: «пів години ганяв на старті»): печатка — у .git, гине з контейнером → перший коміт кожної
 #   нової сесії платив повний прогін ≈ 12 хв. Тепер зелена печатка того дерева, що комітимо, їде трейлером коміту (`prepare-commit-msg`) —
@@ -280,6 +334,20 @@ def selftest():
         case('справжній git push: зелена печатка того дерева → проходить', git(r, 'push', '-q', 'o', 'HEAD:main').returncode == 0)
         open(os.path.join(r, 'a.txt'), 'w').write('3'); git(r, 'commit', '-qam', 'd')
         case('справжній git push: коміт після печатки → git відмовляє (зуб наскрізний)', git(r, 'push', '-q', 'o', 'HEAD:main').returncode != 0)
+        # ENVBG-1 крок 2: черга env_check — «отримати або запустити»
+        q = os.path.join(d, 'q'); git(d, 'init', '-q', q); os.makedirs(os.path.join(q, 'tools'))
+        for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(q, 'config', kk, v)
+        open(os.path.join(q, 'tools', 'env_check.sh'), 'w').write('echo $$ >> "$(git rev-parse --git-dir)/runs"; sleep 1.5; echo "✗ тест: червоне"; exit 3\n')
+        git(q, 'add', '-A'); git(q, 'commit', '-qm', 'q')
+        a1 = job(q); a2 = job(q); runs = lambda: len(open(os.path.join(q, '.git', 'runs')).read().split()) if os.path.exists(os.path.join(q, '.git', 'runs')) else 0
+        time.sleep(0.5)
+        case('ENVBG-1: другий виклик того самого дерева → другого процесу нема (зуб GS_INJECT=nolock)', a1[0] == 'started' and a2[0] == 'running' and runs() == 1)
+        open(os.path.join(q, 'a.txt'), 'w').write('нове')
+        case('ENVBG-1: біжить прогін іншого дерева → нового не ставимо', job(q)[0] == 'busy')
+        os.remove(os.path.join(q, 'a.txt')); a3 = job(q, 5)
+        case('ENVBG-1: завершене завдання → його код (структуровано, файл .rc), без нового прогону', a3[:2] == ('done', 3) and job(q)[:2] == ('done', 3) and runs() == 1)
+        write(q, 0)
+        case('ENVBG-1: придатна печатка → без черги', job(q)[:2] == ('stamp', 0))
         # S82: печатка трейлером Lens-Gate (новий контейнер) і правка ядра лише .md
         t2 = os.path.join(d, 't2'); git(d, 'init', '-q', '-b', 'claude/x', t2)
         for k, v in (('user.email', 't@t'), ('user.name', 't')): git(t2, 'config', k, v)
@@ -349,6 +417,7 @@ if __name__ == '__main__':
         b, why = quick(a[1], a[2:] or ['*.js']); print(b if b else why); print(why, file=sys.stderr) if b else None; sys.exit(0 if b else 1)
     if a[:1] == ['install'] and len(a) == 2: print(install(a[1])); sys.exit(0)
     if a[:1] == ['begin'] and len(a) == 2: print(begin(a[1])); sys.exit(0)
+    if a[:1] == ['job'] and len(a) in (2, 3): st, c, msg = job(a[1], float(a[2]) if len(a) == 3 else 0); print(f'{st} {c if c is not None else "-"} {msg}'); sys.exit(0)
     if a[:1] == ['trailer'] and len(a) == 3: print(trailer(a[1], a[2])); sys.exit(0)
     if a[:1] == ['selftest']: sys.exit(selftest())
-    print('gate_stamp.py begin <репо> | write <репо> <код> | prepush <репо> | install <репо> | quick <репо> <читачі…> | trailer <репо> <файл повідомлення> | selftest'); sys.exit(2)
+    print('gate_stamp.py begin <репо> | job <репо> [с] | write <репо> <код> | prepush <репо> | install <репо> | quick <репо> <читачі…> | trailer <репо> <файл повідомлення> | selftest'); sys.exit(2)

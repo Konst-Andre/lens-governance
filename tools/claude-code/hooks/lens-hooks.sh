@@ -66,7 +66,8 @@ env_all() {   # $1 — ідентифікатор сесії
     #   була до першого коміту: перший коміт S83 чекав 2 × ≈ 20 хв. Не слабше: печатка — на дерево; змінилось не лише .md — коміт ганяє повний сам.
     #   Вимикач LENS_ENV_BG=0; лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT).
     if [ "${LENS_ENV_BG:-1}" != 0 ] && [ -z "${LENS_REPOS_ROOT:-}" ]; then
-      (cd "$r" && setsid nohup bash tools/env_check.sh > "${TMPDIR:-/tmp}/lens-env-bg-$(basename "$r").log" 2>&1 < /dev/null &)
+      # ENVBG-1 крок 2: через чергу gate_stamp.job — та сама, що в ревізії: одне дерево — один прогін, лог і код — .git/lens-env-job.{log,rc}
+      python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/gate_stamp.py" job "$r" > /dev/null 2>&1 < /dev/null || true
     fi
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done

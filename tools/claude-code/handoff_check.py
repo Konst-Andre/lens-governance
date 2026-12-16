@@ -903,15 +903,12 @@ def rev_table(rs):
     return '| що | дім | коміт |\n|---|---|---|\n' + ('\n'.join(rows) if rows else '| (комітів сесії нема) | — | — |')
 
 def env_stamp(repo):
-    """Код env_check з печатки `.git/lens-gate-stamp.json` (gate_stamp.py write у кінці env_check), якщо печатка — саме цього робочого дерева
-    і ядро з тих пір не змінилось не лише в .md (`gate_stamp.kernel_fit`; env_check продукту бере прилади ядра: хеш дерева не покриває середовище — Nx «CI caching», 05.12.2026); інакше None → прогін."""
+    """Код env_check з печатки `.git/lens-gate-stamp.json`, придатної для цього робочого дерева й ядра — одна функція `gate_stamp.stamp_code`
+    (ENVBG-1: та сама придатність, що quick і prepush; env_check продукту бере прилади ядра: хеш дерева не покриває середовище — Nx «CI caching», 05.12.2026); інакше None."""
     if os.environ.get('HC_INJECT') == 'envstamp': return None
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp
-        s = json.load(open(gate_stamp.stamp_path(repo)))
-        if os.path.abspath(gate_stamp.KERN) != os.path.abspath(repo) and gate_stamp.kernel_fit(s): return None   # ENVBG-1 (Sol-Е №2): та сама придатність, що quick і prepush —
-        #   діф дерева ядра печатки до робочого дерева ядра (і незакомічене); раніше — лише HEAD сусідньої теки, а без неї — не звіряв зовсім (REV-8 Р2: лише .md — придатна)
-        return int(s['code']) if s.get('tree') == gate_stamp.work_tree(repo) else None
+        return gate_stamp.stamp_code(repo)
     except Exception: return None
 
 ENV_BAD = re.compile(r'^\s*✗|✗ ?[1-9]')   # ✗-частина фільтра env_all гачка старту (hooks/lens-hooks.sh): рядок з ✗ або «✗ N», N > 0; «✗ 0» — не тривога
@@ -925,26 +922,34 @@ def env_lines(repos, budget=None):
     Не встиг — ⓘ «не перевірено» (лічиться в печатці), не тиша."""
     if os.environ.get('HC_ENV') == '0': return []
     budget = budget or float(os.environ.get('HC_ENV_TIMEOUT', '20'))
-    ps, out = [], []
+    out, wait = [], []
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp
+    def bad_of(name, code, log):   # ✗ із логу завершеного прогону; код ≠ 0, а рядків ✗ нема — сам код
+        if os.environ.get('HC_INJECT') == 'envx': return []   # зуб selftest: стара поведінка — ✗ env_check не бачимо
+        try: o = open(log, errors='replace').read()
+        except Exception: o = ''
+        bad = [l.strip() for l in o.splitlines() if ENV_BAD.search(l)]
+        res = [('✗', f'{name}: env_check — {l[:300]}') for l in bad[:8]]
+        if len(bad) > 8: res.append(('✗', f'{name}: env_check — ще {len(bad) - 8} ✗ (bash tools/env_check.sh)'))
+        return res or ([('✗', f'{name}: env_check — exit {code} (лог {log})')] if code else [])
     for r in repos:
         if not os.path.isfile(os.path.join(r, 'tools', 'env_check.sh')) or os.path.exists(os.path.join(r, '.git', 'lens-readonly')): continue
+        name = os.path.basename(os.path.abspath(r))
         st = env_stamp(r)   # EquipLens S61 05.12 (аудит ревізії, дірка 1): env_check EquipLens іде ~95 с, бюджет 20 с (8 с на слово «ревізія») — (16) не судив його ніколи
         if st is not None:
-            if st: out.append(('✗', f'{os.path.basename(os.path.abspath(r))}: env_check — exit {st} (печатка цього дерева, gate_stamp; деталі — bash tools/env_check.sh)'))
+            if st: out.append(('✗', f'{name}: env_check — exit {st} (печатка цього дерева, gate_stamp; деталі — bash tools/env_check.sh)'))
             continue
-        ps.append((os.path.basename(os.path.abspath(r)), subprocess.Popen(['bash', 'tools/env_check.sh'], cwd=r, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)))
+        # ENVBG-1 крок 2 (Konst S84 16.12: «ревізія не вбиватиме env-check, залишатиме доробляти у фоні»): черга gate_stamp.job — те саме дерево
+        #   вже біжить → чекаємо його, не ставимо другий; не встиг за бюджет → ⓘ «іде фоном», процес живе далі, наступна ревізія бере код
+        state, code, info = gate_stamp.job(r, 0)
+        if state == 'done': out += bad_of(name, code, info)
+        elif state == 'busy': out.append(('ⓘ', f'{name}: env_check не перевірено — {info}'))
+        else: wait.append((name, r))
     t0 = time.time()
-    for name, p in ps:
-        try: o, _ = p.communicate(timeout=max(0.5, budget - (time.time() - t0)))
-        except subprocess.TimeoutExpired:
-            try: os.killpg(p.pid, 9)
-            except Exception: p.kill()
-            p.communicate(); out.append(('ⓘ', f'{name}: env_check не перевірено — не встиг за {budget:g} с (руками: bash tools/env_check.sh)')); continue
-        if os.environ.get('HC_INJECT') == 'envx': continue   # зуб selftest: стара поведінка — ✗ env_check не бачимо
-        bad = [l.strip() for l in o.splitlines() if ENV_BAD.search(l)]
-        out += [('✗', f'{name}: env_check — {l[:300]}') for l in bad[:8]]
-        if len(bad) > 8: out.append(('✗', f'{name}: env_check — ще {len(bad) - 8} ✗ (bash tools/env_check.sh)'))
+    for name, r in wait:
+        state, code, info = gate_stamp.job(r, max(0.0, budget - (time.time() - t0)))
+        if state in ('done', 'stamp'): out += bad_of(name, code, info) if state == 'done' else ([('✗', f'{name}: env_check — exit {code} (печатка цього дерева)')] if code else [])
+        else: out.append(('ⓘ', f'{name}: env_check не перевірено за {budget:g} с — {info}'))
     return out
 
 # (18) BR-1 (Konst 26.11.2026, EquipLens S45: «так на видалення зайвих гілок, які вже злиті з мейном… щоб це автоматично ти пропонував або робив»).
@@ -1326,6 +1331,7 @@ def selftest():
     open(os.path.join(re_, 'tools/env_check.sh'), 'w').write('echo "база: ok"\necho "⚠ примірка: стара"\necho "гейт: ✓ 5 · ✗ 0"\necho "✗ примірка: стан поза SHOTS §5"\necho "дані: ✗ 2 у гейті"\n')
     e1 = env_lines([re_]); rslow = mk_nl(good_nl); os.makedirs(os.path.join(rslow, 'tools'), exist_ok=True)
     open(os.path.join(rslow, 'tools/env_check.sh'), 'w').write('sleep 5\necho "✗ пізно"\n'); t_ = time.time(); e2 = env_lines([rslow], 1); dt = time.time() - t_
+    time.sleep(5); e2b = env_lines([rslow], 1)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія
     rro = mk_nl(good_nl); os.makedirs(os.path.join(rro, 'tools'), exist_ok=True); open(os.path.join(rro, 'tools/env_check.sh'), 'w').write('echo "✗ чуже"\n'); open(os.path.join(rro, '.git/lens-readonly'), 'w').write('')
     sh(re_, 'git', 'add', '-A'); sh(re_, 'git', 'commit', '-qm', 'env\n\nClaude-Session: https://claude.ai/code/session_T')
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev16'); t16, b16 = revision(os.path.dirname(re_))
@@ -1338,7 +1344,8 @@ def selftest():
                ('(16) S61: дерево змінилось після печатки → прогін (не встиг → ⓘ), не стара печатка', bool(e5) and e5[0][0] == 'ⓘ'),
                ('печатка S61: «ревізія ⚠» сама називає предмети ⚠', '⚠ 2: бриф X відстає · описи' in seal([re_], 0, 5, 0, ['бриф X відстає', 'описи']))]
     rcases += [('(16) S156: ✗ env_check репо → 2 рядки ✗ («✗ …» і «✗ 2»), «✗ 0» і ⚠ — ні', [g for g, _ in e1] == ['✗', '✗'] and 'SHOTS' in e1[0][1] and '✗ 2' in e1[1][1]),
-               ('(16) env_check не встиг за бюджет → ⓘ «не перевірено», процес убито (< 3 с), не тиша', e2 and e2[0][0] == 'ⓘ' and 'не перевірено' in e2[0][1] and dt < 3),
+               ('(16) env_check не встиг за бюджет → ⓘ «не перевірено» (< 3 с), не тиша', e2 and e2[0][0] == 'ⓘ' and 'не перевірено' in e2[0][1] and dt < 3),
+               ('(16) ENVBG-1: ревізія не вбиває — процес доробляє фоном, наступна ревізія бере його ✗ без нового прогону (зуб HC_INJECT=envx)', e2b and e2b[0][0] == '✗' and 'пізно' in e2b[0][1]),
                ('(16) клон лише для читання (.git/lens-readonly) не судиться', env_lines([rro]) == []),
                ('(16) revision: ✗ env_check → розділ «env_check» і печатка «ревізія ✗»', b16 and '— env_check' in t16 and t16.splitlines()[-1].startswith('ревізія ✗'))]
     # (17) REV-6: якорі «Свідомо лишено» — живий ✓ · мертва фраза ⚠ · нема файла ⚠ · без якоря ⚠ · нема розділу — тиша; сам не видаляє
