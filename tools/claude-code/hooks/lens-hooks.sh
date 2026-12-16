@@ -60,14 +60,30 @@ env_all() {   # $1 — ідентифікатор сесії
     # ENV_START=1 (S82, Konst EquipLens 15.12.2026 «навіщо на старті судді?»): старт бере лише рядки стану (⚠ / ✗) — браузерні судді судять
     #   зміну коду й біжать перед комітом; на старті вони не вкладались у 180 с (повний прогін ≈ 12 хв) і гинули на півдорозі. Продукт без
     #   підтримки змінну ігнорує.
-    bad="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null | grep -E '^[[:space:]]*(⚠|✗)|✗ ?[1-9]|ПОРА|треба pull|розібратись' | cut -c1-400 )"
+    local alarm='^[[:space:]]*(⚠|✗)|✗ ?[1-9]|ПОРА|треба pull|розібратись' gs jr jc
+    gs="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/gate_stamp.py"
+    # ENVBG-1 крок 3 (Sol-Е №4): env_check без режиму старту (ядро) диспетчер ганяв двічі — тут синхронно і фоном повний. Тепер такий — один
+    #   прогін через чергу gate_stamp.job: чекаємо до 170 с (як була стеля 180), не вклався — ⓘ і доробляє фоном, ревізія візьме код.
+    if ! grep -q ENV_START "$r/tools/env_check.sh" && git -C "$r" rev-parse --git-dir >/dev/null 2>&1 && [ "${LENS_INJECT:-}" != envjob ]; then
+      jr="$(timeout 175 python3 "$gs" job "$r" 170 2>/dev/null < /dev/null)"
+      case "$jr" in
+        "stamp 0 "*) bad="";;
+        stamp*) bad="✗ env_check — печатка цього дерева червона (${jr#stamp }) — bash tools/env_check.sh";;
+        done*) bad="$(grep -E "$alarm" "$(git -C "$r" rev-parse --absolute-git-dir)/lens-env-job.log" 2>/dev/null | cut -c1-400)"
+               jc="$(printf '%s' "$jr" | cut -d' ' -f2)"; [ -z "$bad" ] && [ "$jc" != 0 ] && bad="✗ env_check — exit $jc (лог .git/lens-env-job.log)";;
+        *) bad="ⓘ env_check іде фоном (черга; за 170 с не вклався) — рядки ⚠ / ✗ візьме ревізія";;
+      esac
+      names="$names $(basename "$r")"; [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
+      continue
+    fi
+    bad="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null | grep -E "$alarm" | cut -c1-400 )"
     names="$names $(basename "$r")"
     # S83 (💡 агента, Konst «виріши сам, не послабивши»): повний env_check — фоном одразу після старту (свій сеанс), щоб печатка на дерево
     #   була до першого коміту: перший коміт S83 чекав 2 × ≈ 20 хв. Не слабше: печатка — на дерево; змінилось не лише .md — коміт ганяє повний сам.
     #   Вимикач LENS_ENV_BG=0; лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT).
     if [ "${LENS_ENV_BG:-1}" != 0 ] && [ -z "${LENS_REPOS_ROOT:-}" ]; then
       # ENVBG-1 крок 2: через чергу gate_stamp.job — та сама, що в ревізії: одне дерево — один прогін, лог і код — .git/lens-env-job.{log,rc}
-      python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/gate_stamp.py" job "$r" > /dev/null 2>&1 < /dev/null || true
+      python3 "$gs" job "$r" > /dev/null 2>&1 < /dev/null || true
     fi
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
@@ -108,6 +124,10 @@ if [ "$ev" = start-test ]; then export LENS_NO_SELFTEST=1   # AE S143: стар�
   p="$(printf '{"session_id":"s4","prompt":"працюємо"}' | LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" bash "${BASH_SOURCE[0]}" UserPromptSubmit)"
   case "$p" in *'Частина 2/2'*'✗ тест: червоне'*) [ ! -e "$t/lens-env-s4.txt" ] && echo "✓ перше повідомлення: частина 2 профілю + рядки env_check; файл спожито" || { echo "✗ файл env_check не спожито"; bad=1; };; *) echo "✗ перше повідомлення без рядків env_check: $(printf '%s' "$p" | cut -c1-160)"; bad=1;; esac
   mkdir -p "$t/repos/a/.git"; : > "$t/repos/a/.git/lens-readonly"; printf 'echo "усе гаразд"\n' > "$t/repos/b/tools/env_check.sh"; o="$(go s5 startup)"; grep -q 'нема (репо: b)' "$t/lens-env-s5.txt" 2>/dev/null && echo "✓ усе зелене → один рядок «⚠ / ✗ нема (репо: …)»; клон лише для читання (з тривогами) не ганяється" || { echo "✗ зелений підсумок: $(cat "$t/lens-env-s5.txt" 2>/dev/null)"; bad=1; }
+  # ENVBG-1 крок 3: env_check без ENV_START (ядро) — один прогін через чергу (файл .rc у .git), ✗ із його логу; зуб LENS_INJECT=envjob — стара поведінка
+  mkdir -p "$t/repos/g/tools"; git -C "$t/repos/g" init -q; printf 'echo "✗ черга: червоне"\nexit 1\n' > "$t/repos/g/tools/env_check.sh"
+  o="$(go s5g startup)"; grep -q '✗ черга: червоне' "$t/lens-env-s5g.txt" 2>/dev/null && [ -e "$t/repos/g/.git/lens-env-job.rc" ] && echo "✓ env_check без режиму старту → один прогін через чергу (gate_stamp job), ✗ із логу — у стані старту" || { echo "✗ черга на старті: $(tr '\n' '|' < "$t/lens-env-s5g.txt" 2>/dev/null | cut -c1-200)"; bad=1; }
+  rm -rf "$t/repos/g"
   o="$(printf '{"session_id":"s7","source":"startup"}' | LENS_ENV_AUTO=0 LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" LENS_SKILLS_DIR="$t/skills" bash "${BASH_SOURCE[0]}" SessionStart)"
   [ ! -e "$t/lens-env-s7.txt" ] && case "$o" in *'Частина 1/2'*) true;; *) false;; esac && echo "✓ вимикач LENS_ENV_AUTO=0: env_check не ганяється, профіль на місці" || { echo "✗ вимикач LENS_ENV_AUTO=0 не спрацював"; bad=1; }
   rm -rf "$t/skills"; o="$(go s8 startup)"; case "$o" in *'"reloadSkills": true'*'Частина 1/2'*|*'Частина 1/2'*'"reloadSkills": true'*) [ -f "$t/skills/night/SKILL.md" ] && [ -f "$t/skills/external-review/SKILL.md" ] && echo "✓ навички ядра: скопійовано в теку навичок, reloadSkills у тому ж JSON, що й профіль" || { echo "✗ навички: файла нема"; bad=1; };; *) echo "✗ навички: reloadSkills нема у виводі"; bad=1;; esac

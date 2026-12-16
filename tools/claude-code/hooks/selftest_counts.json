@@ -28,7 +28,7 @@
  "konst-miss.sh selftest": 60,
  "konst_words.py selftest": 12,
  "lens-hooks.sh profile-test": 12,
- "lens-hooks.sh start-test": 23,
+ "lens-hooks.sh start-test": 24,
  "Lens_validate.py selftest": 6,
  "live_refs.py selftest": 5,
  "memory-guard.sh selftest": 29,
