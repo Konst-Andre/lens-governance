@@ -14,6 +14,7 @@
 #          gate_stamp.py install <репо>        (.git/hooks/pre-push і prepare-commit-msg; кличе session-start продукту)
 #          gate_stamp.py trailer <репо> <файл> (prepare-commit-msg: зелена печатка дерева коміту → трейлер Lens-Gate; S82)
 #          gate_stamp.py quick <репо> <читачі…> (на початку env_check: друкує базу швидкого режиму або exit 1 з причиною)
+#          gate_stamp.py begin <репо>          (ДО прогону env_check: відбиток «дерево продукту:дерево ядра»; write бере його зі змінної GS_BEGIN)
 #          gate_stamp.py selftest              (тимчасове репо: зелена ✓ · змінене дерево ✗ · код 1 ✗ · нема печатки ✗ · інша гілка ✓ · швидкий режим ✓ / ✗)
 # Швидкий режим (💡 «час гейтів» (а), «так» Konst S71 і 11.12.2026, EquipLens S74): повний env_check — ≈ 12 хв, з них більшість — браузерні
 #   гейти, а правка самері чи черги їх не зачіпає. `quick` дозволяє env_check пропустити БРАУЗЕРНІ гейти (усі інші біжать), коли від дерева
@@ -23,6 +24,11 @@
 #   Практика: path filter — GitHub Actions `paths-ignore: ['**.md']` (docs.github.com «Workflow syntax», 12.12.2026) пропускає збірку на
 #   правці документів; беремо, але не наосліп: гейти документів і всі небраузерні — щоразу, .md, згаданий у коді читача, — повний прогін.
 #   Межа: ім'я, складене зі змінних, пошук не бачить (прийнятий ризик; ENV_FULL=1 — повний прогін руками).
+# ENVBG-1 крок 1 (Sol-Е №1 · №2, EquipLens S84 16.12.2026): печатка — на дерево, зафіксоване ДО прогону (`begin`), а не на те, що лежить після:
+#   правка продукту чи ядра під час прогону → печатки нема (раніше write хешував дерево в кінці й підписував неперевірене). Запис атомарний
+#   (тимчасовий файл у тій самій теці + os.replace — «atomic operation (this is a POSIX requirement)», docs.python.org os.replace, 16.12.2026).
+#   Придатність печатки щодо ядра — одна `kernel_fit` для quick · prepush · env_stamp (handoff_check): діф від дерева ядра печатки до РОБОЧОГО
+#   дерева ядра (незакомічене теж) — замість kernel_moved на HEAD + окремого kernel_dirty; prepush ядро раніше не звіряв зовсім.
 import json, os, re, subprocess, sys, tempfile, shutil, time
 
 ME = os.path.abspath(__file__)
@@ -47,13 +53,24 @@ def work_tree(repo):
     finally:
         if os.path.exists(tmp): os.remove(tmp)
 
-def write(repo, code, base=None, readers=None):
-    s = {'tree': work_tree(repo), 'code': int(code), 'head': git(repo, 'rev-parse', 'HEAD').stdout.strip(), 'time': int(time.time())}
+def begin(repo):
+    """Відбиток входів прогону: «дерево продукту:дерево ядра» (робочі, з незакоміченим) — env_check бере ДО прогону, write звіряє в кінці."""
+    return f'{work_tree(repo)}:{work_tree(KERN)}'
+
+def write(repo, code, base=None, readers=None, began=None):
+    """Печатка → словник; входи змінились за прогін (began ≠ нинішньому відбитку) → None і печатку не пишемо (стара лишається: вона про інше дерево)."""
+    t, kt = work_tree(repo), work_tree(KERN)
+    if began is None: began = os.environ.get('GS_BEGIN') or None
+    if began and began != f'{t}:{kt}' and os.environ.get('GS_INJECT') != 'race': return None
+    s = {'tree': t, 'code': int(code), 'head': git(repo, 'rev-parse', 'HEAD').stdout.strip(), 'time': int(time.time())}
     kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
     if kh: s['kernel'] = kh   # прилади ядра — поза деревом репо: змінилось ядро → швидкого режиму нема (Sol 12.12, п.4)
+    if kt: s['ktree'], s['kpath'] = kt, KERN   # ENVBG-1: робоче дерево ядра — і незакомічене; шлях — з якого ядра брали прилади (Sol-Е №2)
     if base: s['base'] = base
     if readers: s['readers'] = list(readers)
-    with open(stamp_path(repo), 'w') as f: json.dump(s, f)
+    sp = stamp_path(repo); fd, tmp = tempfile.mkstemp(dir=os.path.dirname(sp), prefix='.lens-gate-')
+    with os.fdopen(fd, 'w') as f: json.dump(s, f)
+    os.replace(tmp, sp)
     return s
 
 KERN = os.path.dirname(os.path.dirname(os.path.dirname(ME)))
@@ -102,24 +119,28 @@ def from_trailer(repo, n=200):
         if len(v) >= 4 and v[0] == 'quick' and v[1] == p[1]: return {'tree': v[1], 'code': 0, 'base': v[2], 'kernel': v[3], 'from': p[0]}
     return None
 
-def kernel_moved(old, new):
+def kernel_moved(old, new, kern=None):
     """Ядро змінилось після печатки: None — можна швидкий (лише .md, які не читає код JS ядра); інакше — причина.
     💡 S82 «так з підсиленням» (Konst 15.12.2026): запис у журнал гачків ядра скидав швидкий режим продукту (≈ 12 хв на коміт)."""
+    kern = kern or KERN
     if not old or not new or old == new: return None
-    ch = changed(KERN, old, new)
+    ch = changed(kern, old, new)
     if ch is None: return f'ядро змінилось ({old[:7]} → {new[:7]}), а diff не вдався — прилади поза деревом'
     other = [n for n in ch if not n.endswith('.md')]
     if other: return f"ядро змінилось після повної печатки ({old[:7]} → {new[:7]}) не лише .md: {', '.join(other[:3])} — прилади поза деревом"
-    hit = readers_hit(KERN, ch, ['*.js'])
+    hit = readers_hit(kern, ch, ['*.js'])
     return f'ядро: {hit}' if hit else None
 
-def kernel_dirty():
-    """REV-8 Р9 (Sonnet A2): незакомічена правка ядра (не .md) невидима для kernel_moved, що порівнює HEAD, — а прилади беруться з робочого дерева.
-    Практика (15.12.2026): ключ кешу — зі змісту входів (docs.github.com «Dependency caching reference»): змінений вхід → кешу нема. → причина або None."""
-    if os.environ.get('GS_INJECT') == 'kdirty': return None   # зуб: стара поведінка
-    st = git(KERN, 'status', '--porcelain').stdout.splitlines()
-    other = [l[3:] for l in st if l[3:] and not l[3:].endswith('.md')]
-    return f"ядро: незакомічена правка не лише .md — {', '.join(other[:3])} — прилади поза печаткою" if other else None
+def kernel_fit(s):
+    """ENVBG-1 (Sol-Е №2): одна придатність печатки щодо ядра для quick · prepush · env_stamp → None (придатна) або причина.
+    Діф від дерева ядра печатки (`ktree`; старі печатки й трейлери — коміт `kernel`) до РОБОЧОГО дерева ядра, з якого env_check брав прилади
+    (`kpath`, нема — це ядро). Незакомічена правка коду ядра теж видна (REV-8 Р9 Sonnet A2 — раніше окремий kernel_dirty; практика: ключ кешу —
+    зі змісту входів, docs.github.com «Dependency caching reference», 15.12.2026). Зуб GS_INJECT=kfit — стара поведінка (HEAD, без робочого дерева)."""
+    kern = s.get('kpath') if s.get('kpath') and os.path.isdir(s['kpath']) else KERN
+    old = s.get('kernel') if os.environ.get('GS_INJECT') == 'kfit' else (s.get('ktree') or s.get('kernel'))
+    if not old: return 'печатка без відбитка ядра — прилади поза печаткою'
+    new = git(kern, 'rev-parse', 'HEAD').stdout.strip() if os.environ.get('GS_INJECT') == 'kfit' else work_tree(kern)
+    return kernel_moved(old, new, kern)
 
 def quick(repo, readers):
     """(база, рядок) — швидкий режим дозволено; (None, причина) — ні."""
@@ -127,11 +148,8 @@ def quick(repo, readers):
     except Exception: s = None if os.environ.get('GS_NO_TRAILER') else from_trailer(repo)
     if not s: return None, 'печатки нема (ні в .git, ні трейлером Lens-Gate на гілці)'
     if s['code'] != 0: return None, f"остання печатка червона (exit {s['code']})"
-    kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
-    km = kernel_moved(s.get('kernel'), kh)
-    if km: return None, km
-    kd = kernel_dirty()
-    if kd: return None, kd
+    kf = kernel_fit(s)
+    if kf: return None, kf
     base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
     if names is None: return None, f'дерево бази {base[:7]} недоступне (git diff не вдався)'
     other = [n for n in names if not n.endswith('.md')]
@@ -152,6 +170,8 @@ def prepush(repo, lines):
             return 1, '✗ push у main зупинено: печатки env_check нема — прожени `bash tools/env_check.sh` і push тим самим ланцюжком через «&&»'
         if s['code'] != 0:
             return 1, f"✗ push у main зупинено: останній env_check — exit {s['code']} (червоний): виправ ✗, тоді env_check && push"
+        kf = kernel_fit(s)
+        if kf: return 1, f'✗ push у main зупинено: {kf} — env_check судив іншими приладами: прожени env_check знову'
         if s['tree'] != tree:
             return 1, f"✗ push у main зупинено: коміт {p[1][:7]} — не те дерево, що судив env_check (печатка {s['tree'][:7]}, коміт {tree[:7]}): правка після гейта — прожени env_check знову"
         if s.get('base'):
@@ -169,7 +189,8 @@ def trailer(repo, msgfile):
     except Exception: return ''
     t = git(repo, 'write-tree').stdout.strip()   # індекс коміту (GIT_INDEX_FILE git ставить сам і для `commit -a`)
     if s.get('code') != 0 or not t or s.get('tree') != t: return ''
-    v = f"quick {t} {s['base']} {s.get('kernel', '-')}" if s.get('base') else f"full {t} {s.get('kernel', '-')}"
+    k = s.get('ktree') or s.get('kernel', '-')   # ENVBG-1: дерево ядра (у новому контейнері нема його об'єкта → діф не вдасться → повний прогін)
+    v = f"quick {t} {s['base']} {k}" if s.get('base') else f"full {t} {k}"
     git(repo, 'interpret-trailers', '--in-place', '--if-exists', 'replace', '--trailer', f'{TRAILER}: {v}', msgfile)
     return v
 
@@ -263,9 +284,27 @@ def selftest():
             case('ядро: .md, який читає JS ядра → повний (зуб)', kernel_moved(k1, k2) is not None)
             open(os.path.join(k, 'j.js'), 'w').write('2'); git(k, 'add', '-A'); git(k, 'commit', '-qm', 'k3')
             case('ядро: змінено код → повний (зуб)', kernel_moved(k2, git(k, 'rev-parse', 'HEAD').stdout.strip()) is not None)
-            open(os.path.join(k, 'N.md'), 'w').write('н'); md_only = kernel_dirty()
-            open(os.path.join(k, 'j.js'), 'w').write('3'); kd = kernel_dirty()
-            case('REV-8 Р9: незакомічена правка коду ядра → повний; лише .md → тиша (зуб GS_INJECT=kdirty)', md_only is None and kd is not None and 'j.js' in kd)
+            st = {'kernel': git(k, 'rev-parse', 'HEAD').stdout.strip(), 'ktree': work_tree(k)}
+            open(os.path.join(k, 'N.md'), 'w').write('н'); md_only = kernel_fit(st)
+            open(os.path.join(k, 'j.js'), 'w').write('3'); kd = kernel_fit(st)
+            case('REV-8 Р9 · ENVBG-1: незакомічена правка коду ядра → повний; лише .md → тиша (зуб GS_INJECT=kfit)', md_only is None and kd is not None and 'j.js' in kd)
+            git(k, 'checkout', '-q', '--', 'j.js'); os.remove(os.path.join(k, 'N.md'))
+            # ENVBG-1 крок 1: печатка на дерево ДО прогону (Sol-Е №1) і prepush звіряє ядро (Sol-Е №2)
+            t3 = os.path.join(d, 't3'); git(d, 'init', '-q', '-b', 'main', t3)
+            for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(t3, 'config', kk, v)
+            open(os.path.join(t3, 'a.js'), 'w').write('A'); git(t3, 'add', '-A'); git(t3, 'commit', '-qm', 'A')
+            b0 = begin(t3); open(os.path.join(t3, 'a.js'), 'w').write('B')
+            case('ENVBG-1: правка продукту під час прогону → печатки нема (зуб GS_INJECT=race)', write(t3, 0, began=b0) is None and not os.path.exists(stamp_path(t3)))
+            b0 = begin(t3); open(os.path.join(k, 'j.js'), 'w').write('4')
+            case('ENVBG-1: правка коду ядра під час прогону → печатки нема', write(t3, 0, began=b0) is None)
+            git(k, 'checkout', '-q', '--', 'j.js'); git(t3, 'commit', '-qam', 'B')
+            b0 = begin(t3); w = write(t3, 0, began=b0)
+            case('ENVBG-1: входи не змінились → печатка є, без тимчасових файлів (атомарний запис)', w and w['tree'] == b0.split(':')[0]
+                 and not [f for f in os.listdir(os.path.dirname(stamp_path(t3))) if f.startswith('.lens-gate-')])
+            h3 = git(t3, 'rev-parse', 'HEAD').stdout.strip(); pp = lambda: prepush(t3, [f'HEAD {h3} refs/heads/main {Z}'])
+            case('ENVBG-1: зелена печатка, ядро те саме → push у main ✓', pp()[0] == 0)
+            open(os.path.join(k, 'j.js'), 'w').write('5'); git(k, 'commit', '-qam', 'k4')
+            case('ENVBG-1: після печатки змінено код ядра → push у main ✗ (зуб Sol-Е №2: раніше prepush ядро не звіряв)', pp()[0] == 1 and 'ядро' in pp()[1])
         finally:
             KERN = KO
     finally:
@@ -275,7 +314,9 @@ def selftest():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['write'] and len(a) >= 3:
-        s = write(a[1], a[2], a[3] if len(a) > 3 else None, a[4:] or None); print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
+        s = write(a[1], a[2], a[3] if len(a) > 3 else None, a[4:] or None)
+        if s is None: print('печатки нема: дерево продукту чи ядра змінилось під час прогону (ENVBG-1) — прожени env_check ще раз'); sys.exit(0)
+        print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
     if a[:1] == ['prepush'] and len(a) == 2:
         c, msg = prepush(a[1], sys.stdin.read().splitlines())
         if msg: print(msg, file=sys.stderr)
@@ -283,6 +324,7 @@ if __name__ == '__main__':
     if a[:1] == ['quick'] and len(a) >= 2:
         b, why = quick(a[1], a[2:] or ['*.js']); print(b if b else why); print(why, file=sys.stderr) if b else None; sys.exit(0 if b else 1)
     if a[:1] == ['install'] and len(a) == 2: print(install(a[1])); sys.exit(0)
+    if a[:1] == ['begin'] and len(a) == 2: print(begin(a[1])); sys.exit(0)
     if a[:1] == ['trailer'] and len(a) == 3: print(trailer(a[1], a[2])); sys.exit(0)
     if a[:1] == ['selftest']: sys.exit(selftest())
-    print('gate_stamp.py write <репо> <код> | prepush <репо> | install <репо> | quick <репо> <читачі…> | trailer <репо> <файл повідомлення> | selftest'); sys.exit(2)
+    print('gate_stamp.py begin <репо> | write <репо> <код> | prepush <репо> | install <репо> | quick <репо> <читачі…> | trailer <репо> <файл повідомлення> | selftest'); sys.exit(2)

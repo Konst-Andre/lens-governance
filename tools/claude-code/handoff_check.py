@@ -904,14 +904,13 @@ def rev_table(rs):
 
 def env_stamp(repo):
     """Код env_check з печатки `.git/lens-gate-stamp.json` (gate_stamp.py write у кінці env_check), якщо печатка — саме цього робочого дерева
-    і новіша за останній коміт ядра поруч (env_check продукту бере прилади ядра: хеш дерева не покриває середовище — Nx «CI caching», 05.12.2026); інакше None → прогін."""
+    і ядро з тих пір не змінилось не лише в .md (`gate_stamp.kernel_fit`; env_check продукту бере прилади ядра: хеш дерева не покриває середовище — Nx «CI caching», 05.12.2026); інакше None → прогін."""
     if os.environ.get('HC_INJECT') == 'envstamp': return None
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_stamp
         s = json.load(open(gate_stamp.stamp_path(repo)))
-        k = os.path.join(os.path.dirname(os.path.abspath(repo)), 'lens-governance')
-        if os.path.isdir(k) and os.path.abspath(k) != os.path.abspath(repo):   # REV-8 Р2: свіжість — «ядро змінилось не лише в .md» (gate_stamp.kernel_moved), не час коміту ядра:
-            if not s.get('kernel') or gate_stamp.kernel_moved(s['kernel'], git(k, 'rev-parse', 'HEAD')): return None   # запис у журнал гачків ядра старив печатку → env_check ⓘ «не встиг» майже завжди
+        if os.path.abspath(gate_stamp.KERN) != os.path.abspath(repo) and gate_stamp.kernel_fit(s): return None   # ENVBG-1 (Sol-Е №2): та сама придатність, що quick і prepush —
+        #   діф дерева ядра печатки до робочого дерева ядра (і незакомічене); раніше — лише HEAD сусідньої теки, а без неї — не звіряв зовсім (REV-8 Р2: лише .md — придатна)
         return int(s['code']) if s.get('tree') == gate_stamp.work_tree(repo) else None
     except Exception: return None
 
