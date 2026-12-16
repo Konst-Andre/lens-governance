@@ -138,11 +138,33 @@ def pack(root, repo, sm, cap=14000):
     return t[:cap] + ('\n…(обрізано — решту читай сам)' if len(t) > cap else '')
 
 
-def prompt(root, repo, rs, qs):
+def machine_block(rs):
+    """EXAM-2 крок 3 (Sol №3): вхід справжньої сесії — не лише стартове. По репо: гілка, фактичний HEAD, стан гейтів (печатка env_check
+    цього дерева, gate_stamp.stamp_code) і машинний рядок старту продукту «народи S<N+1>» — без побічних дій (start_facts start перемотує гілку,
+    тут лише читаємо). EXAM_INJECT=nomachine — блоку нема (зуб). Практика: вхід оцінювання — «raw model inputs exactly as sent» (docs.nvidia.com
+    NeMo Gym «Designing a customer evaluation», 16.12.2026); не беремо справжній вивід start_facts start — він має побічні дії."""
+    if os.environ.get('EXAM_INJECT') == 'nomachine': return ''
+    try: import gate_stamp
+    except Exception: gate_stamp = None
+    out = []
+    for r in rs:
+        name = os.path.basename(r); br = hc.git(r, 'branch', '--show-current') or 'detached'
+        try: c = gate_stamp.stamp_code(r) if gate_stamp else None
+        except Exception: c = None
+        gate = (f'env_check — exit {c} (печатка цього дерева)' if c is not None else 'env_check — печатки цього дерева нема: гейти не перевірено (ревізія ставить прогін фоном)') \
+            if os.path.isfile(os.path.join(r, 'tools', 'env_check.sh')) else 'env_check — нема в репо'
+        out.append(f'── {name} · гілка `{br}` · HEAD `{hc.git(r, "rev-parse", "--short=7", "HEAD")}` · {gate}')
+        f = summ(r)
+        m = re.match(r'^(.+_S)(\d+)_[^/]+\.md$', os.path.basename(f)) if f and not os.path.isdir(os.path.join(r, 'kernel')) else None
+        if m: out.append(f'⚠ перший хід (машина): народи S{int(m[2]) + 1} першим комітом (попереднє — {os.path.relpath(f, r)})')
+    return '\n'.join(out)
+
+def prompt(root, repo, rs, qs, mb=''):
     sm = summ(repo); st = hc.starter(open(sm, encoding='utf-8').read()) or '(стартового нема)'
     q = '\n\n'.join(f'## {n}\n{t}' for n, t in qs)
     return (f"Ти — новий агент. Пам'яті попередньої сесії в тебе НЕМА: є лише репо в теці {root} (теки: {', '.join(os.path.basename(r) for r in rs)}).\n"
             f"Тобі щойно дали це стартове повідомлення:\n\n<<<\n{st.strip()}\n>>>\n\n"
+            + (f"І машинний блок старту (стан знімка на вході — як у справжній сесії; HEAD тут фактичний):\n\n<<<\n{mb}\n>>>\n\n" if mb else '') +
             "Прочитай те, на що воно посилає (самері §0, черга, брифи, журнал рішень — Read · Grep · Glob, абсолютні шляхи), і відповідай на питання нижче. "
             "Відповідай лише з файлів; на кожне твердження — `файл:рядок`. Не вгадуй: не знайшов — так і пиши. Шукай і суперечності між файлами.\n"
             "Формат відповіді — суворо блоки «## 1» … «## 6», у тому ж порядку, без вступу.\n\n"
@@ -307,7 +329,8 @@ def _run_top(root, model, effort, live, dry):
     if effort not in EFFORTS: return f'іспит: effort «{effort}» — не з {EFFORTS}', 2
     rs0 = hc.session_repos(root)
     if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
-    if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)')
+    mb = machine_block(rs0)   # EXAM-2 крок 3: зі справжніх репо (гілка, печатка) — до знімка
+    if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)', mb=mb)
     try: d, rs, sline = snapshot(rs0)
     except RuntimeError as e: return f'іспит: {e}', 1
     try:
@@ -319,13 +342,13 @@ def _run_top(root, model, effort, live, dry):
             if not codex_ok(): return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
         try: krows = key_rows(open(os.path.join(subject(rs0), KEY), encoding='utf-8').read())
         except OSError: krows = None
-        return _run(d, rs, model, effort, sline, krows)
+        return _run(d, rs, model, effort, sline, krows, mb)
     finally: snap_drop(d, rs0)
 
-def _run(root, rs, model, effort, sline, krows=None):
+def _run(root, rs, model, effort, sline, krows=None, mb=''):
     repo = subject(rs)
     qs = questions(); t0 = time.time()
-    ans, meta = run_model(root, prompt(root, repo, rs, qs), model, effort)
+    ans, meta = run_model(root, prompt(root, repo, rs, qs, mb), model, effort)
     k = unclear(ans); ok = complete(ans, qs) and not meta.get('is_error')   # EXAM-2 крок 1: помилка моделі — іспит неповний, не ✓
     km = key_misses(ans, krows) if krows else []
     if ok and k is not None and km: k += len(km)
@@ -494,6 +517,13 @@ def selftest():
     fake(full + '—\n'); out, code = run(d)
     p = open(seen).read() if os.path.exists(seen) else ''
     case('prompt: стартове самері + усі 6 питань + «`файл:рядок`»', 'СТАРТ: AE-Q крок 2' in p and all(f'## {i}' in p for i in range(1, 7)) and '`файл:рядок`' in p)
+    hs = subprocess.run(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=r, capture_output=True, text=True).stdout.strip()
+    case('EXAM-2 крок 3: промпт несе машинний блок старту — гілка, фактичний HEAD, стан гейтів (зуб EXAM_INJECT=nomachine)', 'машинний блок старту' in p and f'HEAD `{hs}`' in p and 'env_check' in p)
+    d2 = tempfile.mkdtemp(prefix='hx2-'); r2 = os.path.join(d2, 'Prod2');   # окрема тека: run(d) бачить усі репо поруч
+    os.makedirs(os.path.join(r2, 'sessions')); subprocess.run(['git', 'init', '-q', r2], capture_output=True)
+    open(os.path.join(r2, 'sessions', 'P_session_summary_S5_T.md'), 'w').write('# S5\n## §0 ВІДКРИТЕ\n- x\n')
+    for c_ in (['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['add', '-A'], ['commit', '-qm', 's5']): subprocess.run(['git', '-C', r2, *c_], capture_output=True)
+    case('EXAM-2 крок 3: продукт із самері S5 → машинний рядок «народи S6» без побічних дій', 'народи S6' in machine_block([r2])); shutil.rmtree(d2, ignore_errors=True)
     case('відповідь у середньому повідомленні, останнє — приписка (прогін 18.11) → береться повна', code == 0)
     case('повна відповідь, блок 6 «—» → «незрозуміло 0», вихід 0, мітка з HEAD', code == 0 and 'незрозуміло 0' in out and state(rs)[:2] == (True, 0))
     case('рівень у рядку «іспит …» і в мітці', 'effort medium' in out and '"effort": "medium"' in open(mark_path()).read())
