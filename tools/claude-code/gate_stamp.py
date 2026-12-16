@@ -25,7 +25,11 @@
 #   правці документів; беремо, але не наосліп: гейти документів і всі небраузерні — щоразу, .md, згаданий у коді читача, — повний прогін.
 #   Межа: ім'я, складене зі змінних, пошук не бачить (прийнятий ризик; ENV_FULL=1 — повний прогін руками).
 # ENVBG-1 крок 1 (Sol-Е №1 · №2, EquipLens S84 16.12.2026): печатка — на дерево, зафіксоване ДО прогону (`begin`), а не на те, що лежить після:
-#   правка продукту чи ядра під час прогону → печатки нема (раніше write хешував дерево в кінці й підписував неперевірене). Запис атомарний
+#   печатка несе дерево `begin`; за прогін змінено те, що гейти могли прочитати (код; .md, чиє ім'я в коді читачів) у продукті чи ядрі →
+#   печатки нема (раніше write хешував дерево в кінці й підписував неперевірене); лише непрочитані .md — печатка на дерево `begin` (агент
+#   пише самері, поки біжить прогін, — печатка не гине). Практика: Bazel не кладе в кеш дію, чий вхід змінився під час неї («impossible …
+#   to tell which version of the file was actually read», bazel 8896d2e · issue #3360, 16.12.2026); не беремо зупинку на будь-яку правку —
+#   Bazel відкинув її, бо люди редагують під час збірки. Запис атомарний
 #   (тимчасовий файл у тій самій теці + os.replace — «atomic operation (this is a POSIX requirement)», docs.python.org os.replace, 16.12.2026).
 #   Придатність печатки щодо ядра — одна `kernel_fit` для quick · prepush · env_stamp (handoff_check): діф від дерева ядра печатки до РОБОЧОГО
 #   дерева ядра (незакомічене теж) — замість kernel_moved на HEAD + окремого kernel_dirty; prepush ядро раніше не звіряв зовсім.
@@ -57,11 +61,28 @@ def begin(repo):
     """Відбиток входів прогону: «дерево продукту:дерево ядра» (робочі, з незакоміченим) — env_check бере ДО прогону, write звіряє в кінці."""
     return f'{work_tree(repo)}:{work_tree(KERN)}'
 
+def moved_during(repo, began, readers):
+    """Що з прочитаного гейтами змінилось за прогін: began «T0:K0» → (T0, K0, None) або (…, причина). Лише .md, яких не читає код, — не причина."""
+    t0, _, k0 = began.partition(':'); t, kt = work_tree(repo), work_tree(KERN)
+    if os.environ.get('GS_INJECT') == 'race': return t, kt, None   # зуб: стара поведінка — печатка на дерево після прогону
+    if t != t0:
+        ch = changed(repo, t0, t)
+        if ch is None: return t0, k0, f'дерево {t0[:7]} недоступне'
+        other = [n for n in ch if not n.endswith('.md')]
+        if other: return t0, k0, 'продукт: ' + ', '.join(other[:3])
+        hit = readers_hit(repo, ch, readers)
+        if hit: return t0, k0, hit
+    km = kernel_moved(k0, kt) if k0 and kt and k0 != kt else None
+    return t0, k0 or kt, km
+
 def write(repo, code, base=None, readers=None, began=None):
-    """Печатка → словник; входи змінились за прогін (began ≠ нинішньому відбитку) → None і печатку не пишемо (стара лишається: вона про інше дерево)."""
-    t, kt = work_tree(repo), work_tree(KERN)
+    """Печатка → словник; за прогін змінилось прочитане гейтами (moved_during) → None, печатку не пишемо (стара лишається: вона про інше дерево)."""
     if began is None: began = os.environ.get('GS_BEGIN') or None
-    if began and began != f'{t}:{kt}' and os.environ.get('GS_INJECT') != 'race': return None
+    rd = list(readers or os.environ.get('GS_READERS', '').split() or ['*.js'])
+    if began:
+        t, kt, why = moved_during(repo, began, rd)
+        if why: print(f'печатки нема: за прогін змінено те, що читають гейти ({why}) — прожени env_check ще раз', file=sys.stderr); return None
+    else: t, kt = work_tree(repo), work_tree(KERN)
     s = {'tree': t, 'code': int(code), 'head': git(repo, 'rev-parse', 'HEAD').stdout.strip(), 'time': int(time.time())}
     kh = git(KERN, 'rev-parse', 'HEAD').stdout.strip()
     if kh: s['kernel'] = kh   # прилади ядра — поза деревом репо: змінилось ядро → швидкого режиму нема (Sol 12.12, п.4)
@@ -298,6 +319,9 @@ def selftest():
             b0 = begin(t3); open(os.path.join(k, 'j.js'), 'w').write('4')
             case('ENVBG-1: правка коду ядра під час прогону → печатки нема', write(t3, 0, began=b0) is None)
             git(k, 'checkout', '-q', '--', 'j.js'); git(t3, 'commit', '-qam', 'B')
+            b0 = begin(t3); open(os.path.join(t3, 's.md'), 'w').write('самері'); open(os.path.join(k, 'N.md'), 'w').write('н'); w = write(t3, 0, began=b0)
+            case('ENVBG-1: за прогін — лише .md, яких не читає код (продукт і ядро) → печатка на дерево до прогону', w and w['tree'] == b0.split(':')[0])
+            os.remove(os.path.join(t3, 's.md')); os.remove(os.path.join(k, 'N.md')); os.remove(stamp_path(t3))
             b0 = begin(t3); w = write(t3, 0, began=b0)
             case('ENVBG-1: входи не змінились → печатка є, без тимчасових файлів (атомарний запис)', w and w['tree'] == b0.split(':')[0]
                  and not [f for f in os.listdir(os.path.dirname(stamp_path(t3))) if f.startswith('.lens-gate-')])
@@ -315,7 +339,7 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['write'] and len(a) >= 3:
         s = write(a[1], a[2], a[3] if len(a) > 3 else None, a[4:] or None)
-        if s is None: print('печатки нема: дерево продукту чи ядра змінилось під час прогону (ENVBG-1) — прожени env_check ще раз'); sys.exit(0)
+        if s is None: sys.exit(0)   # причину write надрукувала
         print(f"печатка env_check: дерево {s['tree'][:7]} · exit {s['code']}" + (f" · швидкий режим (база {s['base'][:7]})" if s.get('base') else '')); sys.exit(0)
     if a[:1] == ['prepush'] and len(a) == 2:
         c, msg = prepush(a[1], sys.stdin.read().splitlines())
