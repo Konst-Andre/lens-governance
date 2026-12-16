@@ -204,14 +204,39 @@ def run_model(root, text, model, effort='medium'):
     full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
     return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
 
-def items6(ans):
-    """Пункти блоку 6 (текстом): None — блоку нема (відповідь неповна); [] — «—»."""
+# EXAM-2 крок 4 (Р5 · Sol №4 · S82-С4): пункт блоку 6 несе мітку стану — `[стан]` (два записи стану розходяться — рахується), `[не певен]`
+#   (рахується: «?» вироку — теж справжній), `[історія]` (давній запис — довідка, поза лічбою), `[не прочитав]` (файл не відкрився — вада
+#   читання, не передачі: S82 Haiku «S73 не вдалося прочитати» йшло знахідкою). Без мітки — рахується (обережно). Дедуп двох моделей — ні:
+#   вирок окремо на модель (ціна — 1–2 повторні рядки вироку; прийнятий ризик, бриф §6). EXAM_INJECT=notag — мітки не розбираємо (зуб).
+#   Практика: SARIF 2.1.0 `kind` — fail · open · review · informational · notApplicable · pass, типове fail; конвертери рахують open і review
+#   як fail, informational — ні (gitlab.com/ignis-build/sarif-converter #39 · docs.rs sarif_rust, 16.12.2026). Беремо будову: без мітки ≡ fail;
+#   не беремо файл SARIF — іспит читає агент, не сканер.
+ASIDE = ('історія', 'не прочитав')
+def _tag(l):
+    if os.environ.get('EXAM_INJECT') == 'notag': return None
+    m = re.match(r'\s*(?:[-*•]|\d+[.)])\s+\**\[(стан|історія|не певен|не прочитав)\]', l, re.I)
+    return m.group(1).lower() if m else None
+
+def _items6_all(ans):
     m = re.search(r'(?ms)^## 6\b[^\n]*\n(.*?)(?=^## \d+\b|\Z)', ans)
     if not m: return None
     L = m.group(1).splitlines(); B = r'\s*(?:[-*•]|\d+[.)])\s+'   # EXAM-2 крок 1 (Sol №1): нумерований список — теж пункти
     it = [l for l in L if re.match(B + r'\S', l) and not re.match(B + r'—\s*$', l) and not re.match(B + r'свідомо пропущено\b', l, re.I)]
     if not it and not any(re.match(r'\s*(?:[-*•]\s+)?(—|свідомо пропущено\b)', l, re.I) for l in L): return None   # ні списку, ні явного «—» — неповний
     return it   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
+
+def items6(ans):
+    """Пункти блоку 6, що рахуються (без `[історія]` · `[не прочитав]`): None — блоку нема (відповідь неповна); [] — «—» чи лише поза лічбою."""
+    it = _items6_all(ans)
+    return None if it is None else [l for l in it if _tag(l) not in ASIDE]
+
+def aside6(ans):
+    """Поза лічбою: {мітка: N} — для рядка іспиту."""
+    out = {}
+    for l in _items6_all(ans) or []:
+        t = _tag(l)
+        if t in ASIDE: out[t] = out.get(t, 0) + 1
+    return out
 
 def unclear(ans):
     it = items6(ans); return None if it is None else len(it)
@@ -353,7 +378,8 @@ def _run(root, rs, model, effort, sline, krows=None, mb=''):
     km = key_misses(ans, krows) if krows else []
     if ok and k is not None and km: k += len(km)
     kt = (' · ключ передачі: ' + (f'пропущено {len(km)} — ' + ' · '.join(km[:4]) if km else f'✓ {len(krows)} з {len(krows)}')) if krows else (' · ключа нема (ⓘ — `.claude/handoff_key.md`)' if krows is None else '')
-    line = (f"іспит {heads_short(rs)} · незрозуміло {k}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
+    ax = aside6(ans); at = (' (поза лічбою: ' + ' · '.join(f'{t} {n}' for t, n in ax.items()) + ')') if ax else ''
+    line = (f"іспит {heads_short(rs)} · незрозуміло {k}{at}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
     open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
@@ -659,6 +685,10 @@ def selftest():
     sd, sr, _ = snapshot([kr_]); hid = not os.path.exists(os.path.join(sr[0], KEY)); snap_drop(sd, [kr_])
     case('ключ: знімок іспиту ховає .claude/handoff_key.md від моделі, оригінал лишається', hid and os.path.exists(os.path.join(kr_, KEY)))
     shutil.rmtree(kd, ignore_errors=True)
+    if inj0 == 'notag': os.environ['EXAM_INJECT'] = 'notag'   # зуб переживає внутрішні EXAM_INJECT selftest
+    t6 = '## 6\n- [стан] черга ⟂ самері · `a.md:1` ⟂ `b.md:2`\n- [історія] S73 «чекає» давнє · `a.md:3`\n- [не прочитав] archive/S73.md не відкрився\n- [не певен] бриф ⟂ черга · `a.md:4`\n'
+    case('EXAM-2 крок 4: [стан] і [не певен] рахуються, [історія] і [не прочитав] — поза лічбою (зуб EXAM_INJECT=notag)', unclear(t6) == 2 and aside6(t6) == {'історія': 1, 'не прочитав': 1})
+    case('EXAM-2 крок 4: лише [історія] → 0 пунктів, не «іспит неповний»', unclear('## 6\n- [історія] давнє · `a.md:3`\n') == 0)
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':
