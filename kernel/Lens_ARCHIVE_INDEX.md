@@ -258,6 +258,7 @@ archive/
 - `Lens_kernel_BRIEF_BRIEF-1_closed.md` · 19.10.2026 · Lens governance · закритий бриф `BRIEF-1` (бриф — коли і який: звідки шаблон, польова перевірка) — AE S94
 - `Lens_kernel_BRIEF_BRIEF-2_closed.md` · 19.10.2026 · Lens governance · закритий бриф `BRIEF-2` (бриф не протухає: `brief-guard`, `handoff_check` (8)/(9), розпил брифів ядра) — AE S94
 - `Lens_kernel_BRIEF_DOC-1_closed.md` · 19.10.2026 · Lens governance · закритий бриф `DOC-1` (здоров'я документів під Claude Code: `doc_health`, G6 знято, зроблено 10.10) — розпил `Lens_kernel_BRIEFS.md`, AE S94
+- `Lens_kernel_BRIEF_ENVBG-1_closed.md` · 16.12.2026 · Lens governance · закритий бриф `ENVBG-1` (ревізія не вбиває `env_check` — черга `gate_stamp.py job`; печатка на дерево до прогону; крок 4 → `ENVBG-2` «Відкладено»)
 
 ### Стенди — виїхали з ядра
 
