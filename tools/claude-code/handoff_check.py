@@ -1331,7 +1331,9 @@ def selftest():
     open(os.path.join(re_, 'tools/env_check.sh'), 'w').write('echo "база: ok"\necho "⚠ примірка: стара"\necho "гейт: ✓ 5 · ✗ 0"\necho "✗ примірка: стан поза SHOTS §5"\necho "дані: ✗ 2 у гейті"\n')
     e1 = env_lines([re_]); rslow = mk_nl(good_nl); os.makedirs(os.path.join(rslow, 'tools'), exist_ok=True)
     open(os.path.join(rslow, 'tools/env_check.sh'), 'w').write('sleep 5\necho "✗ пізно"\n'); t_ = time.time(); e2 = env_lines([rslow], 1); dt = time.time() - t_
-    time.sleep(5); e2b = env_lines([rslow], 1)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія
+    import gate_stamp as _gs; _rc = _gs.job_paths(rslow)[2]; _t = time.time()
+    while not os.path.exists(_rc) and time.time() - _t < 30: time.sleep(0.2)   # не фіксований сон: під навантаженням (усі selftest разом) 5 с не вистачало — плаваючий
+    e2b = env_lines([rslow], 1)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія
     rro = mk_nl(good_nl); os.makedirs(os.path.join(rro, 'tools'), exist_ok=True); open(os.path.join(rro, 'tools/env_check.sh'), 'w').write('echo "✗ чуже"\n'); open(os.path.join(rro, '.git/lens-readonly'), 'w').write('')
     sh(re_, 'git', 'add', '-A'); sh(re_, 'git', 'commit', '-qm', 'env\n\nClaude-Session: https://claude.ai/code/session_T')
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev16'); t16, b16 = revision(os.path.dirname(re_))
