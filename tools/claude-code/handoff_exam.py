@@ -64,6 +64,19 @@ PRICE = {'gpt-6-luna': (.10, .01, .50, 2.5, .25, 12.5), 'gpt-6.1-terra': (1, .05
 def codex_ok():
     return bool(shutil.which('codex')) and os.path.isfile(os.path.expanduser('~/.codex/auth.json')) and os.environ.get('LENS_EXAM_CODEX') != '0'
 
+# S86 (Konst EquipLens 18.12.2026, 💡 «сторож Terra» — «так з підсиленням»): іспит удвох стереже прилад, не пам'ять агента.
+#   DUO доступна (codex_ok) і на HEAD не складала → печатки нема («terra: не складала»); `run` без --model — Haiku, тоді DUO.
+#   Відпаде Terra — НЕ блокує (Konst: може не продовжити підписку GPT): нема codex чи входу → ⓘ «недоступна», печатка за Haiku;
+#   вхід є, але `codex exec` упав (підписка, ліміт, мережа, стеля) → мітка DUO «недоступна: <причина з виводу>» на цьому HEAD, печатка за Haiku.
+#   Позначку пише лише прилад з виводу справжнього збою — агент її не ставить. Не продовжив підписку — видали CODEX_AUTH_JSON_B64: входу нема → лише Haiku.
+#   Практика: GitHub — neutral / skipped проходять обов'язкову перевірку й видні окремо; неподана — блокує (docs.github.com status checks, 18.12.2026).
+#   LENS_EXAM_DUO=0|1 — перемикач для selftest (off — сторож вимкнено, давні кейси). Зуб EXAM_INJECT=solo — стара поведінка (Terra не вимагається).
+DUO = 'terra'
+
+def duo_ok():
+    v = os.environ.get('LENS_EXAM_DUO')
+    return v == '1' if v in ('0', '1') else codex_ok()
+
 def who(model):
     """Ім'я мітки моделі: '' — основна (Claude), 'terra' / 'luna' / 'sol' — Codex."""
     m = (model or '').lower()
@@ -548,6 +561,9 @@ def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     ax = aside6(ans); at = (' (поза лічбою: ' + ' · '.join(f'{t} {n}' for t, n in ax.items()) + ')') if ax else ''
     line = (f"іспит {heads_short(rs)} · незрозуміло {k}{at}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
     rmeta = dict(round=rid, q=qhash(), ans=ahash(ans)) if rid else {}   # крок 5: мітка знає свій раунд і хеш відповіді
+    if who(model) and meta.get('is_error'):   # S86: збій codex — Terra недоступна на цьому HEAD, печатку не блокує (причина — з виводу)
+        why_ = ' '.join(str(meta.get('error') or 'код виходу ≠ 0').split())[-120:]
+        line = f'іспит {heads_short(rs)} · недоступна: {why_}'; rmeta['unavailable'] = True
     if sline.startswith('знімок: нема (--live'): rmeta['live'] = True; line += ' · --live: діагностичний, поза печаткою'   # крок 6
     open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort, **rmeta), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
@@ -726,8 +742,18 @@ def state(rs):
         os.environ['LENS_EXAM_WHO'] = ''; on, k, line = _state1(rs)
         for name in CODEX:
             os.environ['LENS_EXAM_WHO'] = name
-            if not os.path.exists(mark_path()): continue
-            o2, k2, l2 = _state1(rs)
+            ex = os.path.exists(mark_path())
+            o2, k2, l2 = _state1(rs) if ex else (False, None, '')
+            if name == DUO and os.environ.get('EXAM_INJECT') != 'solo' and os.environ.get('LENS_EXAM_DUO') != 'off':   # S86: сторож удвох; без Terra — не блокує
+                try: mm = _meta(open(mark_path(), encoding='utf-8').read().split('\n')) if ex else {}
+                except OSError: mm = {}
+                if o2 and mm.get('unavailable'):
+                    er = ' '.join(str(mm.get('error') or 'збій codex').split())[-80:]
+                    line += f' · {name}: недоступна на цьому HEAD ({er}) — печатка за Haiku'; continue
+                if not o2:
+                    if duo_ok(): k = None; line += f' · {name}: не складала на цьому HEAD — `handoff_exam.py run` (без --model — удвох)'
+                    else: line += f' · ⓘ {name}: недоступна (нема codex чи входу) — лише Haiku'
+                    continue
             if not o2: continue
             k = None if k is None or k2 is None else k + k2
             line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
@@ -773,6 +799,7 @@ def selftest():
     bad = n = 0; inj0 = os.environ.get('EXAM_INJECT')   # зуб keyblind переживає внутрішні EXAM_INJECT selftest
     def case(name, ok):
         nonlocal bad, n; n += 1; print(('✓ ' if ok else '✗ ') + name); bad += not ok
+    duo0 = os.environ.get('LENS_EXAM_DUO'); os.environ['LENS_EXAM_DUO'] = 'off'   # S86: давні кейси — без сторожа удвох (у контейнері codex може бути); свої кейси нижче
     os.environ['LENS_EXAM_ROUNDS'] = '999'   # крок 8: бюджет раундів — свій кейс нижче; решта selftest ганяє десятки раундів
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
     sh = lambda *c: subprocess.run(c, cwd=r, check=True, capture_output=True)
@@ -899,6 +926,21 @@ def selftest():
     os.environ['LENS_EXAM_CODEX'] = '0'; nc = codex_ok(); os.environ.pop('LENS_EXAM_CODEX')
     case('LENS_EXAM_CODEX=0 (чи нема codex / входу) → codex_ok False — лише Haiku', nc is False and who('terra') == 'terra' and who('haiku') == '' and who('gpt-6.1-terra') == 'terra')
     os.remove(tp); os.path.exists(tp + '.false.jsonl') and os.remove(tp + '.false.jsonl'); os.remove(mark_path())
+    # S86: сторож удвох — Terra доступна й не складала → печатки нема; недоступна чи впала → не блокує (Konst 18.12)
+    inj_s = inj0 == 'solo'; os.environ.pop('EXAM_INJECT', None) if inj_s else None   # зуб — зі старту selftest (давні кейси прибирають EXAM_INJECT)
+    fake(full + '—\n'); run(d)
+    os.environ['LENS_EXAM_DUO'] = '1'; inj_s and os.environ.__setitem__('EXAM_INJECT', 'solo'); sa = state(rs); os.environ.pop('EXAM_INJECT', None)
+    case('S86 удвох: Terra доступна, на HEAD не складала → печатки нема, «terra: не складала» (зуб EXAM_INJECT=solo)', sa[1] is None and 'terra: не складала' in sa[2] and not sa[2].startswith('іспит ✓'))
+    os.environ['LENS_EXAM_DUO'] = '0'; sb = state(rs)
+    case('S86 удвох: Terra недоступна (нема codex чи входу) → печатка за Haiku, ⓘ «недоступна»', sb[1] == 0 and sb[2].startswith('іспит ✓') and 'terra: недоступна (нема codex' in sb[2])
+    os.environ['LENS_EXAM_DUO'] = '1'; cmd0 = os.environ.pop('LENS_EXAM_CMD', None); bad_cx = os.path.join(d, 'cxfail.py')
+    open(bad_cx, 'w').write("import sys\nsys.stdin.read()\nsys.stderr.write('ERROR: 401 Unauthorized: subscription inactive\\n')\nsys.exit(1)\n")
+    os.environ['LENS_EXAM_CODEX_CMD'] = f'{sys.executable} {bad_cx}'; oc, cc = run(d, model='terra'); os.environ.pop('LENS_EXAM_CODEX_CMD')
+    if cmd0: os.environ['LENS_EXAM_CMD'] = cmd0
+    sc = state(rs)
+    case('S86 удвох: вхід є, codex упав (401) → мітка Terra «недоступна» з причиною, печатка за Haiku', sc[1] == 0 and sc[2].startswith('іспит ✓') and 'terra: недоступна на цьому HEAD' in sc[2] and '401' in sc[2])
+    os.environ['LENS_EXAM_WHO'] = 'terra'; os.path.exists(mark_path()) and os.remove(mark_path()); os.environ.pop('LENS_EXAM_WHO')
+    os.environ['LENS_EXAM_DUO'] = 'off'; os.remove(mark_path()); inj_s and os.environ.__setitem__('EXAM_INJECT', 'solo')
     # EXAM-2 крок 5: запис раунду — спільний знімок на закріплених SHA, ID, хеш питань; поки виклик іде — печатки нема; вирок — до раунду й хешу відповіді
     if inj0 == 'round': os.environ['EXAM_INJECT'] = 'round'
     if os.path.exists(round_path()): os.remove(round_path())
@@ -1045,6 +1087,8 @@ def selftest():
     t6 = '## 6\n- [стан] черга ⟂ самері · `a.md:1` ⟂ `b.md:2`\n- [історія] S73 «чекає» давнє · `a.md:3`\n- [не прочитав] archive/S73.md не відкрився\n- [не певен] бриф ⟂ черга · `a.md:4`\n'
     case('EXAM-2 крок 4: [стан] і [не певен] рахуються, [історія] і [не прочитав] — поза лічбою (зуб EXAM_INJECT=notag)', unclear(t6) == 2 and aside6(t6) == {'історія': 1, 'не прочитав': 1})
     case('EXAM-2 крок 4: лише [історія] → 0 пунктів, не «іспит неповний»', unclear('## 6\n- [історія] давнє · `a.md:3`\n') == 0)
+    if duo0 is None: os.environ.pop('LENS_EXAM_DUO', None)
+    else: os.environ['LENS_EXAM_DUO'] = duo0
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':
@@ -1063,6 +1107,9 @@ if __name__ == '__main__':
         why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
+        if '--model' not in a and '--dry-run' not in a and '--live' not in a:   # S86: без --model — удвох (Haiku, тоді Terra в тому ж раунді)
+            if duo_ok(): o2, c2 = run(rest[0] if rest else '/home/user', DUO, effort, why=why); out += f'\n\n═══ {DUO} ═══\n' + o2; code = max(code, c2)
+            else: out += f'\nⓘ {DUO}: недоступна (нема codex чи входу) — іспит лише Haiku'
         if rounds(): out += '\n' + cost_line()
         print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
