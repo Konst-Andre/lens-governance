@@ -91,7 +91,7 @@ def write(repo, code, base=None, readers=None, began=None):
     if base: s['base'] = base
     if readers: s['readers'] = list(readers)
     g = os.environ.get('GS_GATES')   # S85 (💡 Konst «приймаю з підсиленням» 17.12): код самих гейтів окремо від реєстру власників ⚠ (warn_owner)
-    if g not in (None, ''): s['gates'] = int(g)
+    if g and g.strip().isdigit(): s['gates'] = int(g)   # аудит Sonnet S85 №3: нечислове — поля нема (як стара печатка), не падіння
     sp = stamp_path(repo); fd, tmp = tempfile.mkstemp(dir=os.path.dirname(sp), prefix='.lens-gate-')
     with os.fdopen(fd, 'w') as f: json.dump(s, f)
     os.replace(tmp, sp)
@@ -336,6 +336,7 @@ def selftest():
         case('S85: червона лише реєстром → push у main ✗ (деплой суворий)', push() == 1)
         os.environ['GS_GATES'] = '1'; write(r, 1); case('S85: гейти червоні (gates 1) → швидкий ✗', quick(r, ['*.js'])[0] is None)
         os.environ.pop('GS_GATES'); write(r, 1); case('S85: стара печатка без gates → швидкий ✗ (як було)', quick(r, ['*.js'])[0] is None)
+        os.environ['GS_GATES'] = 'x'; w = write(r, 1); os.environ.pop('GS_GATES'); case('S85 (аудит №3): нечисловий GS_GATES → печатка без gates, не падіння', w is not None and 'gates' not in w)
         case('рядок JS з "a # b" і читанням далі → читач видно (зуб Sol п.3)', 'v.md' in uncommented("t = 'a # b'; read('v.md')", '.js'))
         case('база зникла (diff не вдався) → None, не порожній список (зуб Sol п.5)', changed(r, '1' * 40, 'HEAD') is None)
         open(os.path.join(r, 'нотатка.md'), 'w').write('к'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'k')
