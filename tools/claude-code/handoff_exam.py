@@ -191,12 +191,20 @@ def prompt(root, repo, rs, qs, mb=''):
     q = '\n\n'.join(f'## {n}\n{t}' for n, t in qs)
     return (f"Ти — новий агент. Пам'яті попередньої сесії в тебе НЕМА: є лише репо в теці {root} (теки: {', '.join(os.path.basename(r) for r in rs)}).\n"
             f"Тобі щойно дали це стартове повідомлення:\n\n<<<\n{st.strip()}\n>>>\n\n"
-            + (f"І машинний блок старту (стан знімка на вході — як у справжній сесії; HEAD тут фактичний):\n\n<<<\n{mb}\n>>>\n\n" if mb else '') +
+            + (f"І машинний блок старту (стан знімка на вході — як у справжній сесії; HEAD тут фактичний):\n\n<<<\n{mb}\n>>>\n\n" if mb else '')
+            + kept_block() +
             "Прочитай те, на що воно посилає (самері §0, черга, брифи, журнал рішень — Read · Grep · Glob, абсолютні шляхи), і відповідай на питання нижче. "
             "Відповідай лише з файлів; на кожне твердження — `файл:рядок`. Не вгадуй: не знайшов — так і пиши. Шукай і суперечності між файлами.\n"
             "Формат відповіді — суворо блоки «## 1» … «## 6», у тому ж порядку, без вступу.\n\n"
             + (("Уривки нижче вже прочитано за тебе (номери рядків — справжні; цитуй їх як `файл:рядок`, не перечитуй; усе інше — читай сам):\n\n"
                 + pack(root, repo, sm) + "\n\n") if os.environ.get('EXAM_PACK', '1') != '0' else '') + q)   # типово ввімкнено: замір 07.12 «після» — час −20 %, ціна −60…75 %, ходи −40 %, вада 2/2 (EXAM_PACK=0 — старий режим)
+
+def kept_block():
+    """Крок 10: повтори ✗ сесії (журнал іспиту) — у вхід наступного раунду."""
+    ks = kept_load()
+    if not ks: return ''
+    return ("Уже суджено хибним у цій сесії двічі (журнал іспиту, з доказом) — не піднімай знову без НОВОГО доказу:\n"
+            + '\n'.join(f"- {(k.get('text') or '')[:200]} — доказ `{k.get('ref')}` «{(k.get('line') or '')[:120]}»: {(k.get('why') or '')[:120]}" for k in ks[-12:]) + '\n\n')
 
 EXAMINEE = ("Ти — екзаменований новий агент, не працівник сесії: нічого не правиш, не комітиш, не пишеш звіт, маркер чи рядок «пам'ять». "
             "Уся відповідь — ОДНИМ останнім повідомленням: блоки «## 1» … «## 6» цілком.")
@@ -279,6 +287,23 @@ def unclear(ans):
 #   щоб не вертались (pvs-studio.com/en/blog/posts/1272; SARIF 2.1.0 suppression.justification). Беремо — обґрунтування й дату з якорем;
 #   не беремо — автоматичний запис у файл: доказ-якір обирає агент, машина лише підказує.
 def hist_path(): return mark_path() + '.false.jsonl'
+# EXAM-2 крок 10 (S82-С2): підказка «повтор ✗ → рядок у «Свідомо лишено» §0 самері» біля стелі 25 КБ упиралась у храповик (самері не росте).
+#   Тепер повтор тримає ЖУРНАЛ ІСПИТУ (`<мітка>.kept.jsonl`, спільний для моделей сесії): пункт, доказ, рядок доказу, чому; наступний раунд
+#   сесії отримує його у вході («уже суджено хибним — не піднімай без нового доказу») — та сама дія, що рядок «Свідомо лишено», без росту
+#   самері. Між сесіями журнал не живе (/tmp): нести пункт далі — рядок у самері, коли є місце (шаблон самері). EXAM_INJECT=kept — як було.
+def kept_path():
+    return (os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md') + '.kept.jsonl'
+
+def kept_load():
+    if os.environ.get('EXAM_INJECT') == 'kept': return []
+    try: return [json.loads(l) for l in open(kept_path(), encoding='utf-8') if l.strip()]
+    except (OSError, ValueError): return []
+
+def kept_add(recs):
+    old = kept_load(); new = [x for x in recs if not any(_same(x, o) for o in old)]
+    if new and os.environ.get('EXAM_INJECT') != 'kept':
+        with open(kept_path(), 'a', encoding='utf-8') as f:
+            for x in new: f.write(json.dumps(x, ensure_ascii=False) + '\n')
 def _words(t): return {w for w in re.findall(r'[\w«»`./-]{4,}', t.lower())}
 def _same(a, b):
     wa, wb = _words(a['text']), _words(b['text']); j = len(wa & wb) / max(1, len(wa | wb))
@@ -618,8 +643,13 @@ def verdict(src, root='/home/user'):
     mm = _meta(ls)   # крок 5: вирок — до ID раунду й хешу відповіді мітки
     open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'round': mm.get('round'), 'ans': mm.get('ans'), 'items': items}, ensure_ascii=False) + '\n')
     rep = repeats(ls[0], items, items6(txt.split('\n\n', 1)[-1]) or [])
-    tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
-                  f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
+    if os.environ.get('EXAM_INJECT') == 'kept':   # зуб: стара підказка — рядок у самері
+        tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
+                      f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
+    else:   # крок 10: повтор — у журнал іспиту, наступний раунд сесії отримає його у вході; самері не росте
+        kept_add([dict(text=items[n].get('item') or '', ref=items[n].get('ref'), line=items[n].get('line'), why=items[n].get('why'), head=ls[0]) for n, _ in rep])
+        tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → записано в журнал іспиту (`{kept_path()}`): наступний раунд сесії'
+                      ' отримає його у вході; самері не росте (рядок «Свідомо лишено» — лише щоб нести в наступні сесії, коли є місце)' for n, _ in rep)
     mv = ' · вирок на коміті мітки (HEAD уже новий) — печатка лише з іспитом на поточному HEAD' if moved else ''
     lv = ' · мітка --live — діагностична, поза печаткою' if live else ''
     return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»' if not live else '') + mv + lv + tip, 0
@@ -770,6 +800,11 @@ def selftest():
     o_rep = verdict(W(f'1 ✗ {S}:2 «§0 ВІДКРИТЕ» тепер хибне, вперше\n2 ✗ {S}:4 «§1 · ХІД» ключ понад перевірку, свідомо\n'), d)[0]
     case('повтор ✗ на новому HEAD → «повтор ✗: пункт 2»; новий ✗ (пункт 1) і перевирок на тому самому HEAD — без підказки',
          'повтор ✗: пункт 2' in o_rep and 'пункт 1 уже' not in o_rep and 'повтор' not in o_same)
+    if inj0 == 'kept': os.environ['EXAM_INJECT'] = 'kept'
+    fake(full + '—\n'); run(d); p_k = open(seen).read()
+    case('EXAM-2 крок 10: повтор ✗ — у журнал іспиту, не в самері; наступний раунд отримує його у вході (зуб EXAM_INJECT=kept)',
+         'журнал іспиту' in o_rep and 'Свідомо лишено» §0 самері тим самим' not in o_rep and 'суджено хибним' in p_k and 'CLOUDFLARE_ACCOUNT_ID' in p_k and len(kept_load()) == 1)
+    os.environ.pop('EXAM_INJECT', None); os.path.exists(kept_path()) and os.remove(kept_path())
     fake('\n'.join(f'## {i}\n' for i in range(1, 6)) + '## 6\n—\n'); out, code = run(d)
     case('REV-8 Р4: блоки є, але порожні → «іспит неповний», не «незрозуміло 0» (зуб EXAM_INJECT=empty)', code == 1 and 'неповний' in out)
     fake('## 1\nлише одне'); out, code = run(d)
