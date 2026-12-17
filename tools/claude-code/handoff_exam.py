@@ -602,6 +602,17 @@ def _ref_text(ref, root, rs, mark='', live=False):
 def _ref_ok(ref, root, rs, mark=''): return _ref_text(ref, root, rs, mark)[0] is not None
 
 _NORM = lambda t: re.sub(r'\s+', ' ', re.sub(r'[`*_]', '', t)).strip().lower()
+def guill(s):
+    """EXAM-2 крок 11 (S82-С3): цитати «…» до ПАРНОЇ дужки — «Меню «···» у шапці» дає і зовнішню, і внутрішню (стара `«([^«»]+)»` бачила
+    лише «···» — 3 знаки, і вирок з правильною цитатою відкидався). Той самий розбір, що якір «Свідомо лишено» (handoff_check.kept_anchor).
+    EXAM_INJECT=flatq — старий розбір (зуб)."""
+    if os.environ.get('EXAM_INJECT') == 'flatq': return re.findall(r'«([^«»]+)»', s)
+    out, st = [], []
+    for i, ch in enumerate(s):
+        if ch == '«': st.append(i)
+        elif ch == '»' and st: a = st.pop(); out.append(s[a + 1:i])
+    return out
+
 def quoted(why, line):
     """REV-8 Р4 (Sonnet B6 ⟂ Sol 3): ✗ іспиту — з цитатою: у «чому» є «…» — підрядок рядка доказу, ≥ min(6, довжина рядка) знаків.
     Без цього «справжніх 0 з K» отримувалось без звірки — посилання на будь-який наявний рядок.
@@ -610,7 +621,7 @@ def quoted(why, line):
     Лише для ✗: ✓ і «?» лічаться справжніми — хибний ✓ не дає печатки."""
     ln = _NORM(line)
     if not ln: return True   # рядок — сама розмітка (```, ---): цитувати нічого
-    return any(len(q) >= min(6, len(ln)) and q in ln for q in (_NORM(x) for x in re.findall(r'«([^«»]+)»', why)) if q)
+    return any(len(q) >= min(6, len(ln)) and q in ln for q in (_NORM(x) for x in guill(why)) if q)
 
 def verdict(src, root='/home/user'):
     """Вирок агента на кожен пункт блоку 6 мітки (той самий HEAD) → дописується в мітку. → (рядок, код)."""
@@ -790,6 +801,10 @@ def selftest():
     case('вирок: «?» не певен → рахується справжнім, не ✓', verdict(W(f'1 ? не певен, чи стан\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[:2] == (True, 1))
     case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2] == 'іспит · справжніх 1 з 2')
     case('REV-8 Р4: ✗ з вигаданою цитатою → не прийнято (зуб EXAM_INJECT=quote)', verdict(W(f'1 ✗ {S}:2 «стан закрито» рядок історії\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 1)
+    if inj0 == 'flatq': os.environ['EXAM_INJECT'] = 'flatq'
+    q11 = quoted('«Меню «···» у шапці» — історія, не стан', 'Меню «···» у шапці — три крапки, S40') and not quoted('«Меню «···» у ніжці»', 'Меню «···» у шапці — три крапки')
+    case('EXAM-2 крок 11: цитата з вкладеними «…» розбирається до парної дужки — правильна приймається, вигадана ні (зуб EXAM_INJECT=flatq)', q11 and guill('а «б «в» г» д') == ['в', 'б «в» г'])
+    os.environ.pop('EXAM_INJECT', None)
     # повтор хибного між раундами: той самий ✗ на новому HEAD → підказка; інший пункт — тиша; той самий HEAD (перевирок) — тиша
     if os.path.exists(hist_path()): os.remove(hist_path())
     two = full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» ключ CLOUDFLARE_ACCOUNT_ID понад перевірку · `a.md:2`\n'
