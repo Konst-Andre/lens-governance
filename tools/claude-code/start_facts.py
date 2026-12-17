@@ -37,6 +37,11 @@ def codex_ok():
     try:
         sys.path.insert(0, str(KERNEL / 'tools/claude-code')); import handoff_exam; return handoff_exam.codex_ok()
     except Exception: return False
+def codex_coming():
+    """Codex ще ставиться, а вхід уже є (змінна CODEX_AUTH_JSON_B64 чи auth.json): EquipLens S85 17.12 — хук продукту поставив codex о 10:06:08,
+    старт дивився о ≈10:05 (чекав ≤ 60 с) → Terra не стартувала, хоча вхід був (пропуск Konst). Тоді Terra чекає codex, як чекає входу."""
+    return not shutil.which('codex') and bool(os.environ.get('CODEX_AUTH_JSON_B64') or os.path.isfile(os.path.expanduser('~/.codex/auth.json')))
+
 LOGIN_WAIT = 900   # с: скільки Terra чекає входу Konst — код пристрою живе 15 хв (developers.openai.com/codex/auth · сторонні гайди, 15.12.2026)
 
 def codex_login_line(launch=True):
@@ -251,7 +256,7 @@ def _start(root, launch=True, login=False):
         if log.exists():   # №6: замок — іспит цієї сесії вже запущено
             return out + [f'ⓘ іспит цієї сесії вже запущено — {log}; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
         duo = codex_ok()   # S82 (Konst 15.12: «Хаукі разом з Терою»): є codex і вхід — Terra другою, своя мітка; нема — лише Haiku, без шуму
-        wait = not duo and login   # вхід видано на старті — Terra чекає входу Konst до LOGIN_WAIT с, знімок HEAD — зараз
+        wait = not duo and (login or codex_coming())   # вхід видано на старті чи codex ще ставиться (S85) — Terra чекає до LOGIN_WAIT с, знімок HEAD — зараз
         if launch:
             subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
@@ -356,6 +361,11 @@ def selftest():
             try: out = start(Path(td, 'root'), launch=False)
             finally: codex_ok = _ck
             t('S82 вхід: вхід уже є — рядка входу нема, terra без очікування', not any('ВХІД CODEX' in l for l in out) and not any('чекає входу' in l for l in out))
+            global codex_coming; _cc = codex_coming; codex_ok = lambda: False; codex_coming = lambda: os.environ.get('START_INJECT') != 'nocoming'
+            os.environ['LENS_CODEX_LOGIN'] = '0'
+            try: out = start(Path(td, 'root'), launch=False)
+            finally: codex_ok = _ck; codex_coming = _cc; os.environ.pop('LENS_CODEX_LOGIN')
+            t('S85: codex ще ставиться, вхід зі змінної є — terra чекає (не лише Haiku)', any('запущено машиною' in l and '+ terra (' in l and 'чекає' in l for l in out))
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_AAA'
             out = start(Path(td, 'root'), launch=False)
             t('та сама сесія (resume) — ні народження, ні іспиту', not any('народи' in l or 'іспит' in l for l in out))
