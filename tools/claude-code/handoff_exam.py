@@ -7,7 +7,7 @@
 # Світ: I-PASS — приймальник переказує сам (UCSF, 2012; 18.11.2026); «Handoff Debt» — ціну передачі міряє наступник (arXiv 2606.02875, 06.2026).
 #   `claude -p`: --allowedTools лише схвалює, НЕ обмежує — тому ще --permission-mode dontAsk (решту відхиляє) і --disallowedTools;
 #   --max-budget-usd — стеля (оцінка клієнта, може перейти — запас); total_cost_usd у JSON (code.claude.com/docs/en/headless · best-practices, 18.11.2026).
-# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--wait-login <с>] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
+# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--wait-login <с>] [--new-round] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
 #          python3 tools/claude-code/handoff_exam.py state [<корінь>]                         → рядок стану мітки (на HEAD? незрозуміло K)
 #          python3 tools/claude-code/handoff_exam.py selftest                                 → зуби на підставній моделі (LENS_EXAM_CMD), без витрат
 # Вихід:   run — 0, якщо відповіді повні (6 блоків); 1 — модель не відповіла чи формат зламано. Оцінку «правда з репо» робить агент таблицею.
@@ -138,7 +138,7 @@ def pack(root, repo, sm, cap=14000):
     return t[:cap] + ('\n…(обрізано — решту читай сам)' if len(t) > cap else '')
 
 
-def machine_block(rs):
+def machine_block(rs, pins=None):
     """EXAM-2 крок 3 (Sol №3): вхід справжньої сесії — не лише стартове. По репо: гілка, фактичний HEAD, стан гейтів (печатка env_check
     цього дерева, gate_stamp.stamp_code) і машинний рядок старту продукту «народи S<N+1>» — без побічних дій (start_facts start перемотує гілку,
     тут лише читаємо). EXAM_INJECT=nomachine — блоку нема (зуб). Практика: вхід оцінювання — «raw model inputs exactly as sent» (docs.nvidia.com
@@ -153,7 +153,8 @@ def machine_block(rs):
         except Exception: c = None
         gate = (f'env_check — exit {c} (печатка цього дерева)' if c is not None else 'env_check — печатки цього дерева нема: гейти не перевірено (ревізія ставить прогін фоном)') \
             if os.path.isfile(os.path.join(r, 'tools', 'env_check.sh')) else 'env_check — нема в репо'
-        out.append(f'── {name} · гілка `{br}` · HEAD `{hc.git(r, "rev-parse", "--short=7", "HEAD")}` · {gate}')
+        h7 = ((pins or {}).get(name) or '')[:7] or hc.git(r, "rev-parse", "--short=7", "HEAD")   # крок 5: HEAD знімка раунду
+        out.append(f'── {name} · гілка `{br}` · HEAD `{h7}` · {gate}')
         f = summ(r)
         m = re.match(r'^(.+_S)(\d+)_[^/]+\.md$', os.path.basename(f)) if f and not os.path.isdir(os.path.join(r, 'kernel')) else None
         if m: out.append(f'⚠ перший хід (машина): народи S{int(m[2]) + 1} першим комітом (попереднє — {os.path.relpath(f, r)})')
@@ -321,13 +322,13 @@ def key_misses(ans, rows):
     return [f'«{x}» ({st} → відповідь {KEY_Q[st]})' for x, st in rows
             if not any(a.strip().lower() in b.get(KEY_Q[st], '').lower() for a in x.split(';') if a.strip())]
 
-def snapshot(rs):
-    """→ (тека знімка, [репо знімка], рядок «знімок: …»). Лише закомічене: worktree --detach на HEAD кожного репо, теки поруч."""
+def snapshot(rs, pins=None):
+    """→ (тека знімка, [репо знімка], рядок «знімок: …»). Лише закомічене: worktree --detach на HEAD кожного репо (pins — закріплені SHA раунду), теки поруч."""
     _snap_sweep(rs)
     d = tempfile.mkdtemp(prefix='exam-', dir='/tmp'); out = []
     for r in rs:
         w = os.path.join(d, os.path.basename(r))
-        p = subprocess.run(['git', '-C', r, 'worktree', 'add', '--detach', w, 'HEAD'], capture_output=True, text=True)
+        p = subprocess.run(['git', '-C', r, 'worktree', 'add', '--detach', w, (pins or {}).get(os.path.basename(r)) or 'HEAD'], capture_output=True, text=True)
         if p.returncode: snap_drop(d, rs); raise RuntimeError(f'знімок {os.path.basename(r)}: {p.stderr.strip()[-200:]}')
         out.append(w)
         kf = os.path.join(w, KEY)
@@ -343,34 +344,116 @@ def snap_drop(d, rs):
         subprocess.run(['git', '-C', r, 'worktree', 'prune'], capture_output=True)
     shutil.rmtree(d, ignore_errors=True)
 
-def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False):
+# EXAM-2 крок 5 (Р4 · Sol №5): ЗАПИС РАУНДУ. Haiku і Terra — два фонові процеси (start_facts), кожен брав свій `worktree add HEAD`:
+#   між ними міг лягти коміт (народження самері) — і стан зеленів від Haiku, поки Terra ще йшла. Тепер раунд — один запис поруч з міткою
+#   (`<мітка>.round.json`): ID, закріплені SHA кожного репо, хеш питань, стан кожного виклику (йде · чекає входу · готово · помилка · пропущено)
+#   і хеш відповіді. Друга модель приєднується до раунду (той самий HEAD — завжди; інший — лише в перші ROUND_JOIN с, тобто запуск разом)
+#   і бере знімок на ЗАКРІПЛЕНИХ SHA — той самий для всіх. Поки виклик раунду йде — печатки нема (результати публікуються разом).
+#   Вирок прив'язано до ID раунду й хешу відповіді мітки. `--new-round` — новий раунд примусово. EXAM_INJECT=round — без раунду (зуб).
+#   Практика (17.12.2026): прогін оцінювання — незмінний знімок вхідних даних з ID і хешем, результати моделей — до одного ID
+#   (MLflow «Evaluation datasets»: dataset digest; lm-evaluation-harness `--log_samples` — хеш кожного запиту). Беремо ID + хеш +
+#   закріплений коміт; не беремо спільну теку worktree на два процеси — потрібен лічильник посилань, а SHA дає той самий вміст.
+ROUND_JOIN = 60      # с: «запущено разом» — start_facts пускає обидві моделі за долі секунди; агент за 60 с не виправить і не закомітить
+ROUND_STALE = 1000   # с понад очікування входу: стеля прогону 880–900 с — виклик довше «йде» вже впав
+
+def round_path():
+    b = os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md'
+    return b + '.round.json'
+
+def qhash(path=QFILE):
+    import hashlib; return hashlib.sha256(open(path, 'rb').read()).hexdigest()[:12]
+
+def ahash(ans):
+    import hashlib; return hashlib.sha256((ans or '').strip().encode('utf-8')).hexdigest()[:12]
+
+def _rounds_rw(fn):
+    """Прочитати → fn(rounds) → записати, під замком (два процеси раунду пишуть одночасно)."""
+    import fcntl
+    p = round_path()
+    with open(p + '.lock', 'w') as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try: rd = json.load(open(p, encoding='utf-8'))
+        except (OSError, ValueError): rd = []
+        out = fn(rd)
+        tmp = p + '.tmp'; json.dump(rd, open(tmp, 'w', encoding='utf-8'), ensure_ascii=False); os.replace(tmp, p)
+        return out
+
+def rounds():
+    try: return json.load(open(round_path(), encoding='utf-8'))
+    except (OSError, ValueError): return []
+
+def slot(model): return who(model) or 'claude'
+
+def round_join(rs, model, new=False):
+    """→ (ID раунду, {репо: SHA}) — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде»."""
+    cur = {os.path.basename(r): hc.git(r, 'rev-parse', 'HEAD') for r in rs}; qh = qhash(); s = slot(model)
+    def fn(rd):
+        last = rd[-1] if rd else None
+        join = (not new and last and last.get('q') == qh and s not in last.get('calls', {})
+                and (last.get('heads') == cur or time.time() - last.get('t', 0) < ROUND_JOIN))
+        if not join:
+            import hashlib
+            last = dict(id=f"R{len(rd) + 1}-{hashlib.sha1((json.dumps(cur, sort_keys=True) + qh).encode()).hexdigest()[:7]}",
+                        t=time.time(), heads=cur, q=qh, calls={}); rd.append(last)
+        last['calls'][s] = dict(st='йде', t=time.time())
+        return last['id'], dict(last['heads'])
+    return _rounds_rw(fn)
+
+def round_set(rid, model, **kw):
+    def fn(rd):
+        for x in rd:
+            if x.get('id') == rid: x.setdefault('calls', {}).setdefault(slot(model), {}).update(kw, t2=time.time())
+    _rounds_rw(fn)
+
+def round_busy(rid):
+    """Виклики раунду, що ще йдуть (не впали за стелею часу) → [(модель, стан)]."""
+    x = next((x for x in rounds() if x.get('id') == rid), None)
+    if not x: return []
+    return [(m, c['st']) for m, c in x.get('calls', {}).items()
+            if c.get('st') in ('йде', 'чекає входу') and time.time() - c.get('t', 0) < ROUND_STALE + float(c.get('wait') or 0)]
+
+def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False, new_round=False):
     w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = who(model)   # мітка цієї моделі
-    try: return _run_top(root, model, effort, live, dry)
+    try: return _run_top(root, model, effort, live, dry, new_round)
     finally:
         if w0 is None: os.environ.pop('LENS_EXAM_WHO', None)
         else: os.environ['LENS_EXAM_WHO'] = w0
 
-def _run_top(root, model, effort, live, dry):
+def _run_top(root, model, effort, live, dry, new_round=False):
     if effort not in EFFORTS: return f'іспит: effort «{effort}» — не з {EFFORTS}', 2
     rs0 = hc.session_repos(root)
     if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
-    mb = machine_block(rs0)   # EXAM-2 крок 3: зі справжніх репо (гілка, печатка) — до знімка
-    if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)', mb=mb)
-    try: d, rs, sline = snapshot(rs0)
-    except RuntimeError as e: return f'іспит: {e}', 1
+    if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)', mb=machine_block(rs0))
+    rid, pins = (None, None) if dry or os.environ.get('EXAM_INJECT') == 'round' else round_join(rs0, model, new_round)   # крок 5: раунд — до знімка
+    mb = machine_block(rs0, pins)   # EXAM-2 крок 3: зі справжніх репо (гілка, печатка) — до знімка; HEAD — закріплений раунду
+    try: d, rs, sline = snapshot(rs0, pins)
+    except RuntimeError as e:
+        if rid: round_set(rid, model, st='помилка')
+        return f'іспит: {e}', 1
+    fin = 'помилка'
     try:
         if dry: return f"{sline}\n(--dry-run: тека {d} · репо {len(rs)} · модель не викликано)", 0
+        if rid: sline += f' · раунд {rid}'
         wl = float(os.environ.get('LENS_EXAM_WAIT_LOGIN') or 0)   # вхід Codex на старті (Konst EquipLens S82 15.12.2026): знімок — зараз, модель — коли Konst увійшов
         if wl and who(model) and not codex_ok():
+            if rid: round_set(rid, model, st='чекає входу', wait=wl)
             t1 = time.time()
             while time.time() - t1 < wl and not codex_ok(): time.sleep(float(os.environ.get('LENS_EXAM_WAIT_STEP') or 10))
-            if not codex_ok(): return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
+            if not codex_ok(): fin = 'пропущено'; return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
+            if rid: round_set(rid, model, st='йде')
         try: krows = key_rows(open(os.path.join(subject(rs0), KEY), encoding='utf-8').read())
         except OSError: krows = None
-        return _run(d, rs, model, effort, sline, krows, mb)
-    finally: snap_drop(d, rs0)
+        out, code = _run(d, rs, model, effort, sline, krows, mb, rid)
+        fin = 'готово' if code == 0 else 'помилка'
+        return out, code
+    finally:
+        snap_drop(d, rs0)
+        if rid and not dry:
+            try: ah = ahash(open(mark_path(), encoding='utf-8').read().split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]) if fin == 'готово' else ''
+            except OSError: ah = ''
+            round_set(rid, model, st=fin, ans=ah)
 
-def _run(root, rs, model, effort, sline, krows=None, mb=''):
+def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     repo = subject(rs)
     qs = questions(); t0 = time.time()
     ans, meta = run_model(root, prompt(root, repo, rs, qs, mb), model, effort)
@@ -380,7 +463,8 @@ def _run(root, rs, model, effort, sline, krows=None, mb=''):
     kt = (' · ключ передачі: ' + (f'пропущено {len(km)} — ' + ' · '.join(km[:4]) if km else f'✓ {len(krows)} з {len(krows)}')) if krows else (' · ключа нема (ⓘ — `.claude/handoff_key.md`)' if krows is None else '')
     ax = aside6(ans); at = (' (поза лічбою: ' + ' · '.join(f'{t} {n}' for t, n in ax.items()) + ')') if ax else ''
     line = (f"іспит {heads_short(rs)} · незрозуміло {k}{at}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
-    open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort), ensure_ascii=False)}\n\n{ans}\n")
+    rmeta = dict(round=rid, q=qhash(), ans=ahash(ans)) if rid else {}   # крок 5: мітка знає свій раунд і хеш відповіді
+    open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort, **rmeta), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
     if meta.get('error'): tail += f" · помилка: {meta['error'][-200:]}"
@@ -449,7 +533,8 @@ def verdict(src, root='/home/user'):
     if miss: errs.append(f'бракує пунктів {miss} з {k}')
     if errs: return 'вирок не прийнято: ' + ' · '.join(errs), 1
     real = sum(1 for n in range(1, k + 1) if items[n]['v'] != '✗')   # ? — не певен = справжній
-    open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'items': items}, ensure_ascii=False) + '\n')
+    mm = _meta(ls)   # крок 5: вирок — до ID раунду й хешу відповіді мітки
+    open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'round': mm.get('round'), 'ans': mm.get('ans'), 'items': items}, ensure_ascii=False) + '\n')
     rep = repeats(ls[0], items, items6(txt.split('\n\n', 1)[-1]) or [])
     tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
                   f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
@@ -502,6 +587,11 @@ def state(rs):
         if w0 is None: os.environ.pop('LENS_EXAM_WHO', None)
         else: os.environ['LENS_EXAM_WHO'] = w0
 
+def _meta(ls):
+    """JSON третього рядка мітки (модель · effort · раунд · хеш відповіді) або {}."""
+    try: return json.loads(ls[2]) if len(ls) > 2 else {}
+    except ValueError: return {}
+
 def _state1(rs):
     """Стан однієї мітки (mark_path() поточної моделі)."""
     try: ls = open(mark_path(), encoding='utf-8').read().split('\n')
@@ -514,11 +604,16 @@ def _state1(rs):
         ok, jn = journal_only(rs, ls[0])
         if not ok or not jn: return False, k, 'іспит застарів (HEAD змінився після нього; не лише рядки §1 самері)'
     tail = f' · після іспиту — лише рядки §1 ({jn})' if jn else ''
+    mm = _meta(ls); rid = mm.get('round'); body = '\n'.join(ls).split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]
+    if rid and os.environ.get('EXAM_INJECT') != 'round':   # крок 5: результати раунду — разом; поки виклик іде — печатки нема
+        busy = round_busy(rid)
+        if busy: return True, None, f'іспит · раунд {rid}: ще йде — ' + ' · '.join(f'{m_} ({s_})' for m_, s_ in busy) + ' — печатка, коли закінчать усі'
     vj = '\n'.join(ls).split('\n<!--VERDICT-->\n')
     if k and len(vj) > 1:
         try: v = json.loads(vj[1].strip().split('\n')[0])
         except ValueError: v = {}
-        if v.get('head') == ls[0] and v.get('k') == k:   # вирок на k пунктів цього HEAD → печатку судить кількість справжніх
+        bound = os.environ.get('EXAM_INJECT') == 'round' or not rid or (v.get('round') == rid and v.get('ans') == mm.get('ans') == ahash(body))
+        if v.get('head') == ls[0] and v.get('k') == k and bound:   # вирок на k пунктів цього HEAD, раунду й відповіді → печатку судить кількість справжніх
             return True, v['real'], (f'іспит ✓ · справжніх 0 з {k} (✗ {k} з доказом)' if v['real'] == 0 else f'іспит · справжніх {v["real"]} з {k}') + tail
     return True, k, (f'іспит ✓ · незрозуміло 0' if k == 0 else f'іспит · незрозуміло {k}' if k is not None else 'іспит неповний') + tail
 
@@ -617,6 +712,26 @@ def selftest():
     os.environ['LENS_EXAM_CODEX'] = '0'; nc = codex_ok(); os.environ.pop('LENS_EXAM_CODEX')
     case('LENS_EXAM_CODEX=0 (чи нема codex / входу) → codex_ok False — лише Haiku', nc is False and who('terra') == 'terra' and who('haiku') == '' and who('gpt-6.1-terra') == 'terra')
     os.remove(tp); os.path.exists(tp + '.false.jsonl') and os.remove(tp + '.false.jsonl'); os.remove(mark_path())
+    # EXAM-2 крок 5: запис раунду — спільний знімок на закріплених SHA, ID, хеш питань; поки виклик іде — печатки нема; вирок — до раунду й хешу відповіді
+    if inj0 == 'round': os.environ['EXAM_INJECT'] = 'round'
+    if os.path.exists(round_path()): os.remove(round_path())
+    fake(full + '—\n'); run(d); h_a = open(mark_path()).read().split('\n')[0]
+    open(os.path.join(r, 'rnd'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'народження між запусками')
+    run(d, model='terra'); m_t = open(tp).read().split('\n'); rid_h = _meta(open(mark_path()).read().split('\n')).get('round')
+    case('EXAM-2 крок 5: terra, запущена разом (коміт між запусками), — той самий раунд і знімок на SHA раунду, не на новому HEAD (зуб EXAM_INJECT=round)',
+         bool(rid_h) and _meta(m_t).get('round') == rid_h and m_t[0] == h_a != hc.heads(rs) and _meta(m_t).get('q') == qhash())
+    os.remove(tp); run(d, new_round=True)   # новий раунд на поточному HEAD
+    rid2 = _meta(open(mark_path()).read().split('\n')).get('round'); round_join(rs, 'terra')   # terra приєдналась і ще йде
+    st_busy = state(rs)
+    case('EXAM-2 крок 5: haiku чиста, terra раунду ще йде → не ✓, «ще йде — terra»', rid2 != rid_h and st_busy[1] is None and 'ще йде' in st_busy[2] and 'terra' in st_busy[2])
+    round_set(rid2, 'terra', st='помилка')
+    case('EXAM-2 крок 5: виклик раунду завершився (помилка, мітки нема) → основна мітка судиться як була', state(rs)[:2] == (True, 0))
+    fake(full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n'); run(d, new_round=True)
+    verdict(W(f'1 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії, не стан\n'), d); ok_v = state(rs)[:2] == (True, 0)
+    mt = open(mark_path()).read(); open(mark_path(), 'w').write(mt.replace('черга каже X', 'черга каже Y', 1))
+    case('EXAM-2 крок 5: вирок прив\'язано до хешу відповіді — відповідь мітки підмінено → вирок не діє, «незрозуміло 1»', ok_v and state(rs)[:2] == (True, 1))
+    os.environ.pop('EXAM_INJECT', None)
+    for f_ in (tp, tp + '.false.jsonl', mark_path(), hist_path(), round_path()): os.path.exists(f_) and os.remove(f_)
     # S82: вхід Codex на старті — terra чекає входу Konst (--wait-login); знімок — до очікування
     g = globals(); _co = g['codex_ok']; g['codex_ok'] = lambda: False
     os.environ['LENS_EXAM_WAIT_LOGIN'] = '0.3'; os.environ['LENS_EXAM_WAIT_STEP'] = '0.1'
@@ -705,5 +820,5 @@ if __name__ == '__main__':
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
-        out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+        out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a); print(out); sys.exit(code)
+    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
