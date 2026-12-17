@@ -90,6 +90,8 @@ def write(repo, code, base=None, readers=None, began=None):
     if kt: s['ktree'], s['kpath'] = kt, KERN   # ENVBG-1: робоче дерево ядра — і незакомічене; шлях — з якого ядра брали прилади (Sol-Е №2)
     if base: s['base'] = base
     if readers: s['readers'] = list(readers)
+    g = os.environ.get('GS_GATES')   # S85 (💡 Konst «приймаю з підсиленням» 17.12): код самих гейтів окремо від реєстру власників ⚠ (warn_owner)
+    if g not in (None, ''): s['gates'] = int(g)
     sp = stamp_path(repo); fd, tmp = tempfile.mkstemp(dir=os.path.dirname(sp), prefix='.lens-gate-')
     with os.fdopen(fd, 'w') as f: json.dump(s, f)
     os.replace(tmp, sp)
@@ -222,7 +224,11 @@ def quick(repo, readers):
     try: s = json.load(open(stamp_path(repo)))
     except Exception: s = None if os.environ.get('GS_NO_TRAILER') else from_trailer(repo)
     if not s: return None, 'печатки нема (ні в .git, ні трейлером Lens-Gate на гілці)'
-    if s['code'] != 0: return None, f"остання печатка червона (exit {s['code']})"
+    reg = s['code'] != 0 and s.get('gates') == 0 and os.environ.get('GS_INJECT') != 'regred'
+    # S85 (EquipLens 17.12): червона лише реєстром власників (строк ⚠ чужого продукту минув) — гейти зелені, тож браузерні можна не гнати;
+    #   ✗ реєстру друкує кожен прогін і далі (warn_owner — не браузерний). Практика — pylint: код виходу за категоріями, споживач вирішує,
+    #   яка валить (pylint.readthedocs.io «Running Pylint» · pypi pylint-exit, 17.12.2026). Push у main і ревізія — суворі, як були.
+    if s['code'] != 0 and not reg: return None, f"остання печатка червона (exit {s['code']})"
     kf = kernel_fit(s)
     if kf: return None, kf
     base = s.get('base') or s['tree']; names = changed(repo, base, work_tree(repo))
@@ -232,7 +238,8 @@ def quick(repo, readers):
     hit = readers_hit(repo, names, readers)
     if hit: return None, hit
     via = f" (печатка — трейлер Lens-Gate коміту {s['from'][:7]})" if s.get('from') and os.environ.get('GS_INJECT') != 'via' else ''   # REV-8 Р9 (Sonnet A1): звідки база — видно
-    return base, f'швидкий режим: від повної зеленої печатки {base[:7]}{via} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1)'
+    rg = ' · печатка червона лише реєстром власників ⚠ (гейти зелені) — ✗ реєстру нижче' if reg else ''
+    return base, f'швидкий режим: від повної зеленої печатки {base[:7]}{via} змінено лише .md ({len(names)}) — браузерні гейти пропущено (повний — ENV_FULL=1){rg}'
 
 def prepush(repo, lines):
     try: s = json.load(open(stamp_path(repo)))
@@ -324,6 +331,11 @@ def selftest():
         case('від повної змінено код → швидкий ✗ (зуб: не лише .md)', quick(r, ['*.js'])[0] is None)
         write(r, 0, b); case('печатка зі старою базою, а від бази змінено код → push ✗ (зуб: prepush звіряє базу)', push() == 1)
         write(r, 1); case('печатка червона → швидкий ✗', quick(r, ['*.js'])[0] is None)
+        os.environ['GS_GATES'] = '0'; write(r, 1); q = quick(r, ['*.js'])
+        case('S85: червона лише реєстром власників (gates 0) → швидкий ✓ з поясненням (зуб GS_INJECT=regred)', q[0] is not None and 'реєстром власників' in q[1])
+        case('S85: червона лише реєстром → push у main ✗ (деплой суворий)', push() == 1)
+        os.environ['GS_GATES'] = '1'; write(r, 1); case('S85: гейти червоні (gates 1) → швидкий ✗', quick(r, ['*.js'])[0] is None)
+        os.environ.pop('GS_GATES'); write(r, 1); case('S85: стара печатка без gates → швидкий ✗ (як було)', quick(r, ['*.js'])[0] is None)
         case('рядок JS з "a # b" і читанням далі → читач видно (зуб Sol п.3)', 'v.md' in uncommented("t = 'a # b'; read('v.md')", '.js'))
         case('база зникла (diff не вдався) → None, не порожній список (зуб Sol п.5)', changed(r, '1' * 40, 'HEAD') is None)
         open(os.path.join(r, 'нотатка.md'), 'w').write('к'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'k')
