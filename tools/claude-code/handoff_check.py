@@ -9,6 +9,7 @@
 #          python3 tools/claude-code/handoff_check.py selftest                         → зуби: тимчасові репо, усі випадки брифу
 #          python3 tools/claude-code/handoff_check.py revision [<корінь>] [--table]    → ревізія + печатка «ревізія ✓ · HEAD … · ✗ 0» (REV-1 · REV-4); --table — заготовка таблиці з git log
 #          HC_INJECT=rev4 … selftest → ✗ (зуб REV-4: коміти без запису не бачить, печатку не звіряє)
+#          HC_INJECT=sealcache … selftest → ✗ (зуб EXAM-2 крок 7: печатка з мітки не перераховується з кешу машини й вироку на тому самому HEAD)
 #          HC_INJECT=envx … selftest → ✗ (зуб (16): ✗ свіжого env_check ревізія не бачить) · HC_ENV=0 — вимкнути (16) · HC_ENV_TIMEOUT=<с> (20)
 #          HC_INJECT=kept … selftest → ✗ (зуб (17) REV-6: мертвий якір «Свідомо лишено» не бачить)
 #          HC_INJECT=branch … selftest → ✗ (зуб (18) BR-1: влитих гілок на origin не бачить) · HC_BRANCH=0 — вимкнути (18)
@@ -869,10 +870,21 @@ def warn_subj(l):
     return t[:48] + ('…' if len(t) > 48 else '')
 
 def stored_seal(rs):
-    """Печатка з мітки ревізії, якщо мітка — на поточному HEAD усіх репо сесії; інакше None."""
+    """Печатка з мітки ревізії, якщо мітка — на поточному HEAD усіх репо сесії; інакше None.
+    EXAM-2 крок 7 (Sol №7): мітка несе третім рядком машинну частину ревізії (✗ · перевірки · не перевірено · предмети ⚠) — кеш за знімком HEAD;
+    печатку перераховує з неї й ЖИВОГО стану іспиту (вирок на тому самому HEAD знімає ⚠ без нового прогону ревізії, `env_check` і моделі)
+    і переписує другий рядок мітки. Раніше гачок порога писав ⚠ до вироку, а `once` (той самий HEAD) не давав ревізії вдруге — done() бачив
+    стару ⚠ до ручного `revision`. Мітка без третього рядка (стара чи чужа) — як була. Зуб: HC_INJECT=sealcache — сирий другий рядок."""
     try: ls = open(rev_mark(), encoding='utf-8').read().splitlines()
     except OSError: return None
-    return ls[1] if len(ls) > 1 and ls[0].split(' ', 1)[-1] == heads(rs) else None
+    if not (len(ls) > 1 and ls[0].split(' ', 1)[-1] == heads(rs)): return None
+    if len(ls) < 3 or os.environ.get('HC_INJECT') == 'sealcache': return ls[1]
+    try: m = json.loads(ls[2]); s = seal(rs, int(m['bad']), m.get('checks'), int(m.get('unver', 0)), m.get('warns') or ())
+    except Exception: return ls[1]
+    if s != ls[1]:
+        try: open(rev_mark(), 'w', encoding='utf-8').write('\n'.join([ls[0], s] + ls[2:]))
+        except OSError: pass
+    return s
 
 def seal_ok(rs):
     """Мітка ревізії несе «ревізія ✓» саме на поточному HEAD усіх репо сесії (її пише лише revision), і іспит досі на цьому HEAD без незрозумілого."""
@@ -1029,9 +1041,10 @@ def revision(root='/home/user', once=None):
     if miss: txt += (f'\n  ✗ коміти сесії без запису в самері — {len(miss)}: ' + ' · '.join(miss[:10]) + (' …' if len(miss) > 10 else '')
                      + ' → рядком §1 самері (що · дім · коміт)')
     ls_ = [l.strip() for l in txt.splitlines()]
-    s = seal(rs, sum(1 for l in ls_ if l.startswith('✗')), sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l),
-             list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠'))))
-    open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}')   # другий рядок — печатка: її судить done() (PreCompact · REV-2 · promise-guard ④), не наявність мітки (REV-8 Р1)
+    mc = {'bad': sum(1 for l in ls_ if l.startswith('✗')), 'checks': sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), 'unver': sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l),
+          'warns': list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠')))}
+    s = seal(rs, mc['bad'], mc['checks'], mc['unver'], mc['warns'])
+    open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}\n' + json.dumps(mc, ensure_ascii=False))   # другий рядок — печатка: її судить done() (PreCompact · REV-2 · promise-guard ④), не наявність мітки (REV-8 Р1); третій — машинна частина (кеш за HEAD, крок 7 EXAM-2)
     if once: open(once, 'w').write(h)
     return txt + '\n\n' + CHECKLIST + '\n\n' + s, bool(bad or miss)
 
@@ -1293,6 +1306,12 @@ def selftest():
     su = seal([r4], 0, 5, 3); dn_ok = done([r4])[0]; _m = open(rev_mark()).read(); open(rev_mark(), 'w').write(_m.split('\n')[0] + '\nревізія ⚠ · x'); dn_no = done([r4]); open(rev_mark(), 'w').write(_m)
     rcases += [('REV-8 Р2: «не перевірено 3» при іспиті ✓ → печатка ⚠, не ✓ (зуб HC_INJECT=unver)', su.startswith('ревізія ⚠') and 'не перевірено 3' in su),
                ('REV-8 латка 1: done — печатка ✓ + іспит на HEAD → так; мітка з печаткою ⚠ → ні, з причиною (зуб HC_INJECT=done)', dn_ok and not dn_no[0] and 'не ✓' in dn_no[1])]
+    _m = open(rev_mark(), encoding='utf-8').read().split('\n'); open(rev_mark(), 'w', encoding='utf-8').write('\n'.join([_m[0], 'ревізія ⚠ · іспит · незрозуміло 2'] + _m[2:]))   # гачок порога записав ⚠ до вироку
+    up = seal_ok([r4]) and done([r4])[0] and open(rev_mark(), encoding='utf-8').read().split('\n')[1].startswith('ревізія ✓')
+    open(os.environ['LENS_EXAM_MARK'], 'w').write(heads([r4]) + '\nіспит · незрозуміло 2\n{}\n'); dn2 = stored_seal([r4]) or ''
+    open(os.environ['LENS_EXAM_MARK'], 'w').write(heads([r4]) + '\nіспит · незрозуміло 0\n{}\n')
+    rcases += [('EXAM-2 крок 7: мітка з ⚠ до вироку, вирок на тому самому HEAD → печатка ✓ з кешу машини, без нового revision; мітку переписано (зуб HC_INJECT=sealcache)', up),
+               ('EXAM-2 крок 7: іспит на тому самому HEAD став «незрозуміло 2» → печатка з кешу ⚠ «незрозуміло 2», не стара ✓', dn2.startswith('ревізія ⚠') and 'незрозуміло 2' in dn2)]
     open(os.path.join(r4, 'lens/A.md'), 'a').write('w'); sh(r4, 'git', 'commit', '-qam', 'ще прилад\n\nClaude-Session: https://claude.ai/code/session_T')
     stale = seal_ok([r4]); tab = rev_table([r4])
     rcases += [('REV-4 (а): коміт сесії без запису в самері → ✗ з хешем, печатка «ревізія ✗»', ba and 'коміти сесії без запису' in ta and h4 in ta and ta.splitlines()[-1].startswith('ревізія ✗')),
@@ -1348,6 +1367,7 @@ def selftest():
     import gate_stamp as _gs; _rc = _gs.job_paths(rslow)[2]; _t = time.time()
     while not os.path.exists(_rc) and time.time() - _t < 30: time.sleep(0.2)   # не фіксований сон: під навантаженням (усі selftest разом) 5 с не вистачало — плаваючий
     e2b = env_lines([rslow], 1)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія
+    rrc = mk_nl(good_nl); os.makedirs(os.path.join(rrc, 'tools'), exist_ok=True); open(os.path.join(rrc, 'tools/env_check.sh'), 'w').write('echo "усе ок"\nexit 2\n'); e_rc = env_lines([rrc], 10)
     rro = mk_nl(good_nl); os.makedirs(os.path.join(rro, 'tools'), exist_ok=True); open(os.path.join(rro, 'tools/env_check.sh'), 'w').write('echo "✗ чуже"\n'); open(os.path.join(rro, '.git/lens-readonly'), 'w').write('')
     sh(re_, 'git', 'add', '-A'); sh(re_, 'git', 'commit', '-qm', 'env\n\nClaude-Session: https://claude.ai/code/session_T')
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev16'); t16, b16 = revision(os.path.dirname(re_))
@@ -1362,6 +1382,7 @@ def selftest():
     rcases += [('(16) S156: ✗ env_check репо → 2 рядки ✗ («✗ …» і «✗ 2»), «✗ 0» і ⚠ — ні', [g for g, _ in e1] == ['✗', '✗'] and 'SHOTS' in e1[0][1] and '✗ 2' in e1[1][1]),
                ('(16) env_check не встиг за бюджет → ⓘ «не перевірено» (< 3 с), не тиша', e2 and e2[0][0] == 'ⓘ' and 'не перевірено' in e2[0][1] and dt < 3),
                ('(16) ENVBG-1: ревізія не вбиває — процес доробляє фоном, наступна ревізія бере його ✗ без нового прогону (зуб HC_INJECT=envx)', e2b and e2b[0][0] == '✗' and 'пізно' in e2b[0][1]),
+               ('(16) EXAM-2 крок 7 (Sol №7): env_check exit 2 без рядка ✗ → ✗ «exit 2», не тиша (зуб HC_INJECT=envx)', bool(e_rc) and e_rc[0][0] == '✗' and 'exit 2' in e_rc[0][1]),
                ('(16) клон лише для читання (.git/lens-readonly) не судиться', env_lines([rro]) == []),
                ('(16) revision: ✗ env_check → розділ «env_check» і печатка «ревізія ✗»', b16 and '— env_check' in t16 and t16.splitlines()[-1].startswith('ревізія ✗'))]
     # (17) REV-6: якорі «Свідомо лишено» — живий ✓ · мертва фраза ⚠ · нема файла ⚠ · без якоря ⚠ · нема розділу — тиша; сам не видаляє

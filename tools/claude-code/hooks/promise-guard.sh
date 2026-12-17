@@ -568,8 +568,9 @@ def selftest_seal():
     out.append(('④ REV-5: машина ✓, іспиту нема → «ревізія пройдена» навіть з печаткою → block', v('Ревізія пройдена:\n' + w0) and w0.startswith('ревізія ⚠')))
     out.append(('④ REV-5: «все записано» без печатки ✓ → block', v('Що ти побачиш: все записано як слід, переїжджаємо.')))
     open(os.environ['LENS_EXAM_MARK'], 'w').write(h.heads([r]) + '\nіспит · незрозуміло 0\n{}\n')
-    os.environ['HC_INJECT'] = 'unver'; h.revision(root); os.environ.pop('HC_INJECT'); want = h.stored_seal([r]) or want   # прогін ставить печатку в мітку (чисте репо + іспит на HEAD → ✓); фікстура без логів гачків і selftest дає «не перевірено 3» — REV-8 Р2 тут не предмет (його зуб — handoff_check selftest)
+    os.environ['HC_INJECT'] = 'unver'; h.revision(root); want = h.stored_seal([r]) or want   # прогін ставить печатку в мітку (чисте репо + іспит на HEAD → ✓); фікстура без логів гачків і selftest дає «не перевірено 3» — REV-8 Р2 тут не предмет (його зуб — handoff_check selftest)
     out.append(('④ печатка revision на поточному HEAD (машина + іспит) → тиша', not v('Ревізія пройдена:\n' + want) and want.startswith('ревізія ✓')))
+    os.environ.pop('HC_INJECT')   # EXAM-2 крок 7: печатку перераховує stored_seal з кешу — вимикач «не перевірено» мусить жити й на читанні
     out.append(('④ «ревізія ✗», цитата «ревізія ✓» і печатка в коді не є заявою → тиша', not v('ревізія ✗ — виправляю; правило: «ревізія ✓» лише з печаткою; `ревізія ✓`')))
     open(os.path.join(r, 'x.md'), 'w').write('x'); G('add', '.'); G('commit', '-qm', 'x')
     out.append(('④ новий коміт після ревізії → печатка стара → block', v('ревізія ✓\n' + want)))
