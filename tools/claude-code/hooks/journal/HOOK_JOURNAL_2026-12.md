@@ -276,3 +276,10 @@
 | дата | сесія · репо | перевірка | вердикт | що змінено (коміт · тест) |
 |---|---|---|---|---|
 | 14.12 | QR CC-22 `session_01NZGxE1WQrJcLgV` (`QRL-27`, архів примірок; гілка сесії — влито в main EquipLens S85 17.12) | **справжні:** ctx-watch 2 · route-remind · handoff-remind (`f499bb7`) · konst-yes · memory-guard · ui-guard (skip) · commit-gate 2 · konst-yes-stop · plan-web · **хибні:** konst-word 1 (слова квесту) · ui-review-gate 2 (`git mv` у `archive/shots/` — дифф без перейменувань; кандидат — «Відкриті кандидати») | дію виконано кожному справжньому; гачків не міняв; тінь promise-guard: claim · code-chat · mark-numbers · memory-line 1/0 |
+
+## Рядки з §1 — ротація 17.12.2026 (машиною, journal_rotate)
+
+| дата | сесія · репо | перевірка | вердикт | що змінено (коміт · тест) |
+|---|---|---|---|---|
+| 17.12 | EquipLens S85 `session_01NZGxDz52LnAgeZ` | **справжні:** ctx-watch · route-remind · handoff-remind · commit-gate · konst-yes · rules-guard · ui-guard · held · konst-miss ×3 (`36ea284` · `2f961d6`) · ui-review-gate 2 · promise-guard · brief-guard · konst-word 1 (слово Konst у записах Мл2 — справжній: вирок ряду) · **хибні:** konst-yes-stop 1 (без нового слова Konst) · **пропуск Konst:** Terra не стартувала → `fa70b69`, зуб START_INJECT=nocoming · Мл2 «інша кулька» (суддя дивився рух, не маляра) → EquipLens `5c36efb`, зуб `__ml2Paint` (суддя ПРОГРІВ КРАПЛІ «куля — стос нитки») | деталі — коміти `f82b09d` · `e8cf253`; тінь promise-guard: ходів 1 · не тиша 0 |
+| 18.12 | EquipLens S86 `session_01NZGxDz52LnAgeZ` (переїзд, іспит удвох) | `konst-yes` · `konst-yes-stop` 1 — **хибні** | `konst-yes`: вставне «Так, я в принципі не планував коментувати…» на початку докору — не «так» на 💡; 💡 (сторож «Terra не складала») чекає вироку | — |
