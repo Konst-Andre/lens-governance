@@ -1012,7 +1012,7 @@ const editing=a=>/INPUT|TEXTAREA/.test(a.tagName)&&!/date|time/.test(a.type);
 
 **Перевірка:** машина — тап (клік) у кнопку дає фокус саме полю; висота прев'ю/розкладки до й після фокуса поля дати однакова (замір: 277 → 277 px); `ui_lint` ✗ 0 обидві теми. Пристрій — кнопки рівні, текст по центру, тап відкриває барабан, після вибору сторінка не стрибає: ✅ Konst, iPhone, 15.10.2026.
 
-*Провенанс:* QR Lens CC-13 — `QR-Lens:lens/shots/QRL-14_pult/fit_pult.mjs` (`pick()` · `wirePick()` · `setPick()`), пульт сповіщень QR Admin (`QRL-14`). Джерела (15.10.2026): WebKit bug 139848 · gomakethings «Fixing temporal input styling in Safari» · Ionic forum «iOS date input is top aligned» · WebKit bug 260899.
+*Провенанс:* QR Lens CC-13 — `QR-Lens:archive/shots/QRL-14_pult/fit_pult.mjs` (`pick()` · `wirePick()` · `setPick()`), пульт сповіщень QR Admin (`QRL-14`). Джерела (15.10.2026): WebKit bug 139848 · gomakethings «Fixing temporal input styling in Safari» · Ionic forum «iOS date input is top aligned» · WebKit bug 260899.
 
 ## A118. Переглядач (велике фото, «наступний запис»): гортає за видимим порядком, фокус у вікні, жест = один крок ✅
 
