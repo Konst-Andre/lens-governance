@@ -286,15 +286,26 @@ CUE = re.compile(r"(?<![\w'’])(так|ні|згоден|згодна|дозв�
 GITCOMMIT = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b|gh_commit|push_files|create_or_update_file")
 def _norm(s): return re.sub(r'[\W_]+', ' ', s.lower()).strip()
 
+READ_TOOLS = ('Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'ToolSearch')
+def word_traced(k, inp):
+    """Крок 12: слово Konst має зміст у ході? Шматки — 3 слова поспіль ≥ 15 знаків (konst_words, QUIP-Score); нема шматків — True (коротке «так»)."""
+    if os.environ.get('HC_INJECT') == 'wordcom': return True
+    w = _norm(re.sub(r'<[^>]+>', ' ', k)).split(); sh = {' '.join(w[i:i + 3]) for i in range(len(w) - 2)}; sh = {s for s in sh if len(s) >= 15}
+    if not sh: return True
+    body = _norm(' '.join(inp)); return any(s in body for s in sh)
+
 def ideas_trace(repos, tr=None, summ=None):
     """(21) REV-7 Д3б (аудит S61; вирок Konst 06.12 — «лічильники ⓘ», без ✗): що з чату не має сліду в репо — губиться при стисненні.
     (а) 💡 агента (блок «💡 Пропоную» з ідеями, не «ідей нема»), на яку наступне повідомлення Konst не відповіло словом-рішенням і якої
     (перший рядок ідеї) нема в живому самері; (б) повідомлення Konst зі словом-рішенням, після якого в тому ж ході не було коміту.
+    EXAM-2 крок 12 (Sol №2): коміт ІНШОЇ правки в тому ж ході закривав (б) — «панель за 100 мс» губилась із зеленим (21). Тепер для
+    повідомлення зі змістом (є 3 слова поспіль ≥ 15 знаків — мірка konst_words) коміт рахується, лише коли хоч один такий шматок є у вхідних
+    даних інструментів того ходу (правка · запис · команда коміту); коротке «так, роби» — як було, сам коміт. HC_INJECT=wordcom — як до кроку 12.
     → ⓘ «не перевірено» (лічиться в печатці) або ✓; журналу нема — None (про це вже каже (12))."""
     if os.environ.get('HC_INJECT') == 'ideas': return None   # зуб selftest
     tr = tr or session_transcript()
     if not tr or not os.path.isfile(tr): return None
-    turns = []   # [текст Konst, [тексти агента], був коміт]
+    turns = []   # [текст Konst, [тексти агента], був коміт, вхід інструментів ходу]
     for ln in open(tr, encoding='utf-8', errors='replace'):
         try: r = json.loads(ln)
         except ValueError: continue
@@ -303,16 +314,19 @@ def ideas_trace(repos, tr=None, summ=None):
             if isinstance(c, list):
                 if any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c): continue
                 c = ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text')
-            if isinstance(c, str) and c.strip() and not c.lstrip().startswith('<'): turns.append([c, [], False])
+            if isinstance(c, str) and c.strip() and not c.lstrip().startswith('<'): turns.append([c, [], False, []])
         elif r.get('type') == 'assistant' and turns and isinstance(c, list):
             for x in c:
                 if not isinstance(x, dict): continue
                 if x.get('type') == 'text': turns[-1][1].append(x.get('text', ''))
-                elif x.get('type') == 'tool_use' and GITCOMMIT.search(json.dumps(x.get('input') or {}, ensure_ascii=False).replace('\\n', '\n') + ' ' + str(x.get('name'))): turns[-1][2] = True
+                elif x.get('type') == 'tool_use':
+                    inp = json.dumps(x.get('input') or {}, ensure_ascii=False).replace('\\n', '\n')
+                    if GITCOMMIT.search(inp + ' ' + str(x.get('name'))): turns[-1][2] = True
+                    if x.get('name') not in READ_TOOLS: turns[-1][3].append(inp)   # крок 12: зміст ходу — правки, записи, коміти
     if summ is None: summ = ''.join(open(s, encoding='utf-8').read() for s in filter(None, (latest_summary(r) for r in repos)))
     ns = _norm(summ); clean = lambda k: CUE.search(re.sub(r"«[^»\n]{0,40}»|[\w.-]+=\S+", ' ', k))
     ideas = []
-    for i, (k, ag, _) in enumerate(turns):
+    for i, (k, ag, _, _x) in enumerate(turns):
         body = '\n'.join(ag); ms = list(IDEA_HEAD.finditer(body))
         if not ms: continue
         blk = body[ms[-1].end():]; blk = re.split(r"\n\s*(?:пам'ять:|\*\*пам'ять)", blk)[0]
@@ -322,9 +336,9 @@ def ideas_trace(repos, tr=None, summ=None):
         first = next((_norm(re.sub(r'[*`]', '', l)) for l in blk.splitlines() if len(_norm(l)) > 12), '')
         if first and first[:40] in ns: continue
         ideas.append(first[:40] or '?')
-    words = sum(1 for n, (k, _, com) in enumerate(turns) if n and clean(k) and not com)   # n=0 — стартове (його судить memory-guard окремо)
+    words = sum(1 for n, (k, _, com, inp) in enumerate(turns) if n and clean(k) and not (com and word_traced(k, inp)))   # n=0 — стартове (його судить memory-guard окремо)
     if not ideas and not words: return ('✓', f'(21) 💡 і слова-рішення Konst мають слід (ходів {len(turns)})')
-    return ('ⓘ', f'(21) не перевірено — 💡 без сліду {len(ideas)}' + (f' («{ideas[0]}»…)' if ideas else '') + f' · слів-рішень Konst без коміту в тому ж ході {words} '
+    return ('ⓘ', f'(21) не перевірено — 💡 без сліду {len(ideas)}' + (f' («{ideas[0]}»…)' if ideas else '') + f' · слів-рішень Konst без коміту в тому ж ході {words} (коміт іншої правки — не слід) '
                   '→ 💡 — у самері §0 «💡 чекає вироку»; слово Konst — рядком §0 / §1 з датою (або «нового нема — чому» у звіті)')
 
 
@@ -1404,6 +1418,12 @@ def selftest():
     d3 = ideas_trace([], jl([Uq('старт'), At('**💡 Пропоную:** ідей нема.'), Uq('а що з тестами?')]), '')
     d4 = ideas_trace([], jl([Uq('старт'), At('ok'), Uq('так, роби'), At('зроблю')]), '')
     d5 = ideas_trace([], jl([Uq('старт'), At('ok'), Uq('так, роби'), Ac]), '')
+    Ac2 = lambda cmd: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': cmd}}]}}
+    kw12 = Uq('так, роби: панель відкривається за сто мілісекунд на телефоні')
+    d6 = ideas_trace([], jl([Uq('старт'), At('ok'), kw12, Ac2('git commit -qm "шрифт: кеш у воркері"')]), '')
+    d7 = ideas_trace([], jl([Uq('старт'), At('ok'), kw12, Ac2('git commit -qm "панель відкривається за сто мілісекунд — слово Konst"')]), '')
+    rcases += [('EXAM-2 крок 12: слово Konst зі змістом + коміт ІНШОЇ правки в тому ж ході → ⓘ слів 1; коміт зі шматком слова → ✓ (зуб HC_INJECT=wordcom)',
+                bool(d6) and 'без коміту в тому ж ході 1' in d6[1] and bool(d7) and d7[0] == '✓')]
     rcases += [('REV-7 Д3б: 💡 без відповіді й без сліду в самері → ⓘ «не перевірено» 1 (зуб HC_INJECT=ideas)', bool(d1) and d1[0] == 'ⓘ' and 'не перевірено' in d1[1] and '💡 без сліду 1' in d1[1]),
                ('REV-7 Д3б: та сама 💡 є в самері → ✓; «ідей нема» → ✓', bool(d2) and d2[0] == '✓' and bool(d3) and d3[0] == '✓'),
                ('REV-7 Д3б: «так, роби» без коміту в ході → ⓘ слів 1; з комітом → ✓', bool(d4) and 'без коміту в тому ж ході 1' in d4[1] and bool(d5) and d5[0] == '✓')]
