@@ -668,6 +668,10 @@ def verdict(src, root='/home/user'):
     rv = f'\nпечатка ревізії (перераховано вироком на цьому HEAD): {rv}' if rv else ''
     return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»' if not live else '') + mv + lv + tip + rv, 0
 
+# S85 (💡 Konst «петля сторожа стиснення» — «приймаю з підсиленням», 17.12.2026): після іспиту можна дописувати записи, яких старт не читає
+#   (журнал гачків ядра, звіти другої думки, архів) — іспит лишається живим. Підсилення проти 💡: §0, ключ передачі й черга — НЕ тут (їх і судить іспит:
+#   правка — новий раунд); review-файли примірки — теж ні (§0 веде на них як на точки входу). Зуб EXAM_INJECT=free — виняток вимкнено.
+JOURNAL_FREE = re.compile(r'^(tools/claude-code/hooks/HOOK_JOURNAL\.md|tools/claude-code/hooks/journal/[^/]+\.md|reviews/[^\n]+\.md|archive/[^\n]+)$')
 JOURNAL_MAX = 3   # рядків §1 після іспиту: запис результату — 1–2; більше — це вже новий зміст, нехай його читає іспит
 # EXAM-2 крок 9 (Р3 · Sol №9 · S82-С1): виняток «лише рядки §1» звужено до механічно перевірених. (а) Доданий рядок з рішенням — порядок ·
 #   дозволи · строки · маршрут · слово Konst · «так» · скасовано / відкладено / заморожено — не журнал: новий агент мусить прочитати його
@@ -681,10 +685,11 @@ def _mech(row):
     return '|'.join('#' if c in ('', '—', '-', 'цей', '#') else re.sub(r'\s+', ' ', c) for c in cells)
 
 def journal_only(rs, old):
-    """Від HEAD мітки (old — рядок hc.heads) до HEAD кожного репо — лише додані рядки таблиці §1 найновішого самері? → (так/ні, N рядків)."""
+    """Від HEAD мітки (old — рядок hc.heads) до HEAD кожного репо — лише додані рядки таблиці §1 найновішого самері і/або записи JOURNAL_FREE?
+    → (так/ні, N рядків §1 + файлів-записів)."""
     olds = old.split(' ')
     if len(olds) != len(rs): return False, 0
-    n = 0
+    n = nf = 0
     for r, h0 in zip(rs, olds):
         h = hc.git(r, 'rev-parse', 'HEAD')
         if h == h0: continue
@@ -692,7 +697,11 @@ def journal_only(rs, old):
         full = summ(r)
         rel = os.path.relpath(full, r) if full else ''
         if os.environ.get('EXAM_INJECT') == 'journal': n += 1; continue   # зуб: без розбору diff
-        if not rel or hc.git(r, 'diff', '--name-only', h0, h).split('\n') != [rel]: return False, 0
+        names = [x for x in hc.git(r, 'diff', '--name-only', h0, h).split('\n') if x]
+        rest = names if os.environ.get('EXAM_INJECT') == 'free' else [x for x in names if not JOURNAL_FREE.match(x)]
+        nf += len(names) - len(rest)
+        if not rest: continue   # лише записи, яких старт не читає
+        if not rel or rest != [rel]: return False, 0
         L = hc.git(r, 'show', f'{h}:{rel}').split('\n')
         i1 = next((i for i, x in enumerate(L) if re.match(r'## §1\b', x)), None)
         if i1 is None: return False, 0
@@ -707,7 +716,7 @@ def journal_only(rs, old):
                 if any(not O[a - 1 + k].startswith('| ') or _mech(O[a - 1 + k]) != _mech(L[c - 1 + k]) for k in range(d)): return False, 0
             elif not old9 and any(DECISION.search(L[ln]) for ln in range(c - 1, c - 1 + d)): return False, 0   # крок 9 (а): рядок з рішенням
             n += d
-    return n <= JOURNAL_MAX, n
+    return n <= JOURNAL_MAX, n + nf
 
 def state(rs):
     """→ (на_HEAD, K або None, рядок). Для печатки ревізії (Л3). Удвох (S82): основна мітка (Claude) обов'язкова; мітка Codex на цьому HEAD
@@ -743,7 +752,7 @@ def _state1(rs):
     if os.environ.get('EXAM_INJECT') == 'stale': return False, k, 'іспит застарів (HEAD змінився після нього)'
     if ls[0] != hc.heads(rs):
         ok, jn = journal_only(rs, ls[0])
-        if not ok or not jn: return False, k, 'іспит застарів (HEAD змінився після нього; не лише рядки §1 самері)'
+        if not ok or not jn: return False, k, 'іспит застарів (HEAD змінився після нього; не лише рядки §1 самері й записи журналів — JOURNAL_FREE)'
     tail = f' · після іспиту — лише рядки §1 ({jn})' if jn else ''
     mm = _meta(ls)
     if mm.get('live') and os.environ.get('EXAM_INJECT') != 'wcopy': return False, k, 'іспит --live — діагностичний (робоче дерево), поза печаткою: печатка — лише зі знімка'
@@ -865,6 +874,14 @@ def selftest():
     fresh(); edit('| 1 | А |\n', '| 1 | А |\n| 9 | d |\n', extra='z')
     os.environ['EXAM_INJECT'] = 'journal'; inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
     case('зуб: EXAM_INJECT=journal (без розбору diff) → інший файл пройшов би; без зуба — «застарів»', inj and not state(rs)[0])
+    os.makedirs(os.path.join(r, 'tools/claude-code/hooks'), exist_ok=True); os.makedirs(os.path.join(r, 'reviews'), exist_ok=True)
+    fresh(); edit('| 1 | А |\n', '| 1 | А |\n| 12 | журнал |\n', extra='tools/claude-code/hooks/HOOK_JOURNAL.md')
+    free_ok = state(rs)[0]; os.environ['EXAM_INJECT'] = 'free'; free_inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
+    case('S85: рядок §1 + журнал гачків (запис, якого старт не читає) → іспит живий; зуб EXAM_INJECT=free → «застарів»', free_ok and not free_inj)
+    fresh(); open(os.path.join(r, 'reviews/x.md'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'r')
+    case('S85: лише звіт reviews/ після іспиту → іспит живий', state(rs)[0])
+    fresh(); open(os.path.join(r, 'reviews/y.md'), 'w').write('1'); edit('- AE-Q далі', '- AE-Q далі.')
+    case('S85: звіт reviews/ + правка §0 → «застарів» (§0 судить іспит)', not state(rs)[0])
     os.remove(mark_path()); os.path.exists(hist_path()) and os.remove(hist_path())
     # S82: іспит удвох — Haiku + Terra, кожна своя мітка, печатка — коли чисті обидві на HEAD
     fake(full + '—\n'); run(d)

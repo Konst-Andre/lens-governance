@@ -488,6 +488,24 @@ def check_repo(repo, now=None):
             if why: cand.append((len(sp), f'{i} (' + ' · '.join(why) + ')'))
         cand = [c for _, c in sorted(cand, key=lambda x: -x[0])]
         if cand: L.append(('⚠', f'кандидат у бриф — пункт тягнеться ≥ {N_BRIEF} сесії або рішення розсипане по ≥ {SPREAD_N} файлах, а брифу нема: ' + ' · '.join(cand[:5]) + ' → tools/claude-code/templates/BRIEF_template.md (з прополкою джерел) або рядок «бриф не треба: чому» у черзі'))
+        # (8г) сторож закриття брифу — S85 (Konst 17.12.2026: бриф REV-8 лишився живим після «усі латки — тоді в архів»; «приймаю з підсиленням»).
+        #      Живий бриф, у якого (А) кожен рядок §5 «Кроки» має ✅ і жодного ☐ · ▶ · ⏳ або (Б) рядок черги з його id каже «→ закрити» / «в архів»,
+        #      → ⚠ закрий або назви, що лишилось (рядок §5 ☐). Підсилення: дві ознаки — розмітка брифів різна (✅ будь-де в рядку), а §5 застаріває
+        #      (HOST-1: §5 без ✅, черга «усе ✅ → закрити» з 23.11). Зуб HC_INJECT=noclose — сторож мовчить.
+        shut = []
+        for p in briefs:
+            if not p.endswith('_brief.md') or os.environ.get('HC_INJECT') == 'noclose': continue
+            bid = re.sub(r'^(Lens_|EquipLens_)', '', os.path.basename(p))[:-len('_brief.md')]
+            BL = open(p, encoding='utf-8', errors='replace').read().split('\n')
+            a5 = next((k for k, l in enumerate(BL) if re.match(r'^## §5\b', l)), None); R5 = []
+            if a5 is not None:
+                b5 = next((k for k in range(a5 + 1, len(BL)) if BL[k].startswith('## ')), len(BL))
+                R5 = [l for l in BL[a5 + 1:b5] if l.startswith('|') and not re.match(r'^\|[\s:|-]+\|?\s*$', l)][1:]
+            A = bool(R5) and all('✅' in l and not re.search('☐|▶|⏳', l) for l in R5)
+            row = next((l for l in qt.splitlines() if re.match(r'^\|\s*\*{0,2}`' + re.escape(bid) + '`', l)), '')
+            B = bool(re.search(r'→\s*закрити|в архів', row)) and not re.search(r'не\s+(закри|в архів)', row)
+            if A or B: shut.append(f"{bid} ({'усі кроки §5 ✅' if A else 'черга: «закрити»'})")
+        if shut: L.append(('⚠', 'бриф готовий до закриття, а живий: ' + ' · '.join(shut[:5]) + ' → закрий: `git mv` в архів + рядок черги + INDEX тим самим комітом, або рядок §5 ☐ з тим, що лишилось'))
         if not os.path.isdir(os.path.join(repo, 'kernel')) and not glob.glob(os.path.join(repo, 'lens', '*_INDEX.md')):
             lng = [f"{m.group(1)} ({len(l)})" for l in qt.splitlines() for m in [re.match(r'^\|\s*\*{0,2}`([^`]+)`', l)] if m and len(l) > Q_ROW]
             if lng: L.append(('⚠', f'час для брифу — рядок черги > {Q_ROW} знаків (наріс шарами): ' + ' · '.join(lng[:5]) + ' → tools/claude-code/templates/BRIEF_template.md, у черзі — стан і вказівник'))
@@ -1143,6 +1161,9 @@ def selftest():
         ('вузловий файл (згадують 6 описів) → ⓘ, не ⚠ на кожен', mk(good, {**{f'lens/H{i}.md': 'див. `tools/run_me.sh`\n' for i in range(6)}}, code_after=True), 'вузлові файли'),
         ('id черги в самері 3 сесій без брифу → ⚠ «кандидат у бриф»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PX-1` | довгий пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 PX-1 зроблено частину', 'sessions/P_session_summary_B.md': '§1 PX-1 ще частина', 'sessions/P_session_summary_C.md': '§1 PX-1 і знову'}), 'кандидат у бриф'),
         ('той самий пункт з «бриф не треба: …» у рядку черги → без «кандидат у бриф»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PX-1` | довгий пункт; **бриф не треба:** два кроки без розвідки | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 PX-1 зроблено частину', 'sessions/P_session_summary_B.md': '§1 PX-1 ще частина', 'sessions/P_session_summary_C.md': '§1 PX-1 і знову'}), '!кандидат у бриф'),
+        ('S85 (8г): бриф з усіма кроками §5 ✅ → ⚠ «бриф готовий до закриття»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ `abc` |\n| 2 | b | ✅ |\n## §6 x\n'}), 'готовий до закриття'),
+        ('S85 (8г): той самий бриф з рядком §5 ☐ → без ⚠', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ `abc` |\n| 2 | b | ☐ |\n## §6 x\n'}), '!готовий до закриття'),
+        ('S85 (8г): черга «усе ✅ → закрити», бриф живий → ⚠ (ознака Б)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | усе ✅ → закрити | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ☐ |\n'}), 'черга: «закрити»'),
         ('id з літерами (`AE-X`) у самері 2 сесій без брифу → ⚠ «кандидат» (BRIEF-2 5б)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще'}), 'кандидат у бриф'),
         ('чужий бриф лише згадує id у тілі → ⚠ «кандидат» усе одно', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще', 'lens/AE-Y_brief.md': '# Y\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n- далі AE-X\n'}), 'кандидат у бриф'),
         ('рішення пункту в 3 живих файлах без брифу → ⚠ «розсипане» (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | ' + 'р' * 420 + ' | 01.10 | x |\n', 'lens/A_notes.md': 'SP-1: ' + 'ш' * 420 + '\n', 'lens/MASTER.md': 'SP-1 вирок: ' + 'в' * 420 + '\n'}), 'рішення в 3 файлах'),
