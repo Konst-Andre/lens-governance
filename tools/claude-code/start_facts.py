@@ -19,7 +19,7 @@
 #                      вирок ставить сесія ⏰ 12.01.2027 (у /tmp журнал гинув би з контейнером).
 #   selftest
 # Дім правила першого ходу (і що робити з ⚠ гілки) — tools/claude-code/CLAUDE_CODE.md, рядок start_facts.py у «Прилади — старт сесії»;
-# шаблон стартового — templates/SUMMARY_template.md §6; бриф — kernel/Lens_START-1_brief.md.
+# шаблон стартового — templates/SUMMARY_template.md §6; бриф — archive/summaries/Lens_gov/Lens_kernel_BRIEF_START-1_closed.md.
 import os, re, shutil, subprocess, sys, tempfile, time
 from datetime import date
 from pathlib import Path
@@ -317,18 +317,18 @@ def _start(root, launch=True, login=False):
 
 
 def lint(summary, claude_md=None):
-    """Сторож у тіні: лише ⓘ — що в стартовому зайве чи живе лише там."""
+    """Сторож стартового: ⚠ — що в стартовому зайве чи живе лише там. З тіні (ⓘ) — S85 17.12.2026: вирок lint-history — після START-1 (S75–S85) 0 ⓘ на 11 самері, до (S70–S73) 25 ⓘ, усі справжні; хибних 0 → ⚠ (правило ⏰ брифу START-1)."""
     p = Path(summary); t = p.read_text(encoding='utf-8', errors='replace'); blk = hc.starter(t) or ''
     if not blk:
-        return ['ⓘ стартове: блоку §6 нема']
+        return ['⚠ стартове: блоку §6 нема']
     lines = [l for l in blk.split('\n') if l.strip()]
     out = []
     if len(lines) > START_MAX:
-        out.append(f'ⓘ стартове: {len(lines)} рядків > {START_MAX} — шаблон 4 (`tools/claude-code/templates/SUMMARY_template.md` §6)')
+        out.append(f'⚠ стартове: {len(lines)} рядків > {START_MAX} — шаблон 4 (`tools/claude-code/templates/SUMMARY_template.md` §6)')
     for k, why in MACHINE.items():
-        if k in blk: out.append(f'ⓘ стартове: «{k}» — {why}; у стартовому зайве')
+        if k in blk: out.append(f'⚠ стартове: «{k}» — {why}; у стартовому зайве')
     for d in sorted(set(re.findall(r'\(Konst[^)]{0,40}?\d{2}\.\d{2}[^)]*\)', blk))):
-        out.append(f'ⓘ стартове: правило з датою {d[:50]} — є дім поза стартовим? (стартове — не дім)')
+        out.append(f'⚠ стартове: правило з датою {d[:50]} — є дім поза стартовим? (стартове — не дім)')
     cm = Path(claude_md) if claude_md else p.parent.parent / 'CLAUDE.md'
     if cm.exists():
         words = re.findall(r'\w+', cm.read_text(encoding='utf-8', errors='replace').lower())
@@ -337,7 +337,7 @@ def lint(summary, claude_md=None):
             w = re.findall(r'\w+', l.lower())
             hit = sum(' '.join(w[i:i + 7]) in grams for i in range(max(0, len(w) - 6)))
             if hit >= 2:
-                out.append(f'ⓘ стартове: «{l[:50]}…» повторює CLAUDE.md ({hit} збігів по 7 слів) — посилання замість копії')
+                out.append(f'⚠ стартове: «{l[:50]}…» повторює CLAUDE.md ({hit} збігів по 7 слів) — посилання замість копії')
     return out
 
 
@@ -491,7 +491,7 @@ def selftest():
         t('тінь: кроки машини в стартовому — ⓘ', any('env_check.sh' in l for l in lt))
         t('тінь: правило з датою — ⓘ', any('правило з датою' in l for l in lt))
         t('тінь: дубль CLAUDE.md — ⓘ', any('повторює CLAUDE.md' in l for l in lt))
-        t('тінь: лише ⓘ, не блокує', all(l.startswith('ⓘ') for l in lt))
+        t('сторож стартового (з тіні S85): ⚠, не ✗ — не блокує', all(l.startswith('⚠') for l in lt))
         (r / 'archive' / 'summaries').mkdir(parents=True); (r / 'archive' / 'summaries' / 'P_session_summary_S5_Q.md').write_text(s.read_text())
         lh = lint_history(r)
         t('№12: журнал тіні з git (живі й архівні самері), графа вироку порожня', len(lh) >= 6 and all(l.count('\t') == 3 and l.endswith('\t') for l in lh) and any('archive/summaries/' in l for l in lh))

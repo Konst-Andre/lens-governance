@@ -1048,13 +1048,13 @@ def revision(root='/home/user', once=None):
         if tk and tk.startswith('⚠'): txt += '\n— вхід Codex\n  ' + tk
     except Exception: pass
     if br: txt += '\n— гілки\n' + '\n'.join(f'  {g} {t_}' for g, t_ in br)
-    try:   # START-1: сторож стартового в ТІНІ — лише ⓘ (⏰ 12.01.2027 у черзі ядра: ⚠ або прибрати)
+    try:   # START-1: сторож стартового — ⚠ (з тіні S85: вирок lint-history, 0 хибних)
         import importlib.util as _iu
         _sp = _iu.spec_from_file_location('start_facts', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'start_facts.py')); _sf = _iu.module_from_spec(_sp); _sp.loader.exec_module(_sf)
         sl = [x for r in rs for f_ in [_sf.live(r)] if f_ for x in _sf.lint(f_)]   # живе самері — той самий розбір, що в старті (аудит №13 · №20)
-        if sl: txt += '\n— стартове (тінь, START-1)\n' + '\n'.join('  ' + x for x in sl)
+        if sl: txt += '\n— стартове (сторож START-1)\n' + '\n'.join('  ' + x for x in sl)
     except Exception as e:
-        txt += f'\n  ⓘ стартове (тінь): сторож не відпрацював — {e}'
+        txt += f'\n  ⓘ стартове: сторож не відпрацював — {e}'
     miss = uncovered_commits(rs)   # REV-4 (а): те саме, що судить гачок Stop REV-2 на переїзді
     if miss: txt += (f'\n  ✗ коміти сесії без запису в самері — {len(miss)}: ' + ' · '.join(miss[:10]) + (' …' if len(miss) > 10 else '')
                      + ' → рядком §1 самері (що · дім · коміт)')
@@ -1306,7 +1306,7 @@ def selftest():
     rsh = os.path.dirname(mk('# S\n## §0 ВІДКРИТЕ\n- далі\n## §6 Стартове\n```text\nСтарт: bash tools/env_check.sh → самері.\n```\n')); tsh, _ = revision(rsh)
     ro = os.path.dirname(mk(good, dirty=True)); open(os.path.join(ro, 'Prod', '.git', 'lens-readonly'), 'w').close()
     rcases = [('журнал сесії — свій (<CLAUDE_CODE_SESSION_ID>.jsonl), не свіжіший дочірній claude -p (S75: «слова Konst» читали промпт дитини)', (own_tr or '').endswith('/a/OWN.jsonl')),
-              ('revision: тінь START-1 — блок «стартове (тінь)» з ⓘ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній)', 'стартове (тінь, START-1)' in tsh and 'env_check.sh' in tsh),
+              ('revision: сторож START-1 — блок «стартове» з ⚠ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній; з тіні S85)', 'стартове (сторож START-1)' in tsh and '⚠ стартове' in tsh and 'env_check.sh' in tsh),
               ('revision: повний вивід + чек-лист «що без дому» + мітка для сторожа стиснення', 'Звіт Konst — таблиця' in t1 and '— Prod' in t1 and os.path.exists(os.environ['LENS_REV_MARK'])),
               ('revision: той самий HEAD удруге (once) → тиша', t2 == ''),
               ('gate: незакомічене → ✗; чисте → нічого', any('незакомічене' in x for x in gate(rd)) and not any('незакомічене' in x for x in gate(rg))),
