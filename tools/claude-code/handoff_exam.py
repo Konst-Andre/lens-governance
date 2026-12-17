@@ -697,7 +697,7 @@ def journal_only(rs, old):
         full = summ(r)
         rel = os.path.relpath(full, r) if full else ''
         if os.environ.get('EXAM_INJECT') == 'journal': n += 1; continue   # зуб: без розбору diff
-        names = [x for x in hc.git(r, 'diff', '--name-only', h0, h).split('\n') if x]
+        names = [x for x in hc.git(r, 'diff', '--name-only', '--no-renames', h0, h).split('\n') if x]   # аудит Sonnet S85 №1: без --no-renames `git mv` ключа чи черги в archive/ давав лише новий шлях — іспит лишався живим (lore.kernel.org git, 2024)
         rest = names if os.environ.get('EXAM_INJECT') == 'free' else [x for x in names if not JOURNAL_FREE.match(x)]
         nf += len(names) - len(rest)
         if not rest: continue   # лише записи, яких старт не читає
@@ -882,6 +882,10 @@ def selftest():
     case('S85: лише звіт reviews/ після іспиту → іспит живий', state(rs)[0])
     fresh(); open(os.path.join(r, 'reviews/y.md'), 'w').write('1'); edit('- AE-Q далі', '- AE-Q далі.')
     case('S85: звіт reviews/ + правка §0 → «застарів» (§0 судить іспит)', not state(rs)[0])
+    os.makedirs(os.path.join(r, 'docs'), exist_ok=True); os.makedirs(os.path.join(r, 'archive'), exist_ok=True)
+    open(os.path.join(r, 'docs/K.md'), 'w').write('живий файл, який читає старт\n' * 5); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'k')
+    fresh(); sh('git', 'mv', 'docs/K.md', 'archive/K.md'); sh('git', 'commit', '-qm', 'mv')
+    case('S85 аудит №1: `git mv` живого файла в archive/ → «застарів» (старий шлях — не запис журналу; --no-renames)', not state(rs)[0])
     os.remove(mark_path()); os.path.exists(hist_path()) and os.remove(hist_path())
     # S82: іспит удвох — Haiku + Terra, кожна своя мітка, печатка — коли чисті обидві на HEAD
     fake(full + '—\n'); run(d)
