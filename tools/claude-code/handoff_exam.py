@@ -7,7 +7,7 @@
 # Світ: I-PASS — приймальник переказує сам (UCSF, 2012; 18.11.2026); «Handoff Debt» — ціну передачі міряє наступник (arXiv 2606.02875, 06.2026).
 #   `claude -p`: --allowedTools лише схвалює, НЕ обмежує — тому ще --permission-mode dontAsk (решту відхиляє) і --disallowedTools;
 #   --max-budget-usd — стеля (оцінка клієнта, може перейти — запас); total_cost_usd у JSON (code.claude.com/docs/en/headless · best-practices, 18.11.2026).
-# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--wait-login <с>] [--new-round] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
+# Запуск:  python3 tools/claude-code/handoff_exam.py run [<корінь з репо>] [--model haiku] [--effort medium] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run]   → відповіді + «знімок: …» + «іспит … · модель · effort», мітка /tmp/lens-exam-<сесія>.md
 #          python3 tools/claude-code/handoff_exam.py state [<корінь>]                         → рядок стану мітки (на HEAD? незрозуміло K)
 #          python3 tools/claude-code/handoff_exam.py selftest                                 → зуби на підставній моделі (LENS_EXAM_CMD), без витрат
 # Вихід:   run — 0, якщо відповіді повні (6 блоків); 1 — модель не відповіла чи формат зламано. Оцінку «правда з репо» робить агент таблицею.
@@ -73,23 +73,49 @@ def mark_path():
     b = os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md'; w = os.environ.get('LENS_EXAM_WHO', '')
     return (b[:-3] + f'.{w}.md' if b.endswith('.md') else b + f'.{w}') if w else b
 
-def codex_run(name, text, root):
+# EXAM-2 крок 8 (Р2 · Sol №8): Terra йшла без `effort` (рівень обирав конфіг Codex — не видно, як у S40 з Claude) і без стелі $ — лише тайм-аут
+#   880 с. Тепер effort — явно (`-c model_reasoning_effort=…`; `max` → `xhigh`, вищого в Codex нема); стеля: `codex exec` не має `--max-budget`,
+#   а токени приходять лише в `turn.completed` (кінець ходу) — тому в потоці рахуємо виклики інструментів (`command_execution` …) і рвемо
+#   понад MAX_TURNS (як `--max-turns` Claude), а ціну понад BUDGET після ходу — рвемо, якщо ще йде, і ⚠ у рядку. Світ (17.12.2026):
+#   developers.openai.com/codex/config-advanced — `model_reasoning_effort = "xhigh"`; PR openai/codex#4309 — типи подій і `command_execution`.
+MAX_TURNS = 40
+CODEX_EFFORT = {'max': 'xhigh'}
+TOOL_ITEMS = ('command_execution', 'mcp_tool_call', 'web_search', 'file_change')
+
+def codex_run(name, text, root, effort='medium'):
     """`codex exec --json` → (тексти, meta) у тій самій формі, що claude stream-json (обгортка S82 зі scratchpad — сюди)."""
-    t = time.time(); mid = CODEX.get(name, name)
-    p = subprocess.run(['codex', 'exec', '-m', mid, '--sandbox', 'read-only', '--skip-git-repo-check', '-C', root, '--json', '-'],
-                       input=text, capture_output=True, text=True, timeout=880)
-    texts, u = [], {}
-    for ln in p.stdout.splitlines():
+    import threading
+    t = time.time(); mid = CODEX.get(name, name); eff = CODEX_EFFORT.get(effort, effort)
+    argv = (shlex.split(os.environ['LENS_EXAM_CODEX_CMD']) if os.environ.get('LENS_EXAM_CODEX_CMD') else ['codex']) + \
+           ['exec', '-m', mid, '-c', f'model_reasoning_effort="{eff}"', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', root, '--json', '-']
+    if os.environ.get('EXAM_INJECT') == 'terra': argv = [a for a in argv if 'model_reasoning_effort' not in a and a != '-c']   # зуб: як до кроку 8
+    err = tempfile.TemporaryFile(mode='w+')
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
+    killer = threading.Timer(880, p.kill); killer.start()
+    try: p.stdin.write(text); p.stdin.close()
+    except BrokenPipeError: pass
+    texts, u, tools, cut, out = [], {}, 0, '', []
+    pr = PRICE.get(mid)
+    cost = lambda: ((u.get('input_tokens', 0) - u.get('cached_input_tokens', 0)) * pr[0] + u.get('cached_input_tokens', 0) * pr[1] + u.get('output_tokens', 0) * pr[2]) / 1e6 if pr else 0
+    for ln in p.stdout:
+        out.append(ln)
         try: e = json.loads(ln)
         except ValueError: continue
         it = e.get('item') or {}
         if e.get('type') == 'item.completed' and it.get('type') in ('agent_message', 'assistant_message'): texts.append(it.get('text', ''))
+        if e.get('type') == 'item.completed' and it.get('type') in TOOL_ITEMS: tools += 1
         if e.get('type') == 'turn.completed':
             for k in ('input_tokens', 'cached_input_tokens', 'output_tokens'): u[k] = u.get(k, 0) + ((e.get('usage') or {}).get(k) or 0)
-    pr = PRICE.get(mid); i, c, o = u.get('input_tokens', 0), u.get('cached_input_tokens', 0), u.get('output_tokens', 0)
-    meta = {'duration_ms': int((time.time() - t) * 1000), 'is_error': p.returncode != 0}
-    if pr: meta.update(total_cost_usd=round(((i - c) * pr[0] + c * pr[1] + o * pr[2]) / 1e6, 4), credits=round(((i - c) * pr[3] + c * pr[4] + o * pr[5]) / 1e6, 2))
-    if not texts: meta['error'] = (p.stderr or p.stdout)[-400:]
+        if os.environ.get('EXAM_INJECT') != 'terra' and not cut:
+            if tools > MAX_TURNS: cut = f'стеля ходів {MAX_TURNS} — Terra зупинено'
+            elif cost() > float(BUDGET): cut = f'стеля ${BUDGET} — Terra зупинено'
+            if cut: p.kill()
+    p.wait(); killer.cancel(); err.seek(0); stderr = err.read(); err.close()
+    i, c, o = u.get('input_tokens', 0), u.get('cached_input_tokens', 0), u.get('output_tokens', 0)
+    meta = {'duration_ms': int((time.time() - t) * 1000), 'is_error': p.returncode != 0 or bool(cut), 'num_turns': tools, 'effort': eff}
+    if pr: meta.update(total_cost_usd=round(cost(), 4), credits=round(((i - c) * pr[3] + c * pr[4] + o * pr[5]) / 1e6, 2))
+    if cut: meta['error'] = cut
+    elif not texts: meta['error'] = (stderr or ''.join(out))[-400:]
     return texts, meta
 
 def heads_short(rs): return ' '.join(f'{os.path.basename(r)}@{hc.git(r, "rev-parse", "--short=7", "HEAD")}' for r in rs)
@@ -186,7 +212,7 @@ def run_model(root, text, model, effort='medium'):
     --setting-sources local — без гачків користувача (профіль середовища робив з екзаменованого працівника: «Пам'ять: нового нема»)."""
     cmd = os.environ.get('LENS_EXAM_CMD')
     if who(model) and not cmd:   # Codex: свій запуск, вихід — у ту саму форму
-        texts, meta = codex_run(who(model), text, root)
+        texts, meta = codex_run(who(model), text, root, effort)
         if not texts: return '', meta
         full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
         return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
@@ -384,20 +410,51 @@ def rounds():
 
 def slot(model): return who(model) or 'claude'
 
-def round_join(rs, model, new=False):
-    """→ (ID раунду, {репо: SHA}) — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде»."""
+# EXAM-2 крок 8 (Р2 · Sol №8): бюджет — 2 раунди на передачу (повний удвох → пакет правок → повний на фінальному знімку). Раунд
+#   рахується, коли хоч один виклик дав відповідь; третій новий раунд — лише з причиною (`--why «…»`, ≥ 10 знаків): без неї моделі не
+#   кличемо (вихід 2), з нею — ⚠ з причиною в рядку й записі раунду. LENS_EXAM_ROUNDS — інший бюджет (selftest).
+def rounds_done(rd=None): return sum(1 for x in (rounds() if rd is None else rd) if any(c.get('st') == 'готово' for c in x.get('calls', {}).values()))
+def budget(): return int(os.environ.get('LENS_EXAM_ROUNDS') or 2)
+
+def round_join(rs, model, new=False, why=''):
+    """→ (ID раунду, {репо: SHA}, ⚠ бюджету | '') — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде».
+    Понад бюджет без причини → (None, None, відмова)."""
     cur = {os.path.basename(r): hc.git(r, 'rev-parse', 'HEAD') for r in rs}; qh = qhash(); s = slot(model)
     def fn(rd):
-        last = rd[-1] if rd else None
+        last = rd[-1] if rd else None; warn = ''
         join = (not new and last and last.get('q') == qh and s not in last.get('calls', {})
                 and (last.get('heads') == cur or time.time() - last.get('t', 0) < ROUND_JOIN))
         if not join:
+            n = rounds_done(rd)
+            if n >= budget() and os.environ.get('EXAM_INJECT') != 'budget':
+                if len((why or '').strip()) < 10:
+                    return None, None, (f'⚠ іспит: раунд {n + 1} понад бюджет {budget()} (Р2: повний удвох → пакет правок → повний на фінальному знімку) — '
+                                        'моделі не кличу; потрібен — `--why «чому ще раунд»` (≥ 10 знаків; напр. «стан іспиту зламано: …»)')
+                warn = f'⚠ раунд {n + 1} понад бюджет {budget()} (Р2): {why.strip()[:160]}'
             import hashlib
             last = dict(id=f"R{len(rd) + 1}-{hashlib.sha1((json.dumps(cur, sort_keys=True) + qh).encode()).hexdigest()[:7]}",
-                        t=time.time(), heads=cur, q=qh, calls={}); rd.append(last)
+                        t=time.time(), heads=cur, q=qh, calls={}, **({'why': why.strip()} if warn else {})); rd.append(last)
         last['calls'][s] = dict(st='йде', t=time.time())
-        return last['id'], dict(last['heads'])
+        return last['id'], dict(last['heads']), warn
     return _rounds_rw(fn)
+
+def bg_checks():
+    """Фонові модельні перевірки ревізії (doc_drift · konst_words, Haiku) — ціна з їхніх кешів у LENS_DRIFT_DIR: → {прилад: (N, $)}."""
+    out = {}
+    for name, pat in (('doc_drift', 'lens-drift-*.txt'), ('konst_words', 'lens-kwords-*.txt')):
+        for f in glob.glob(os.path.join(os.environ.get('LENS_DRIFT_DIR', '/tmp'), pat)):
+            try: m = re.search(r'≈\$([\d.]+)', open(f, encoding='utf-8').readline())
+            except OSError: continue
+            n, c = out.get(name, (0, 0.0)); out[name] = (n + 1, c + (float(m.group(1)) if m else 0.0))
+    return out
+
+def cost_line():
+    """Ціна передачі сесії: раунди іспиту ($, кредити Terra) + фонові модельні перевірки ревізії."""
+    rd = rounds(); usd = sum(c.get('usd') or 0 for x in rd for c in x.get('calls', {}).values()); cr = sum(c.get('credits') or 0 for x in rd for c in x.get('calls', {}).values())
+    bg = bg_checks(); bu = sum(c for _, c in bg.values())
+    return (f'ціна передачі: раундів {rounds_done(rd)} з бюджету {budget()} · іспит ≈${usd:.3f}' + (f' + {cr:.1f} кредитів Terra' if cr else '')
+            + (' · фонові перевірки ревізії ≈$' + f'{bu:.3f} (' + ' · '.join(f'{k} {n}' for k, (n, _) in bg.items()) + ')' if bg else '')
+            + f' · разом ≈${usd + bu:.3f}')
 
 def round_set(rid, model, **kw):
     def fn(rd):
@@ -412,19 +469,20 @@ def round_busy(rid):
     return [(m, c['st']) for m, c in x.get('calls', {}).items()
             if c.get('st') in ('йде', 'чекає входу') and time.time() - c.get('t', 0) < ROUND_STALE + float(c.get('wait') or 0)]
 
-def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False, new_round=False):
+def run(root='/home/user', model='haiku', effort='medium', live=False, dry=False, new_round=False, why=''):
     w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = who(model)   # мітка цієї моделі
-    try: return _run_top(root, model, effort, live, dry, new_round)
+    try: return _run_top(root, model, effort, live, dry, new_round, why)
     finally:
         if w0 is None: os.environ.pop('LENS_EXAM_WHO', None)
         else: os.environ['LENS_EXAM_WHO'] = w0
 
-def _run_top(root, model, effort, live, dry, new_round=False):
+def _run_top(root, model, effort, live, dry, new_round=False, why=''):
     if effort not in EFFORTS: return f'іспит: effort «{effort}» — не з {EFFORTS}', 2
     rs0 = hc.session_repos(root)
     if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
     if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)', mb=machine_block(rs0))
-    rid, pins = (None, None) if dry or os.environ.get('EXAM_INJECT') == 'round' else round_join(rs0, model, new_round)   # крок 5: раунд — до знімка
+    rid, pins, bw = (None, None, '') if dry or os.environ.get('EXAM_INJECT') == 'round' else round_join(rs0, model, new_round, why)   # крок 5: раунд — до знімка
+    if rid is None and bw: return bw, 2   # крок 8: понад бюджет раундів без причини
     mb = machine_block(rs0, pins)   # EXAM-2 крок 3: зі справжніх репо (гілка, печатка) — до знімка; HEAD — закріплений раунду
     try: d, rs, sline = snapshot(rs0, pins)
     except RuntimeError as e:
@@ -433,7 +491,7 @@ def _run_top(root, model, effort, live, dry, new_round=False):
     fin = 'помилка'
     try:
         if dry: return f"{sline}\n(--dry-run: тека {d} · репо {len(rs)} · модель не викликано)", 0
-        if rid: sline += f' · раунд {rid}'
+        if rid: sline += f' · раунд {rid}' + (f'\n{bw}' if bw else '')
         wl = float(os.environ.get('LENS_EXAM_WAIT_LOGIN') or 0)   # вхід Codex на старті (Konst EquipLens S82 15.12.2026): знімок — зараз, модель — коли Konst увійшов
         if wl and who(model) and not codex_ok():
             if rid: round_set(rid, model, st='чекає входу', wait=wl)
@@ -449,9 +507,10 @@ def _run_top(root, model, effort, live, dry, new_round=False):
     finally:
         snap_drop(d, rs0)
         if rid and not dry:
-            try: ah = ahash(open(mark_path(), encoding='utf-8').read().split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]) if fin == 'готово' else ''
-            except OSError: ah = ''
-            round_set(rid, model, st=fin, ans=ah)
+            try: mt = open(mark_path(), encoding='utf-8').read() if fin == 'готово' else ''
+            except OSError: mt = ''
+            mm = _meta(mt.split('\n')) if mt else {}   # крок 8: ціна виклику — у запис раунду (облік передачі)
+            round_set(rid, model, st=fin, ans=ahash(mt.split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]) if mt else '', usd=mm.get('total_cost_usd'), credits=mm.get('credits'))
 
 def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     repo = subject(rs)
@@ -469,6 +528,7 @@ def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
     if meta.get('error'): tail += f" · помилка: {meta['error'][-200:]}"
+    if meta.get('credits'): tail += f" · ≈{meta['credits']} кредитів"
     return f"{ans}\n\n{sline}\n{line}{tail}\n(мітка: {mark_path()} — звір кожну відповідь з репо таблицею «питання · відповідь · правда з репо · ✓/✗»)", 0 if ok else 1
 
 VLINE = re.compile(r'^\s*(\d+)\s*[|·.)]?\s*(✓|✗|\?)\s*[|·]?\s*`?([^\s`|]+:\d+)?`?\s*[|·—-]?\s*(.*)$')
@@ -646,6 +706,7 @@ def selftest():
     bad = n = 0; inj0 = os.environ.get('EXAM_INJECT')   # зуб keyblind переживає внутрішні EXAM_INJECT selftest
     def case(name, ok):
         nonlocal bad, n; n += 1; print(('✓ ' if ok else '✗ ') + name); bad += not ok
+    os.environ['LENS_EXAM_ROUNDS'] = '999'   # крок 8: бюджет раундів — свій кейс нижче; решта selftest ганяє десятки раундів
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
     sh = lambda *c: subprocess.run(c, cwd=r, check=True, capture_output=True)
     sh('git', 'init', '-q'); sh('git', 'config', 'user.email', 't@t'); sh('git', 'config', 'user.name', 't')
@@ -779,6 +840,38 @@ def selftest():
     case('EXAM-2 крок 6: --live — «діагностичний», печатки нема навіть при «незрозуміло 0»', 'діагностичний' in o_lv and not state(rs)[0] and 'поза печаткою' in state(rs)[2])
     os.environ.pop('EXAM_INJECT', None)
     for f_ in (mark_path(), hist_path(), round_path()): os.path.exists(f_) and os.remove(f_)
+    # EXAM-2 крок 8: бюджет 2 раунди (Р2); Terra — effort явно, стеля ходів і $; облік фонових перевірок ревізії в ціні передачі
+    if inj0 in ('budget', 'terra'): os.environ['EXAM_INJECT'] = inj0
+    for f_ in (mark_path(), hist_path(), round_path()): os.path.exists(f_) and os.remove(f_)
+    os.environ['LENS_EXAM_ROUNDS'] = '2'
+    fake(full + '—\n'); run(d); run(d, model='terra')   # раунд 1 удвох (terra приєдналась — не новий раунд)
+    run(d, new_round=True)                              # раунд 2
+    open(seen, 'w').write('—'); o3, c3 = run(d, new_round=True); called3 = open(seen).read() != '—'
+    o4, c4 = run(d, new_round=True, why='стан іспиту зламано: мітка без блоку 6')
+    case('EXAM-2 крок 8: раунд 3 без причини → вихід 2, моделі не кличе; з `--why` — іде з ⚠ і причиною (зуб EXAM_INJECT=budget)',
+         c3 == 2 and 'понад бюджет 2' in o3 and not called3 and c4 == 0 and '⚠ раунд 3 понад бюджет 2' in o4 and 'мітка без блоку 6' in o4 and rounds_done() == 3)
+    os.environ['LENS_EXAM_ROUNDS'] = '999'
+    cx = os.path.join(d, 'codex_stub.py'); cargv = os.path.join(d, 'codex_argv.txt')
+    def cstub(events):
+        open(cx, 'w').write(f"import sys,json\nopen({cargv!r},'w').write(json.dumps(sys.argv[1:]))\nsys.stdin.read()\n"
+                            + ''.join(f"print(json.dumps({e!r}), flush=True)\n" for e in events))
+        os.environ['LENS_EXAM_CODEX_CMD'] = f'{sys.executable} {cx}'
+    msg = {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': full + '—'}}
+    cstub([{'type': 'item.completed', 'item': {'type': 'command_execution'}}] * (MAX_TURNS + 3) + [msg])
+    tx, mx = codex_run('terra', 'x', d, 'max'); av = json.loads(open(cargv).read())
+    case(f'EXAM-2 крок 8: Terra — effort явно (`max` → `xhigh`), понад {MAX_TURNS} викликів інструментів → зупинено, «стеля ходів», іспит неповний (зуб EXAM_INJECT=terra)',
+         'model_reasoning_effort="xhigh"' in av and mx.get('is_error') and 'стеля ходів' in (mx.get('error') or ''))
+    cstub([{'type': 'turn.completed', 'usage': {'input_tokens': 2_000_000, 'cached_input_tokens': 0, 'output_tokens': 10}}, msg])
+    tx2, mx2 = codex_run('terra', 'x', d, 'medium')
+    case('EXAM-2 крок 8: Terra — ціна ходу понад стелю $ → «стеля $», не ✓', mx2.get('is_error') and 'стеля $' in (mx2.get('error') or '') and mx2.get('total_cost_usd', 0) > float(BUDGET))
+    os.environ.pop('LENS_EXAM_CODEX_CMD')
+    dd_ = tempfile.mkdtemp(prefix='hxc-'); os.environ['LENS_DRIFT_DIR'] = dd_
+    open(os.path.join(dd_, 'lens-drift-a.txt'), 'w').write('звірка описів (haiku medium): пар 2 · ⚠ 0 · ? 0 · ≈$0.012\n')
+    open(os.path.join(dd_, 'lens-kwords-b.txt'), 'w').write('слова Konst (haiku medium): повідомлень 3 · ≈$0.008\n')
+    cl = cost_line(); os.environ.pop('LENS_DRIFT_DIR'); shutil.rmtree(dd_, ignore_errors=True)
+    case('EXAM-2 крок 8: ціна передачі — раунди іспиту + фонові перевірки ревізії (doc_drift · konst_words)', 'раундів 3 з бюджету 999' in cl and 'фонові перевірки ревізії ≈$0.020' in cl and 'doc_drift 1 · konst_words 1' in cl and 'іспит ≈$0.0' in cl)
+    os.environ.pop('EXAM_INJECT', None)
+    for f_ in (mark_path(), hist_path(), round_path(), tp): os.path.exists(f_) and os.remove(f_)
     # S82: вхід Codex на старті — terra чекає входу Konst (--wait-login); знімок — до очікування
     g = globals(); _co = g['codex_ok']; g['codex_ok'] = lambda: False
     os.environ['LENS_EXAM_WAIT_LOGIN'] = '0.3'; os.environ['LENS_EXAM_WAIT_STEP'] = '0.1'
@@ -817,7 +910,7 @@ def selftest():
     case('мітки нема → «іспит не робився»', state(rs)[2] == 'іспит не робився')
     os.environ['EXAM_INJECT'] = 'stale'; fake(full + '—\n'); run(d)
     case('зуб: EXAM_INJECT=stale → «застарів» на тому самому HEAD (перевірка HEAD справді діє)', not state(rs)[0])
-    os.environ.pop('EXAM_INJECT'); os.environ.pop('LENS_EXAM_CMD'); os.environ.pop('LENS_EXAM_MARK')
+    os.environ.pop('EXAM_INJECT'); os.environ.pop('LENS_EXAM_CMD'); os.environ.pop('LENS_EXAM_MARK'); os.environ.pop('LENS_EXAM_ROUNDS', None)
     qs = questions()
     case('питання з файла: 6 блоків, останній — про суперечності', len(qs) == 6 and 'суперечить' in qs[-1][1])
     # EXAM-3R (06.12): журнал сесії — у брифі, самері нема → `--journal <Репо>:<шлях>`
@@ -860,12 +953,15 @@ if __name__ == '__main__':
         if '--model' in a: os.environ['LENS_EXAM_WHO'] = who(a[a.index('--model') + 1]); a = [x for i, x in enumerate(a) if x != '--model' and (i == 0 or a[i - 1] != '--model')]
         out, code = verdict(a[1], a[2] if len(a) > 2 else '/home/user'); print(out); sys.exit(code)
     if a[:1] == ['state']:
-        print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2]); sys.exit(0)
+        print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2] + ('\n' + cost_line() if rounds() else '')); sys.exit(0)
     if a[:1] == ['run']:
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
-        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
-        out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a); print(out); sys.exit(code)
-    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+        why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
+        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
+        out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
+        if rounds(): out += '\n' + cost_line()
+        print(out); sys.exit(code)
+    print('handoff_exam.py run [<корінь>] [--model haiku|terra|luna|sol] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
