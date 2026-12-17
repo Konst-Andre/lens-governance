@@ -464,6 +464,7 @@ def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     ax = aside6(ans); at = (' (поза лічбою: ' + ' · '.join(f'{t} {n}' for t, n in ax.items()) + ')') if ax else ''
     line = (f"іспит {heads_short(rs)} · незрозуміло {k}{at}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
     rmeta = dict(round=rid, q=qhash(), ans=ahash(ans)) if rid else {}   # крок 5: мітка знає свій раунд і хеш відповіді
+    if sline.startswith('знімок: нема (--live'): rmeta['live'] = True; line += ' · --live: діагностичний, поза печаткою'   # крок 6
     open(mark_path(), 'w', encoding='utf-8').write(f"{hc.heads(rs)}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort, **rmeta), ensure_ascii=False)}\n\n{ans}\n")
     cost = meta.get('total_cost_usd'); turns = meta.get('num_turns')
     tail = f" · модель {model} · effort {effort} · {int(time.time() - t0)} с" + (f" · ≈${cost:.3f}" if isinstance(cost, (int, float)) else '') + (f' · ходів {turns}' if turns else '')
@@ -472,32 +473,48 @@ def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
 
 VLINE = re.compile(r'^\s*(\d+)\s*[|·.)]?\s*(✓|✗|\?)\s*[|·]?\s*`?([^\s`|]+:\d+)?`?\s*[|·—-]?\s*(.*)$')
 
+# EXAM-2 крок 6 (Sol №6): доказ вироку — лише рядок КОМІТУ МІТКИ, не робочої копії: старий `_ref_text` підставляв поточний текст, якщо в
+#   коміті мітки рядка не було, — і справжню знахідку старого раунду можна було відкинути рядком, що з'явився пізніше. Адреса —
+#   `Репо:шлях:рядок` (чи `Репо/шлях`, абсолютний шлях знімка / кореня); голий шлях, що є в двох репо (`CLAUDE.md:11` — і продукт, і ядро),
+#   — відмова «неоднозначна», не перше-ліпше репо. Вирок зберігає обидва уривки: пункт блоку 6 і рядок доказу. Мітка `--live` (робоче
+#   дерево — незакомічене теж) — діагностична: робоча копія для вироку дозволена, печатки нема. EXAM_INJECT=wcopy — стара підстановка (зуб).
+#   Практика (17.12.2026): доказ — постійне посилання на коміт, не на гілку (docs.github.com «Getting permanent links to files»); SARIF
+#   `versionControlProvenance.revisionId` + `artifactLocation.uriBaseId` — адреса з коренем репо, щоб не плутати однакові шляхи. Беремо обидва.
 def _ref_git(path, line, rs, mark):
-    """Рядок є в коміті мітки? Шлях — абсолютний у знімку /tmp/exam-*/<репо>/… чи в корені, `<репо>/…` або від кореня репо.
-    → текст рядка (str) · False — файл є, рядка нема · None — файла в коміті нема."""
-    p = re.sub(r'^/tmp/exam-[^/]+/', '', path); p = re.sub(r'^/home/user/', '', p)
+    """`шлях:рядок` у коміті мітки → (текст рядка | None, помилка | None, канонічна адреса `Репо:шлях:рядок`)."""
     heads = dict(zip(rs, mark.split(' '))) if mark else {}
-    for r in rs:
-        b = os.path.basename(r) + '/'
-        rel = p[len(b):] if p.startswith(b) else p
+    names = {os.path.basename(r): r for r in rs}
+    p = re.sub(r'^/tmp/exam-[^/]+/', '', path); p = re.sub(r'^/home/user/', '', p)
+    m = re.match(r'^([\w.-]+):(.+)$', p)
+    if m and m.group(1) in names: cand = [(names[m.group(1)], m.group(2))]          # Репо:шлях
+    elif p.split('/', 1)[0] in names and '/' in p: cand = [(names[p.split('/', 1)[0]], p.split('/', 1)[1])]   # Репо/шлях
+    elif os.path.isabs(p): cand = [(r, os.path.relpath(p, r)) for r in rs if p.startswith(r.rstrip('/') + '/')]
+    else: cand = [(r, p) for r in rs]                                                # голий шлях — шукаємо в усіх
+    hits = []
+    for r, rel in cand:
         if r not in heads: continue
         q = subprocess.run(['git', '-C', r, 'show', f'{heads[r]}:{rel}'], capture_output=True, text=True, errors='replace')
-        if q.returncode == 0: L = q.stdout.splitlines(); return L[int(line) - 1] if 1 <= int(line) <= len(L) else False
-    return None
+        if q.returncode == 0: hits.append((r, rel, q.stdout.splitlines()))
+    if len(hits) > 1:
+        return None, f'неоднозначна адреса `{path}:{line}` — файл є в {" і ".join(os.path.basename(h[0]) for h in hits)}: пиши `Репо:шлях:рядок`', None
+    if not hits: return None, None, None
+    r, rel, L = hits[0]; canon = f'{os.path.basename(r)}:{rel}:{line}'
+    return (L[int(line) - 1] if 1 <= int(line) <= len(L) else None), None, canon
 
-def _ref_text(ref, root, rs, mark=''):
-    """Текст рядка `шлях:рядок` (коміт мітки, інакше робоче дерево — --live читав і незакомічене) або None — нема файла чи рядка."""
+def _ref_text(ref, root, rs, mark='', live=False):
+    """→ (текст рядка | None, помилка | None, канонічна адреса). Робоча копія — лише для мітки `--live` (діагностична) чи зуба wcopy."""
     path, line = ref.rsplit(':', 1)
-    g = _ref_git(path, line, rs, mark)
-    if isinstance(g, str): return g
-    for base in [root] + list(rs):
-        f = path if os.path.isabs(path) else os.path.join(base, path)
-        if os.path.isfile(f):
-            try: L = open(f, encoding='utf-8', errors='replace').read().splitlines(); return L[int(line) - 1] if 1 <= int(line) <= len(L) else None
-            except OSError: return None
-    return None
+    g, err, canon = _ref_git(path, line, rs, mark)
+    if err or isinstance(g, str): return g, err, canon
+    if live or os.environ.get('EXAM_INJECT') == 'wcopy':
+        for base in [root] + list(rs):
+            f = path if os.path.isabs(path) else os.path.join(base, path)
+            if os.path.isfile(f):
+                try: L = open(f, encoding='utf-8', errors='replace').read().splitlines(); return (L[int(line) - 1] if 1 <= int(line) <= len(L) else None), None, ref
+                except OSError: return None, None, None
+    return None, None, None
 
-def _ref_ok(ref, root, rs, mark=''): return _ref_text(ref, root, rs, mark) is not None
+def _ref_ok(ref, root, rs, mark=''): return _ref_text(ref, root, rs, mark)[0] is not None
 
 _NORM = lambda t: re.sub(r'\s+', ' ', re.sub(r'[`*_]', '', t)).strip().lower()
 def quoted(why, line):
@@ -517,21 +534,26 @@ def verdict(src, root='/home/user'):
     except OSError: return 'вирок: мітки іспиту нема — спершу run', 1
     ls = txt.split('\n'); k = unclear(txt.split('\n\n', 1)[-1])
     moved = ls[0] != hc.heads(rs)   # знімок: вирок судить коміт мітки й після нових комітів; печатку — state (вимагає іспит на HEAD)
+    live = bool(_meta(ls).get('live'))   # крок 6: мітка --live — діагностична
     if not k: return 'вирок: у блоці 6 нема пунктів — судити нічого', 1
     items, errs = {}, []
     for l in open(src, encoding='utf-8').read().splitlines():
         m = VLINE.match(l)
         if not m: continue
         n, v, ref, why = int(m.group(1)), m.group(2), m.group(3), m.group(4).strip()
+        rt = _ref_text(ref, root, rs, ls[0], live) if ref else (None, None, None); lt = rt[0]
         if v == '✗' and not ref: errs.append(f'{n}: ✗ без `шлях:рядок`')
-        elif ref and (lt := _ref_text(ref, root, rs, ls[0])) is None: errs.append(f'{n}: `{ref}` — нема такого файла чи рядка')
+        elif ref and rt[1]: errs.append(f'{n}: {rt[1]}')
+        elif ref and lt is None: errs.append(f'{n}: `{ref}` — нема такого файла чи рядка в коміті мітки' + ('' if live else ' (робоча копія не судиться — крок 6)'))
         elif v == '✗' and len(why) < 10: errs.append(f'{n}: ✗ без «чому» (≥ 10 знаків)')
         elif v == '✗' and os.environ.get('EXAM_INJECT') != 'quote' and not quoted(why, lt):   # зуб EXAM_INJECT=quote — стара поведінка
             errs.append(f'{n}: ✗ без цитати рядка доказу — у «чому» «…» з `{ref}` (≥ 6 знаків; рядок: «{lt.strip()[:60]}»)')
-        items[n] = dict(v=v, ref=ref, why=why)
+        items[n] = dict(v=v, ref=(rt[2] or ref) if ref else ref, why=why, line=(lt or '').strip()[:300] if ref else None)
     miss = [n for n in range(1, k + 1) if n not in items]
     if miss: errs.append(f'бракує пунктів {miss} з {k}')
     if errs: return 'вирок не прийнято: ' + ' · '.join(errs), 1
+    its = items6(txt.split('\n\n', 1)[-1]) or []
+    for n in items: items[n]['item'] = its[n - 1].strip()[:300] if n <= len(its) else None   # крок 6: обидва уривки — пункт і доказ
     real = sum(1 for n in range(1, k + 1) if items[n]['v'] != '✗')   # ? — не певен = справжній
     mm = _meta(ls)   # крок 5: вирок — до ID раунду й хешу відповіді мітки
     open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'round': mm.get('round'), 'ans': mm.get('ans'), 'items': items}, ensure_ascii=False) + '\n')
@@ -539,7 +561,8 @@ def verdict(src, root='/home/user'):
     tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
                   f' (формат — `tools/claude-code/templates/SUMMARY_template.md`)' for n, _ in rep)
     mv = ' · вирок на коміті мітки (HEAD уже новий) — печатка лише з іспитом на поточному HEAD' if moved else ''
-    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»') + mv + tip, 0
+    lv = ' · мітка --live — діагностична, поза печаткою' if live else ''
+    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»' if not live else '') + mv + lv + tip, 0
 
 JOURNAL_MAX = 3   # рядків §1 після іспиту: запис результату — 1–2; більше — це вже новий зміст, нехай його читає іспит
 
@@ -604,7 +627,9 @@ def _state1(rs):
         ok, jn = journal_only(rs, ls[0])
         if not ok or not jn: return False, k, 'іспит застарів (HEAD змінився після нього; не лише рядки §1 самері)'
     tail = f' · після іспиту — лише рядки §1 ({jn})' if jn else ''
-    mm = _meta(ls); rid = mm.get('round'); body = '\n'.join(ls).split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]
+    mm = _meta(ls)
+    if mm.get('live') and os.environ.get('EXAM_INJECT') != 'wcopy': return False, k, 'іспит --live — діагностичний (робоче дерево), поза печаткою: печатка — лише зі знімка'
+    rid = mm.get('round'); body = '\n'.join(ls).split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]
     if rid and os.environ.get('EXAM_INJECT') != 'round':   # крок 5: результати раунду — разом; поки виклик іде — печатки нема
         busy = round_busy(rid)
         if busy: return True, None, f'іспит · раунд {rid}: ще йде — ' + ' · '.join(f'{m_} ({s_})' for m_, s_ in busy) + ' — печатка, коли закінчать усі'
@@ -732,6 +757,28 @@ def selftest():
     case('EXAM-2 крок 5: вирок прив\'язано до хешу відповіді — відповідь мітки підмінено → вирок не діє, «незрозуміло 1»', ok_v and state(rs)[:2] == (True, 1))
     os.environ.pop('EXAM_INJECT', None)
     for f_ in (tp, tp + '.false.jsonl', mark_path(), hist_path(), round_path()): os.path.exists(f_) and os.remove(f_)
+    # EXAM-2 крок 6: доказ — лише коміт мітки; голий шлях у двох репо — відмова; обидва уривки у вироку; --live — поза печаткою
+    if inj0 == 'wcopy': os.environ['EXAM_INJECT'] = 'wcopy'
+    ad = tempfile.mkdtemp(prefix='hxa-'); ah_ = []
+    for nm, txt_ in (('A', 'рядок продукту\n'), ('B', 'рядок ядра\n')):
+        ar = os.path.join(ad, nm); os.makedirs(ar); open(os.path.join(ar, 'CLAUDE.md'), 'w').write(txt_)
+        for c_ in (['init', '-q'], ['add', '-A'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'a']): subprocess.run(['git', '-C', ar, *c_], capture_output=True)
+        ah_.append(ar)
+    amb = _ref_git('CLAUDE.md', '1', ah_, hc.heads(ah_)); qual = _ref_git('B:CLAUDE.md', '1', ah_, hc.heads(ah_))
+    case('EXAM-2 крок 6: голе `CLAUDE.md:1` у двох репо → «неоднозначна», `B:CLAUDE.md:1` → рядок ядра', amb[0] is None and 'неоднозначна' in (amb[1] or '') and qual[0] == 'рядок ядра' and qual[2] == 'B:CLAUDE.md:1')
+    shutil.rmtree(ad, ignore_errors=True)
+    fake(full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n'); run(d)
+    open(os.path.join(r, 'wc.md'), 'w').write('рядок робочої копії\n')
+    v_wc = verdict(W('1 ✗ Prod/wc.md:1 «рядок робочої копії» з\'явився після знімка\n'), d)
+    case('EXAM-2 крок 6: рядок лише в робочій копії (не в коміті мітки) → вирок не прийнято (зуб EXAM_INJECT=wcopy)', v_wc[1] == 1 and 'коміті мітки' in v_wc[0])
+    os.remove(os.path.join(r, 'wc.md'))
+    verdict(W(f'1 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії, не стан\n'), d)
+    vv = json.loads(open(mark_path()).read().split('<!--VERDICT-->\n')[1].split('\n')[0])['items']['1']
+    case('EXAM-2 крок 6: вирок зберігає обидва уривки — пункт блоку 6 і рядок доказу, адреса `Репо:шлях:рядок`', 'черга каже X' in (vv.get('item') or '') and vv.get('line') == '## §0 ВІДКРИТЕ' and vv.get('ref', '').startswith('Prod:docs/'))
+    fake(full + '—\n'); o_lv, _ = run(d, live=True)
+    case('EXAM-2 крок 6: --live — «діагностичний», печатки нема навіть при «незрозуміло 0»', 'діагностичний' in o_lv and not state(rs)[0] and 'поза печаткою' in state(rs)[2])
+    os.environ.pop('EXAM_INJECT', None)
+    for f_ in (mark_path(), hist_path(), round_path()): os.path.exists(f_) and os.remove(f_)
     # S82: вхід Codex на старті — terra чекає входу Konst (--wait-login); знімок — до очікування
     g = globals(); _co = g['codex_ok']; g['codex_ok'] = lambda: False
     os.environ['LENS_EXAM_WAIT_LOGIN'] = '0.3'; os.environ['LENS_EXAM_WAIT_STEP'] = '0.1'
