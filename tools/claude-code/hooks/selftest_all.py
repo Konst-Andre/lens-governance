@@ -200,7 +200,8 @@ def main(a):
             if l.startswith('⚠') and stale_count(l): changed = True; continue   # SYN-1 т6: число вже підняте — рядок застарів
             if not l.startswith('✗'): new.append(l); l.startswith('⚠') and print(l); continue
             n = l[2:].split(' ', 1)[0].rstrip(':'); f = next((os.path.join(d, n) for d in (HERE, TOOLS, os.path.join(ROOT, 'kernel')) if os.path.isfile(os.path.join(d, n))), None)
-            if f and has_test(f):   # старий ✗ не вірити — перепрогнати раз (AE S143: файл змінено після прогону; AE S151: held зупинив /compact ✗ зі старого логу плаваючого тесту)
+            if f and has_test(f) and (not os.environ.get('LENS_NO_SELFTEST') or os.environ.get('SA_INJECT') == 'loop'):   # S87: усередині прогону тесту (tenv) не перепроганяти — коло handoff-remind selftest → handoff_check → report → handoff-remind selftest… (6 хв, 18.12.2026); зуб SA_INJECT=loop
+            # старий ✗ не вірити — перепрогнати раз (AE S143: файл змінено після прогону; AE S151: held зупинив /compact ✗ зі старого логу плаваючого тесту)
                 ok, msg = run_one(f); changed = True
                 if ok and os.path.getmtime(f) > when: continue   # виправлено після прогону — тиша
                 if ok: l = f'⚠ {n}: плаваючий — у журналі прогону ✗, перепрогін ✓; знайти причину ({l[2:][:120]})'; new.append(l); print(l); continue
@@ -264,6 +265,14 @@ def selftest():
     lg = open(os.environ['LENS_SELFTEST_LOG'], encoding='utf-8').read()
     cases.append(('report: ✗ зі старого журналу, перепрогін ✓ → ⚠ «плаваючий», не ✗; журнал переписано — вдруге не ганяє',
                   buf.getvalue().startswith('⚠ green.sh: плаваючий') and not any(x.startswith('✗') for x in buf.getvalue().splitlines() + lg.splitlines()) and buf2.getvalue() == buf.getvalue()))
+    # S87: report у прогоні тесту (LENS_NO_SELFTEST, ставить tenv) не перепроганяє ✗ — інакше коло через фікстуру handoff_check
+    W(os.environ['LENS_SELFTEST_LOG'], 'selftest …\n✗ green.sh selftest: вихід 1 · старий збій\n'); os.utime(os.environ['LENS_SELFTEST_LOG'], (time.time() + 60,) * 2)
+    HERE, TOOLS = h, h; os.environ['LENS_NO_SELFTEST'] = '1'
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): main(['report'])
+    finally: HERE, TOOLS = old, ot; os.environ.pop('LENS_NO_SELFTEST', None)
+    cases.append(('S87: report усередині прогону тесту (LENS_NO_SELFTEST) — ✗ як у журналі, без перепрогону (коло; зуб SA_INJECT=loop)', buf.getvalue().strip() == '✗ green.sh selftest: вихід 1 · старий збій'))
     # В-377 В: число ✓ проти очікуваного; зуб — `#` посеред рядка тесту з'їдає пункт, вихід 0 і без «N/M»
     cnt = os.path.join(h, 'three.sh'); W(cnt, '[ "$1" = selftest ] || exit 0\necho "✓ один"\necho "✓ два"\ntrue && echo "✓ три"\n')
     global COUNTS; oc = COUNTS; COUNTS = os.path.join(d, 'counts.json'); W(COUNTS, '{"three.sh selftest": 3}')
