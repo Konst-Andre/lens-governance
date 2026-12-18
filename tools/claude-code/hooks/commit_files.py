@@ -209,6 +209,7 @@ def check(top, cmd):
     tools = [f for f in sorted(added) if TOOL_RE.match(f) and not re.search(r'(^|/)(archive|__pycache__|fixtures?|testdata)/', f)]
     if tools:
         maps = [m for m in MAPS if os.path.isfile(os.path.join(top, m))]
+        if os.path.isdir(os.path.join(top, 'lens')): maps += sorted('lens/' + x for x in os.listdir(os.path.join(top, 'lens')) if x.endswith('_INDEX.md'))   # Р-7/Р-9: карта продукту Lens — lens/<P>_INDEX.md (QR CC-23: хибне «карти нема» при рядку в індексі)
         read = lambda q: open(q, encoding='utf-8', errors='replace').read()
         text = ''.join(read(os.path.join(top, m)) for m in maps)
         for f in tools:
@@ -423,6 +424,9 @@ def selftest():
         # 9 · новий прилад без мітки (AE S104)
         os.makedirs(d + '/tools/stand'); open(d + '/tools/stand/walk_v1.py', 'w').write('x = 1\n')
         r = check(d, 'git add -A && git commit -m x'); say(any('без рядка в карті' in x for x in r) and any('ядро:' in x for x in r), 'новий прилад без карти й без «ядро:» → ✗ обидва')
+        os.makedirs(d + '/lens', exist_ok=True); open(d + '/lens/P_INDEX.md', 'w').write('| `tools/stand/walk_v1.py` | прохід |\n')   # Р-7: карта — індекс продукту (QR CC-23)
+        r = check(d, 'git add -A && git commit -m x'); say(not any('карті' in x for x in r), 'прилад у lens/<P>_INDEX.md (розкладка Р-7) → карта є, тиша про карту')
+        os.remove(d + '/lens/P_INDEX.md')
         os.makedirs(d + '/docs'); open(d + '/docs/REPO_LAYOUT.md', 'w').write('прохід walk_v1 — що міряє\n')
         r = check(d, 'git add -A && git commit -m x'); say(not any('карті' in x for x in r) and any('ядро:' in x for x in r), 'у карті є, «ядро:» нема (продукт) → ✗ лише «ядро:»')
         say(check(d, "git add -A && git commit -m 'прохід\n\nядро: ні — лише AE'") == [], 'у карті є й «ядро: ні — чому» → тиша')
