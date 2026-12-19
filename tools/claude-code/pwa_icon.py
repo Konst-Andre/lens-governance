@@ -70,6 +70,7 @@ def load(p):
     if c.get('look', 'glass-1') not in LOOKS:
         raise SystemExit(f'конфіг: манера «{c["look"]}» не з {list(LOOKS)}')
     deco_check(c)
+    season_check(c)
     if c['style'] not in c['_styles']:
         raise SystemExit(f'конфіг: стиль «{c["style"]}» не з {list(c["_styles"])}')
     return c
@@ -301,6 +302,155 @@ def deco_svg(c, L, st, kind):
            ' stroke-opacity=".35" stroke-width="1.1" stroke-linecap="round"/></svg>')
     return under, top
 
+SEASON = ('hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars')   # сезонні шари (QRL-27, Konst 19.12.2026: «кожну іконку
+# доопрацювати… шапка скошена, гірлянда відчепилась від лупи» → прикраси НЕ малюються на око: кожна рахується від геометрії лупи deco
+# (cx · cy · r · deg): шапка сідає кантом по дузі обідка, гірлянда кріпиться на обідку й на муфті, бурульки висять з дуги інію).
+# Шар: {"kind", …параметри}; порядок малювання — під лупою (drift) · у склі під гліфом (globe) · над усім (решта). Кольори — SEASON_COL,
+# перекриття — season.colors. Конфіг: "season": {"layers": [...], "seed": 7, "bg": "<CSS фону>", "colors": {...}}.
+# Практика (19.12.2026): сезонний варіант — накладка поверх бренду, не перемальовування; мало деталей; перевірка на 60×60
+# (apptweak.com «App icon design tips», developer.apple.com HIG «App icons»).
+SEASON_COL = {'hat': ('#E27B8E', '#C2445E', '#952B47'), 'fur': ('#FFFFFF', '#EDF7F6', '#B2D2D7'), 'snow': ('#FFFFFF', '#E5F5F7', '#A7CCD5'),
+              'ice': ('#FFFFFF', '#CFEFF6', '#8FC6D6'), 'wire': '#2F5D55',
+              'lamps': ('#FF8A7A', '#FFCF80', '#8FF0DC', '#9FD4FF', '#FF8A7A'), 'star': '#F6E3A6'}
+
+
+def season_check(c):
+    """Сезон: відомі шари; шари з прив'язкою до лупи — лише з deco (інакше нема від чого рахувати)."""
+    se = c.get('season')
+    if not se:
+        return
+    for l in se.get('layers', []):
+        if l.get('kind') not in SEASON:
+            raise SystemExit(f'конфіг season: шар «{l.get("kind")}» не з {list(SEASON)}')
+        if l['kind'] in ('hat', 'snowcap', 'garland', 'globe') and not c.get('deco'):
+            raise SystemExit(f'конфіг season: шар «{l["kind"]}» рахується від лупи — потрібен deco')
+
+
+def season_svg(c, kind):
+    """→ (під лупою, у склі під гліфом, над усім): три SVG 0..100 з тим самим viewBox, що й deco (mask — стиснуто до центру)."""
+    import random
+    se = c['season']; col = dict(SEASON_COL, **se.get('colors', {}))
+    d = c.get('deco') or {'cx': 50, 'cy': 50, 'r': 30}
+    k = frac(c, 'mask') / frac(c, 'any') if (kind == 'mask' and c.get('deco')) else 1
+    vb = f'{num(50 - 50 / k)} {num(50 - 50 / k)} {num(100 / k)} {num(100 / k)}'
+    cx, cy, r = d['cx'], d['cy'], d['r']
+    P = lambda a, rad: (cx + rad * math.cos(math.radians(a)), cy + rad * math.sin(math.radians(a)))
+    pt = lambda q: f'{num(q[0])} {num(q[1])}'
+    rnd = random.Random(se.get('seed', 7))
+    gl = frac(c, 'any') * 100 / 2 + 2.5          # півсторона гліфа + зазор: сніг і прикраси сюди не лізуть
+    defs = ('<defs><filter id="sblur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.1"/></filter>'
+            '<filter id="sglow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="1.6"/></filter>'
+            + ''.join(f'<linearGradient id="s{n}" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="{a}"/><stop offset=".5" stop-color="{b}"/>'
+                      f'<stop offset="1" stop-color="{z}"/></linearGradient>' for n, (a, b, z) in
+                      (('hat', col['hat']), ('fur', col['fur']), ('snow', col['snow']), ('ice', col['ice'])))
+            + ''.join(f'<radialGradient id="sl{i}" cx=".35" cy=".3" r=".75"><stop stop-color="#FFFFFF"/><stop offset=".35" stop-color="{lc}"/>'
+                      f'<stop offset="1" stop-color="{mix(lc, "#000000", .35)}"/></radialGradient>' for i, lc in enumerate(col['lamps']))
+            + f'<clipPath id="sglass"><circle cx="{num(cx)}" cy="{num(cy)}" r="{num(r - 2.4)}"/></clipPath></defs>')
+    under, glass, top = [], [], []
+    for l in se.get('layers', []):
+        kd = l['kind']
+        if kd == 'hat':      # шапка: кант — сектор кільця по обідку (сидить, а не лежить на дотичній), купол нахилено назовні, помпон
+            a, z = l.get('at', -52), l.get('size', 1.0)
+            dl, ri, ro = 23 + 5 * (z - 1), r - 2.4, r + 4.8 * z
+            L0, R0 = P(-90 - dl + 3, ro - .6), P(-90 + dl - 3, ro - .6)
+            h = l.get('h', 17)   # висота купола: над лупою мало місця — нижча й ширша шапка не вилазить за кадр
+            T = (cx + l.get('lean', 9) * z, cy - ro - h * z)
+            body = (f'M{pt(L0)}C{num(L0[0] + 1.5 * z)} {num(L0[1] - 13 * z)} {num(cx - 3 * z)} {num(cy - ro - (h + 4) * z)} {pt(T)}'
+                    f'C{num(cx + 9 * z)} {num(cy - ro - h * .53 * z)} {num(R0[0] - .5)} {num(R0[1] - 7 * z)} {pt(R0)}Z')
+            band = (f'M{pt(P(-90 - dl, ri))}A{num(ri)} {num(ri)} 0 0 1 {pt(P(-90 + dl, ri))}L{pt(P(-90 + dl, ro))}'
+                    f'A{num(ro)} {num(ro)} 0 0 0 {pt(P(-90 - dl, ro))}Z')
+            pom = (T[0] + 2.6 * z, T[1] + 3.2 * z)
+            top.append(f'<g transform="rotate({num(a + 90)} {num(cx)} {num(cy)})">'
+                       f'<path d="{band}" fill="#000" opacity=".35" filter="url(#sblur)" transform="translate(0 1.6)"/>'
+                       f'<path d="{body}" fill="url(#shat)"/>'
+                       f'<path d="M{num(L0[0] + 2.2 * z)} {num(L0[1] - 2 * z)}C{num(L0[0] + 3 * z)} {num(L0[1] - 10 * z)} {num(cx - 1 * z)} {num(cy - ro - (h - 1) * z)} {num(T[0] - 3 * z)} {num(T[1] + 1.4 * z)}"'
+                       f' fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="{num(1.1 * z)}" stroke-linecap="round"/>'
+                       f'<path d="{band}" fill="url(#sfur)" stroke="{col["fur"][2]}" stroke-opacity=".6" stroke-width=".4"/>'
+                       f'<path d="M{pt(P(-90 - dl + 4, ro - 1.3))}A{num(ro - 1.3)} {num(ro - 1.3)} 0 0 1 {pt(P(-90 + dl - 9, ro - 1.3))}" fill="none"'
+                       f' stroke="#fff" stroke-opacity=".9" stroke-width="{num(.9 * z)}" stroke-linecap="round"/>'
+                       f'<circle cx="{num(pom[0])}" cy="{num(pom[1] + 1.2)}" r="{num(4.2 * z)}" fill="#000" opacity=".3" filter="url(#sblur)"/>'
+                       f'<circle cx="{num(pom[0])}" cy="{num(pom[1])}" r="{num(4.2 * z)}" fill="url(#sfur)" stroke="{col["fur"][2]}" stroke-opacity=".6" stroke-width=".4"/>'
+                       f'<circle cx="{num(pom[0] - 1.3 * z)}" cy="{num(pom[1] - 1.4 * z)}" r="{num(1.3 * z)}" fill="#fff"/></g>')
+        elif kd == 'snowcap':   # іній: шапка снігу по верхній дузі обідка (горбки — з сидом) + бурульки донизу (гравітація, не до центру)
+            a0, a1, ri = l.get('from', -160), l.get('to', -22), r - 2
+            ang = [a0 + (a1 - a0) * i / 24 for i in range(25)]
+            outer = [P(t, r + 2.6 + 2.2 * abs(math.sin(i * 1.7 + rnd.random()))) for i, t in enumerate(ang)]
+            outer[0], outer[-1] = P(a0, r + .5), P(a1, r + .5)
+            dd = f'M{pt(outer[0])}' + ''.join(f'Q{pt(outer[i])} {num((outer[i][0] + outer[i + 1][0]) / 2)} {num((outer[i][1] + outer[i + 1][1]) / 2)}'
+                                              for i in range(1, len(outer) - 1)) + f'L{pt(outer[-1])}'
+            dd += f'L{pt(P(a1, ri))}A{num(ri)} {num(ri)} 0 0 0 {pt(P(a0, ri))}Z'
+            ic = ''
+            for t, ln in l.get('icicles', [(-140, 4.5), (-122, 6.5), (-104, 4), (-72, 5.5), (-54, 3.5), (-38, 5)]):
+                x0, y0 = P(t, ri + .8)
+                w = 1.1 + ln * .12
+                ic += (f'<path d="M{num(x0 - w)} {num(y0)}Q{num(x0 - w * .6)} {num(y0 + ln * .6)} {num(x0)} {num(y0 + ln)}Q{num(x0 + w * .5)} {num(y0 + ln * .6)} {num(x0 + w)} {num(y0)}Z"'
+                       f' fill="url(#sice)" stroke="{col["ice"][2]}" stroke-opacity=".5" stroke-width=".3"/>'
+                       f'<path d="M{num(x0 - w * .4)} {num(y0 + .4)}L{num(x0 - .1)} {num(y0 + ln * .75)}" stroke="#fff" stroke-opacity=".8" stroke-width=".35" stroke-linecap="round"/>')
+            top.append(f'<path d="{dd}" fill="#000" opacity=".3" filter="url(#sblur)" transform="translate(0 1.4)"/>' + ic
+                       + f'<path d="{dd}" fill="url(#ssnow)" stroke="{col["snow"][2]}" stroke-opacity=".55" stroke-width=".35"/>'
+                       + f'<path d="M{pt(P(a0 + 10, r + 3))}A{num(r + 3)} {num(r + 3)} 0 0 1 {pt(P(-95, r + 3.6))}" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" opacity=".9"/>')
+        elif kd == 'garland':   # гірлянда: один кінець — на обідку, другий — на муфті ручки (вісь deg), провис — крива Безьє під лінзою
+            ah = math.radians(d.get('deg', 45))
+            A = P(l.get('at', 160), r + .8)
+            B = (cx + (r + 3.2) * math.cos(ah), cy + (r + 3.2) * math.sin(ah))
+            sag = l.get('sag', 20)
+            C1, C2 = (A[0] + 6, A[1] + sag), (B[0] - 12, B[1] + sag * .8)
+            bz = lambda t: tuple((1 - t) ** 3 * A[i] + 3 * (1 - t) ** 2 * t * C1[i] + 3 * (1 - t) * t * t * C2[i] + t ** 3 * B[i] for i in (0, 1))
+            wire = f'M{pt(A)}C{pt(C1)} {pt(C2)} {pt(B)}'
+            g = (f'<path d="{wire}" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="1.3" filter="url(#sblur)" transform="translate(0 1.2)"/>'
+                 f'<path d="{wire}" fill="none" stroke="{col["wire"]}" stroke-width=".95" stroke-linecap="round"/>'
+                 f'<path d="{wire}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width=".3" transform="translate(-.2 -.25)"/>'
+                 f'<circle cx="{num(A[0])}" cy="{num(A[1])}" r="1.1" fill="{col["wire"]}"/><circle cx="{num(B[0])}" cy="{num(B[1])}" r="1.1" fill="{col["wire"]}"/>')
+            n = l.get('n', 5)
+            for i in range(n):
+                x, y = bz((i + .7) / (n + .4))
+                lc = i % len(col['lamps'])
+                m = l.get('lamp', 1.0)   # розмір лампи: на 60 px 1,0 губиться — аркуш вирішує
+                g += (f'<circle cx="{num(x)}" cy="{num(y + 3 * m)}" r="{num(4.2 * m)}" fill="{col["lamps"][lc]}" opacity=".42" filter="url(#sglow)"/>'
+                      f'<rect x="{num(x - .9 * m)}" y="{num(y - .3)}" width="{num(1.8 * m)}" height="{num(1.6 * m)}" rx=".4" fill="#3c5552"/>'
+                      f'<ellipse cx="{num(x)}" cy="{num(y + 3.3 * m)}" rx="{num(1.85 * m)}" ry="{num(2.5 * m)}" fill="url(#sl{lc})"/>'
+                      f'<ellipse cx="{num(x - .6 * m)}" cy="{num(y + 2.5 * m)}" rx="{num(.5 * m)}" ry="{num(.8 * m)}" fill="#fff" opacity=".85"/>')
+            top.append(g)
+        elif kd == 'drift':     # замет унизу кадру (під лупою: ручка лежить на снігу)
+            b = l.get('y', 89)
+            edge = f'M-6 {num(b + 1)}C10 {num(b - 6)} 26 {num(b - 1)} 42 {num(b)}C58 {num(b + 1)} 72 {num(b - 7)} 106 {num(b - 2)}'
+            dd = edge + 'L106 108L-6 108Z'
+            under.append(f'<path d="{dd}" fill="#000" opacity=".25" filter="url(#sblur)" transform="translate(0 -1)"/>'
+                         f'<path d="{dd}" fill="url(#ssnow)"/><path d="{edge}" fill="none" stroke="#fff" stroke-width="1" opacity=".95"/>')
+        elif kd in ('snow', 'globe'):   # дрібний сніг: розміри 0,75–1,55 + кілька розмитих ближчих; поза гліфом; globe — лише в склі лупи
+            n, out, tries = l.get('n', 46 if kd == 'snow' else 22), [], 0
+            while len(out) < n and tries < 4000:
+                tries += 1
+                x, y = rnd.uniform(3, 97), rnd.uniform(3, 97)
+                inl = math.hypot(x - cx, y - cy) < (r - 5 if kd == 'globe' else r + 3.5)
+                if (kd == 'snow') == inl or (abs(x - cx) < gl and abs(y - cy) < gl):
+                    continue
+                if any(math.hypot(x - u, y - v) < (3.2 if kd == 'snow' else 2.4) for u, v, _ in out):
+                    continue
+                out.append((x, y, rnd.choice((.75, .95, 1.2, 1.2, 1.55))))
+            sn = ''.join(f'<circle cx="{num(x)}" cy="{num(y)}" r="{num(q)}" fill="#fff" opacity="{num(.6 + q * .22)}"/>' for x, y, q in out)
+            sn += ''.join(f'<circle cx="{num(x)}" cy="{num(y)}" r="{num(q * 1.9)}" fill="#fff" opacity=".35" filter="url(#sblur)"/>' for x, y, q in out[::7])
+            if kd == 'snow':
+                top.append(sn)
+            else:
+                mb = cy + r * .66
+                glass.append(f'<g clip-path="url(#sglass)">{sn}<path d="M{num(cx - r)} {num(cy + r)}L{num(cx - r)} {num(mb + 2)}C{num(cx - r * .5)} {num(mb - 2.5)} {num(cx - r * .1)} {num(mb + 1.5)}'
+                             f' {num(cx + r * .3)} {num(mb)}C{num(cx + r * .6)} {num(mb - 1.5)} {num(cx + r * .8)} {num(mb + 1)} {num(cx + r)} {num(mb - 1)}L{num(cx + r)} {num(cy + r)}Z" fill="url(#ssnow)" opacity=".92"/></g>')
+        elif kd == 'stars':     # зимова ніч: дрібні зірки й кілька іскор угорі, поза лупою
+            g = ''
+            for i in range(l.get('n', 14)):
+                x, y = rnd.uniform(4, 96), rnd.uniform(3, 38)
+                if math.hypot(x - cx, y - cy) < r + 5:
+                    continue
+                g += f'<circle cx="{num(x)}" cy="{num(y)}" r="{num(rnd.choice((.4, .55, .7)))}" fill="{col["star"]}" opacity=".85"/>'
+            for x, y, q in l.get('sparks', [(88, 12, 2.6), (14, 86, 1.8), (90, 52, 1.5)]):
+                g += (f'<path d="M{num(x)} {num(y - q)}Q{num(x + q * .18)} {num(y - q * .18)} {num(x + q)} {num(y)}Q{num(x + q * .18)} {num(y + q * .18)} {num(x)} {num(y + q)}'
+                      f'Q{num(x - q * .18)} {num(y + q * .18)} {num(x - q)} {num(y)}Q{num(x - q * .18)} {num(y - q * .18)} {num(x)} {num(y - q)}Z" fill="{col["star"]}"/>')
+            top.append(g)
+    svg = lambda parts: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}">{defs}{"".join(parts)}</svg>' if parts else ''
+    return svg(under), svg(glass), svg(top)
+
+
 def icon_html(c, pr, kind, style):
     """Кадр 390×390: фон теми сторінки + гліф шаром скла. Кольори — літералами (окремий файл)."""
     st = c['_styles'][style]
@@ -358,9 +508,11 @@ def icon_html(c, pr, kind, style):
     bg = f'background:linear-gradient(150deg,{g1},{g2})' if style == 'accent' else f'background-color:{L["bgc"]};background-image:{L["aur"]}'
     if c.get('bg'): bg = f'background:{c["bg"]}'   # свій фон продукту літералом CSS (ICON-2: у сторінки нема аврори — QR Lens)
     du, dt = deco_svg(c, L, st, kind) if c.get('deco') else ('', '')
+    su, sg, stp = season_svg(c, kind) if c.get('season') else ('', '', '')   # сезон (QRL-27): замет під лупою · сніг у склі · прикраси над усім
+    if c.get('season', {}).get('bg'): bg = f'background:{c["season"]["bg"]}'
     return (f'<!-- іконка «{kind}» · стиль {style} · згенеровано {SELF} icons зі сторінки {os.path.basename(c["stand"])} (A75); руками не правити -->\n'
             f'<!doctype html><style>html,body{{margin:0}}.i{{position:relative;width:{ICON_CSS}px;height:{ICON_CSS}px;overflow:hidden;{bg}}}'
-            f'.i svg{{position:absolute;inset:0;width:100%;height:100%}}</style><div class="i">{du}{svg}{dt}{rim_svg() if kind == "any" else ""}</div>\n')
+            f'.i svg{{position:absolute;inset:0;width:100%;height:100%}}</style><div class="i">{su}{du}{sg}{svg}{dt}{stp}{rim_svg() if kind == "any" else ""}</div>\n')
 
 
 def sources(c, pr, style=None):
