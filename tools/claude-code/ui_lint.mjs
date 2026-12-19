@@ -3,7 +3,7 @@
 // Рух НЕ судить — лише статичні кадри (переходи на час натискання й наведення вимкнено, AE S103); рух — окремий прилад, kernel/Lens_MOTION-1_brief.md.
 // Очі агента лишаються: машина бачить ~третину вад (розвідка 10.10: axe/WCAG-огляди), решта — чек-лист воріт ui-review-gate.
 //
-// Запуск:  node ui_lint.mjs <url|файл.html> [--state "<js>"]… [--scope <корінь острова>] [--repo <тека>] [--width 390] [--height 844] [--themes light|dark|both] [--serial] [--json] [--baseline <файл>] [--ready "<js-умова>"]   (низький екран Safari: --width 375 --height 634)
+// Запуск:  node ui_lint.mjs <url|файл.html> [--state "<js>"]… [--scope <корінь острова>] [--repo <тека>] [--lang <каталог_мови.md>] [--width 390] [--height 844] [--themes light|dark|both] [--serial] [--json] [--baseline <файл>] [--ready "<js-умова>"]   (низький екран Safari: --width 375 --height 634)
 //          кожен --state — окремий стан (JS виконується на сторінці; між станами сторінка перезавантажується); без --state — лише початковий.
 //          --state — ВИРАЗ, не модуль: `await` верхнього рівня → ✗ «JS стану впав»; чекати — `new Promise(r=>setTimeout(()=>{…;r()},1800))` (QR CC-13, 15.10.2026: шіт відкривається з затримкою).
 //          Теми (prefers-color-scheme): типово обидві, паралельно; --themes light|dark — продукт з однією схемою (AE S103: темний прохід AE = копія світлого). --repo: ✗ 0 → позначка для воріт (той самий хеш диффу, що в ui-review-gate).
@@ -13,6 +13,7 @@
 // 10 дія в прокрутці · 11 кнопки ряду · 12 сирота · 13 злито · 14 однакові заголовки · 15 дата й час · 16 зливається (16-б край кнопки) · 17 паритет тем · 18 кромка (шіт — мобільний; ПК ≥ 1024: панель без маски · маска топить смугу · кромка на липкій шапці — UIL-18) · 19 картка-список · 20 вкладена прокрутка · 21 шапка в прокрутці · 22 емодзі в кнопці · 23 нативне вікно · 24 фон у рамці · 25 кант рветься · 26 поле губиться; поза probe — натискання (:active / JS pointerdown, touchstart).
 // 31 форма виділення · 32 пунктир < 3:1 · 22 емодзі-значок без підпису → ✗ · 33 різнобій списків — AE S94, 20.10.2026.
 // 34 пояснення під кнопкою (→ «i») · 35 наведення (ПК, ≥ 1024: нема або ледь видно; S107 — і «лише тінь < 0,12») — AE S96, 20.10.2026.
+// 46 дія не з мови продукту (кнопка з власною поверхнею — тло / рамка / тінь — і класом поза каталогом `<repo>/tools/*_ui_lang.md` або `--lang`; без каталогу мовчить) — пропуск Konst, QR CC-23, 19.12.2026.
 // 45 кнопка-посилання (підкреслений текст у button / [role=button]) — пропуск Konst, AE S135, 07.11.2026.
 // 44 число-близнюк (те саме число ≥ 10 двічі в одній шапці: підпис ⟂ чип) — пропуск Konst, AE S113, 28.10.2026.
 // 43 список угорі (закритий base-select не flex — текст притиснутий догори; рецепт A117) — пропуск Konst, AE S107, 26.10.2026.
@@ -30,7 +31,7 @@
 // Пороги: контраст 4,5:1 (великий текст 3:1) — WCAG 2.x AA · ціль тапу 24 px ✗ (WCAG 2.2 2.5.8) / 44 px ⚠ (Apple HIG) — ціль = зона дотику: ::before/::after і тонке поле батька, що ПЕРЕДАЄ дотик (перевірено кліком по периметру, label → input теж) → ⓘ замість ⚠ · поле вводу < 16 px — iOS Safari збільшує сторінку ·
 // текст < 11 px ⚠ (HIG) · прилипання < 2 px до краю картки — наш поріг (QR CC-5 «капсула», CC-6 бейдж). Джерела й дати — бриф §HOOK-2.5.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -40,7 +41,7 @@ const PW = ['/opt/node-tools/node_modules/playwright/index.mjs', 'playwright'];
 async function pw() { for (const p of PW) { try { return await import(p); } catch {} } throw new Error('Playwright не знайдено'); }
 
 // ── перевірки — виконуються В СТОРІНЦІ (жодних залежностей; лише DOM і getComputedStyle) ──
-function probe() {
+function probe(LANG) {
   const out = [], add = (lvl, kind, el, msg) => out.push({ lvl, kind, where: path(el), msg });
   const path = el => { if (!el || el === document.body) return 'body'; const id = el.id ? '#' + el.id : ''; const pc = !id && !el.classList.length && el.parentElement?.classList[0] ? '.' + el.parentElement.classList[0] + ' › ' : ''; const c = [...el.classList].slice(0, 2).map(x => '.' + x).join('');
     const t = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 28); return `${pc}${el.tagName.toLowerCase()}${id}${c}${t ? ` «${t}»` : ''}`; };
@@ -356,6 +357,20 @@ function probe() {
   for (const el of all) { if (!el.matches('button,[role=button]') || el.matches('a[href]')) continue;
     const u = [el, ...el.querySelectorAll('*')].some(x => /underline/.test(getComputedStyle(x).textDecorationLine) && (x === el || x.textContent.trim()));
     if (u) add('⚠', 'кнопка-посилання', el, 'текст кнопки підкреслено — читається як посилання, а не дія; кнопка родини без підкреслення (посилання — лише для переходу)'); }
+  // 46. дія не з мови продукту (пропуск Konst, QR CC-23, 19.12.2026: агент додав червону «Вимкнути» власним класом замість капсули адмінки `zv-lift` — спіймала людина):
+  //     каталог мови — таблиця `| корінь | класи дій | звідки |` у `<repo>/tools/*_ui_lang.md` (чи `--lang`); кнопка в корені каталогу з власною поверхнею (тло, рамка чи тінь),
+  //     жоден клас якої (і двох найближчих предків — контейнер сегмента `pm-seg` покриває дітей) не з каталогу → ✗. Кнопка без поверхні (значок, прозора) — не судиться.
+  //     Каталогу нема → LANG порожній → мовчить. Ключ для --baseline: вид + елемент (як в інших).
+  if (LANG && LANG.length) { const lang = new Set(), has = e => [...e.classList].some(c => lang.has(c));
+    for (const el of all) { if (!el.matches('button,[role=button],input[type=button],input[type=submit],a[href]')) continue;   // a[href] — дія-посилання з поверхнею (zv-btn буває <a>); посилання в тексті поверхні не має — не судиться
+      const hit = LANG.map(r => { try { return [r, el.closest(r.root)]; } catch { return [r, null]; } }).filter(x => x[1]); if (!hit.length) continue;
+      const near = hit.reduce((m, x) => (m && m.contains(x[1]) ? x[1] : m || x[1]), null);   // Sol №6: мова — найближчого кореня (вкладена поверхня не бере класи зовнішньої)
+      lang.clear(); hit.filter(x => x[1] === near).forEach(x => x[0].classes.forEach(c => lang.add(c)));
+      const ink = c => { const v = rgba(c); return v ? v[3] > 0.05 : !/^(transparent|none|)$/.test(c) && !/[\/,]\s*0(\.0+)?\s*\)$/.test(c); },   // Sol №4: oklch() / lab() — rgba() їх не розбирає
+        s = getComputedStyle(el), edge = ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(s['border' + k + 'Width']) > 0 && s['border' + k + 'Style'] !== 'none' && ink(s['border' + k + 'Color']));
+      if (!(ink(s.backgroundColor) || s.backgroundImage !== 'none' || edge || s.boxShadow !== 'none')) continue;
+      if (has(el) || (!el.classList.length && el.parentElement && has(el.parentElement))) continue;   // Sol №2: контейнер (pm-seg) покриває лише дитину без власного класу; червона .own усередині сегмента — ✗
+      add('✗', 'дія не з мови продукту', el, `класи ${[...el.classList].join(' ') || '— (без класів)'}; мова поверхні: ${[...lang].join(' ')} — власна кнопка з тлом / рамкою / тінню; бери клас дії з каталогу мови (нового класу не вигадувати без слова Konst; бракує — додати в каталог з причиною)`); } }
   // 33. різнобій списків (пропуск агента AE S94, 20.10.2026 — Konst: «ти зробив власні випадайки для характеру й груп, а для “Додати” — ні; я ж не буду перечисляти всі пункти»):
   //     видимі select екрана з різним appearance (base-select ⟂ none ⟂ auto) — однорідне виглядає по-різному; меншість — ⚠. Рецепт — кукбук A117.
   { const sel = all.filter(e => e.tagName === 'SELECT' && e.getBoundingClientRect().width > 0), g = {};
@@ -470,6 +485,10 @@ function leaks(scope) {
 let THEMES = ['light', 'dark'];   // --themes light|dark|both (AE S103)
 let SERIAL = false;   // --serial — теми по черзі (AE S103, аудит)
 let SCOPE = '';   // --scope
+let LANG = [];   // №46: каталог мови дій [{root, classes}] — з --lang чи <repo>/tools/*_ui_lang.md
+const parseLang = txt => txt.split('\n').filter(l => /^\s*\|/.test(l)).map(l => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(x => x.trim().replace(/\\\|/g, '|')))   // Sol №7: \| у селекторі — не межа комірки
+  .filter(c => c.length >= 2 && c[0] && !/^[-: ]+$/.test(c[0]) && !/^корінь/i.test(c[0]))
+  .map(c => ({ root: c[0].replace(/^`|`$/g, ''), classes: c[1].replace(/`/g, '').split(/\s+/).map(x => x.replace(/^\./, '')).filter(Boolean) })).filter(r => r.root && r.classes.length);
 let READY = '';   // --ready: JS-умова готовності сторінки (S97); чекаємо після кожного завантаження, до 10 с
 
 const SELF = `<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><style>
@@ -502,6 +521,7 @@ const DEFECTS = {
   'картка-список': `<div style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#fff"><div style="height:280px;overflow-y:auto;-webkit-mask-image:linear-gradient(#000 90%,transparent);mask-image:linear-gradient(#000 90%,transparent)"><div style="margin:8px;border-radius:14px;background:#f2f2f2">${Array.from({length:8},(_, i)=>`<div class=r style="padding:12px">Людина ${i}</div>`).join('')}</div><p style="height:200px;margin:0">Про застосунок</p></div></div>`,   // QR CC-11: Київ 10 людей
   'вкладена прокрутка': `<div style="position:fixed;left:0;right:0;bottom:0;height:240px;background:#fff"><div style="height:220px;overflow-y:auto;-webkit-mask-image:linear-gradient(#000 90%,transparent);mask-image:linear-gradient(#000 90%,transparent)"><div style="height:120px;overflow-y:auto;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)"><p style="height:300px;margin:0">Список</p></div><p style="height:300px;margin:0">Решта шіта</p></div></div>`,   // QR CC-11: картка в шіті без contain
   'шапка в прокрутці': `<div style="position:fixed;left:0;right:0;bottom:0;height:220px;overflow-y:auto;background:#fff"><div class=sh-head style="display:flex;justify-content:space-between;padding:12px"><b>Фільтр аптек</b><button style="width:44px;height:44px">✕</button></div>${Array.from({length:12},(_, i)=>`<p style="margin:0;padding:10px">Мережа ${i}</p>`).join('')}</div>`,   // QR CC-12: шіт гортався з шапкою
+  'дія не з мови продукту': `<div class="card ul"><button class=ul-btn style="min-height:44px;padding:0 14px;border:1px solid #888;background:#eee">Скасувати</button> <button class=red-off style="min-height:44px;padding:0 14px;border:1px solid #c00;background:#fee;color:#900">Вимкнути</button></div>`,   // 46 (QR CC-23): червона «Вимкнути» власним класом замість капсули адмінки
   'емодзі': `<div class=card><button style="min-height:44px;padding:0 14px">▶ рух</button></div>`,   // QR CC-12: «▶» став емодзі на iPhone
   'нативне вікно': `<div class=card>.</div><script>setTimeout(() => prompt('Твій підпис'), 50)</script>`,   // QR CC-12: «свій підпис» → prompt
   'паритет тем': `<style>.ph{border-radius:14px;padding:14px;background:linear-gradient(180deg,#fff,#e3ebe9)}@media(prefers-color-scheme:dark){.ph{background:#232a35}}</style><div class=card><div class=ph>Шапка</div></div>`,   // QR CC-8: шапка обʼємна у світлій, пласка в темній
@@ -605,7 +625,7 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
     { const sig = () => p.evaluate(() => document.querySelectorAll('*').length + ':' + document.body.innerText.length); let a0 = await sig(), still = false;
       for (let n = 0; n < 5 && !still; n++) { await p.waitForTimeout(600);   /* pause-ok: вікно тиші DOM (№36) — справжній час за задумом */ const a1 = await sig(); still = a1 === a0; a0 = a1; }
       if (!still) res.push({ lvl: '⚠', kind: 'кадр', where: 'body', state: st ? `стан ${i}` : 'початковий', msg: `екран ще змінювався через 3 с після ${st ? 'стану' : 'завантаження'} — замір міг зловити проміжний кадр; дай --ready "<умова готовності>" або зупини таймер у стані` }); }
-    tr(`стан ${i}: probe`); const found = await p.evaluate(probe), pxs = found.filter(f => f.lvl === 'px'), inks = found.filter(f => f.lvl === 'ink');
+    tr(`стан ${i}: probe`); const found = await p.evaluate(probe, LANG), pxs = found.filter(f => f.lvl === 'px'), inks = found.filter(f => f.lvl === 'ink');
     if (inks.length) { const img = png(await p.screenshot({ type: 'png' })); for (const f of inks) { const m = inkOffset(img, f), d = m && m.d;
       // тісно: зсув ≥ 0,5 px і знак ближче 3 px до краю — «торкається верхівки» («/» у 18 px: 3 ⟂ 4 px, Konst побачив, AE S102); інакше ⚠ від 1 px.
       // 0,5 без тісноти — межа точності знімка ×2 («K» із зазорами 5 / 6 px давав 0,5)
@@ -754,6 +774,8 @@ if (a[0] === 'selftest') {
   const d = mkdtempSync(join(tmpdir(), 'uilint-')); const B = await (await pw()).chromium.launch(); const t0 = Date.now();
   const page = (x, n) => { const f = join(d, n + '.html'); writeFileSync(f, SELF.replace('BAD', x)); return 'file://' + f; };
   const R = (html, n, width = 390, scope = '') => run(page(html, n), [], width, { browser: B, scope }).then(r => [...r.light, ...r.dark]);
+  // №46: тимчасовий каталог мови (корінь .ul; дії — ul-btn, контейнер сегмента ul-seg); читається тим самим розбирачем, що й справжній --lang
+  const lf = join(d, 'sel_ui_lang.md'); writeFileSync(lf, '<!-- selftest -->\n| корінь | класи дій | звідки |\n|---|---|---|\n| `.ul` | `ul-btn` `ul-seg` | selftest |\n| `.uin` | `in-btn` | selftest: вкладена поверхня |\n'); LANG = parseLang(readFileSync(lf, 'utf8'));
   const T = [];   // кожен випадок — () => [рядок, вада?]
   T.push(async () => { const cl = (await R('', 'clean')).filter(x => x.lvl !== 'ⓘ');
     return [(cl.length ? '✗' : '✓') + ` чиста сторінка → тиша (${cl.length ? cl.map(x => x.kind + ': ' + x.msg).join(' | ') : '0'})`, !!cl.length]; });
@@ -797,6 +819,18 @@ if (a[0] === 'selftest') {
     const miss = cases.filter((_, i) => !hits[i]).map(([n]) => n), ok = cases.length - miss.length;
     const gf = (await R(`<div class=card><span role=alert>Назва не може бути порожньою.</span>${tip}</div>`, 'msg-good')).some(x => x.kind === 'інструкція в повідомленні');
     return [(ok === cases.length && !gf ? '✓' : '✗') + ` «інструкція в повідомленні»: ознаки а–д ${ok}/${cases.length}${miss.length ? ' (не спіймано: ' + miss.join(', ') + ')' : ''}, правильне повідомлення + клавіші в «i» → тиша (${!gf})`, !(ok === cases.length && !gf)]; });
+  T.push(async () => { // №46 (QR CC-23): мова продукту → тиша (клас з каталогу · діти контейнера сегмента · кнопка без поверхні · такий самий чужий клас поза коренем); власний клас з поверхнею — ✗ (зуби: DEFECTS «дія не з мови продукту»)
+    const sf = 'min-height:44px;padding:0 14px;';
+    const g = (await R(`<div class="card ul"><button class=ul-btn style="${sf}border:1px solid #888;background:#eee">Скасувати</button> <div class=ul-seg style="display:inline-flex"><button style="${sf}border:1px solid #888">Один</button><button style="${sf}border:1px solid #888">Два</button></div> <button style="${sf}border:0;background:transparent">Без поверхні</button></div><div class=card><button class=own style="${sf}border:1px solid #c00;background:#fee">Поза коренем</button></div>`, 'lang-ok')).filter(x => x.kind === 'дія не з мови продукту');
+    return [(!g.length ? '✓' : '✗') + ` №46 мова продукту · діти сегмента · без поверхні · поза коренем → тиша (${g.map(x => x.where).join(' | ') || '0'})`, !!g.length]; });
+  T.push(async () => { // №46: посилання з власною поверхнею поза мовою — теж дія (zv-btn буває <a>); посилання в тексті й з класом мови — тиша
+    const g = (await R(`<div class="card ul"><p>Текст і <a href="#">посилання</a>.</p> <a href="#" class=ul-btn style="display:inline-block;padding:12px 14px;background:#eee">Мова</a> <a href="#" class=red-link style="display:inline-block;padding:12px 14px;background:#fee;color:#900">Вимкнути</a></div>`, 'lang-a')).filter(x => x.kind === 'дія не з мови продукту');
+    const ok = g.length === 2 && g.every(x => /red-link/.test(x.where) && x.lvl === '✗');   /* Sol №8: рівно ✗, у кожній темі */ return [(ok ? '✓' : '✗') + ` №46 посилання-дія поза мовою → спіймано, у тексті й з мови → тиша (${g.map(x => x.where).join(' | ') || '0'})`, !ok]; });
+  T.push(async () => { // №46, вади Sol 19.12: №2 чужа кнопка в контейнері сегмента · №4 заливка oklch() · №6 клас зовнішньої мови у вкладеній поверхні — кожна ✗ у кожній темі; клас вкладеної мови — тиша
+    const sf = 'min-height:44px;padding:0 14px;';
+    const g = (await R(`<div class="card ul"><div class=ul-seg style="display:inline-flex"><button style="${sf}border:1px solid #888">Один</button><button class=seg-own style="${sf}border:0;background:#c00;color:#fff">Вимк</button></div> <button class=ok-own style="${sf}border:0;background:oklch(60% .2 25);color:#fff">Вимкнути</button><div class=uin><button class=ul-btn style="${sf}border:1px solid #888;background:#eee">Зовнішня</button> <button class=in-btn style="${sf}border:1px solid #888;background:#eee">Своя</button></div></div>`, 'lang-sol')).filter(x => x.kind === 'дія не з мови продукту');
+    const want = ['seg-own', 'ok-own', 'ul-btn'], ok = g.length === 6 && g.every(x => x.lvl === '✗') && want.every(w => g.filter(x => x.where.includes('.' + w)).length === 2) && !g.some(x => /in-btn/.test(x.where));
+    return [(ok ? '✓' : '✗') + ` №46 вади Sol: чужа в сегменті · oklch · зовнішня мова у вкладеній → ✗ ×2 теми, своя вкладена — тиша (${g.map(x => x.where).join(' | ') || '0'})`, !ok]; });
   for (const [k, html] of Object.entries(DEFECTS)) T.push(async () => {
     const hit = (await R(html, 'd' + Object.keys(DEFECTS).indexOf(k), k.trim() === 'наведення' ? 1280 : 390, k.trim() === 'чуже правило' ? '.isl' : '')).some(x => x.kind === k.trim() && x.lvl !== 'ⓘ');
     return [(hit ? '✓' : '✗') + ` підкинуто «${k}» → спіймано`, !hit]; });
@@ -820,9 +854,18 @@ if (a[0] === 'selftest') {
   await B.close(); await BP.close(); let bad = 0; for (const [line, b] of out) { console.log(line); bad += b; }
   console.log(`─── ui_lint selftest: ${T.length - bad}/${T.length} · ${Math.round((Date.now() - t0) / 1000)} с ───`); process.exit(bad ? 1 : 0);
 }
-if (!a[0]) { console.log('node ui_lint.mjs <url|файл> [--state "<js>"]… [--repo <тека>] [--width 390] [--height 844] [--themes light|dark|both] [--serial] [--json] | selftest'); process.exit(2); }
+if (!a[0]) { console.log('node ui_lint.mjs <url|файл> [--state "<js>"]… [--repo <тека>] [--lang <каталог_мови.md>] [--width 390] [--height 844] [--themes light|dark|both] [--serial] [--json] | selftest'); process.exit(2); }
 let target = a[0]; if (!/^\w+:\/\//.test(target)) target = 'file://' + resolve(target);
-const states = [], opt = {}; for (let i = 1; i < a.length; i++) { if (a[i] === '--state') states.push(a[++i]); else if (a[i] === '--repo') opt.repo = a[++i]; else if (a[i] === '--width') opt.width = +a[++i]; else if (a[i] === '--height') HEIGHT = +a[++i]; else if (a[i] === '--scope') SCOPE = a[++i]; else if (a[i] === '--json') opt.json = true; else if (a[i] === '--baseline') opt.base = a[++i]; else if (a[i] === '--ready') READY = a[++i]; else if (a[i] === '--serial') SERIAL = true; else if (a[i] === '--themes') { const v = a[++i]; THEMES = v === 'both' ? ['light', 'dark'] : [v]; if (!THEMES.every(x => x === 'light' || x === 'dark')) { console.error('--themes light|dark|both'); process.exit(2); } } }
+const states = [], opt = {}; for (let i = 1; i < a.length; i++) { if (a[i] === '--state') states.push(a[++i]); else if (a[i] === '--repo') opt.repo = a[++i]; else if (a[i] === '--lang') opt.lang = a[++i]; else if (a[i] === '--width') opt.width = +a[++i]; else if (a[i] === '--height') HEIGHT = +a[++i]; else if (a[i] === '--scope') SCOPE = a[++i]; else if (a[i] === '--json') opt.json = true; else if (a[i] === '--baseline') opt.base = a[++i]; else if (a[i] === '--ready') READY = a[++i]; else if (a[i] === '--serial') SERIAL = true; else if (a[i] === '--themes') { const v = a[++i]; THEMES = v === 'both' ? ['light', 'dark'] : [v]; if (!THEMES.every(x => x === 'light' || x === 'dark')) { console.error('--themes light|dark|both'); process.exit(2); } } }
+// №46: каталог мови — явний --lang, або <repo>/tools/*_ui_lang.md, або (локальний файл без --repo — Sol №1) перший предок файла з tools/*_ui_lang.md;
+//       кілька каталогів — усі разом (корені різні; Sol №9), нема → перевірка мовчить (ⓘ, коли дали --repo). Позначка видачі пише, чи №46 судила (рядок lang=).
+{ const say0 = (...m) => (opt.json ? console.error : console.log)(...m), cat = d => { const td = join(d, 'tools'); return existsSync(td) ? readdirSync(td).filter(x => /_ui_lang\.md$/.test(x)).sort().map(x => join(td, x)) : []; };
+  let lf = opt.lang ? [resolve(opt.lang)] : opt.repo ? cat(resolve(opt.repo)) : [];
+  if (!lf.length && !opt.lang && !opt.repo && target.startsWith('file://')) for (let d = dirname(fileURLToPath(target)); ; d = dirname(d)) { const f = cat(d); if (f.length) { lf = f; break; } if (dirname(d) === d) break; }
+  if (!lf.length && opt.repo) say0('ⓘ 46: каталогу мови нема (tools/*_ui_lang.md) — «дія не з мови продукту» не перевірено');
+  for (const f of lf) { if (!existsSync(f)) { console.error('--lang: файлу нема: ' + f); process.exit(2); } const rows = parseLang(readFileSync(f, 'utf8')); if (!rows.length) say0(`ⓘ 46: у ${f} нема рядків таблиці «корінь | класи | звідки» — не перевірено`); LANG.push(...rows); }
+  if (lf.length > 1) say0(`ⓘ 46: каталогів мови ${lf.length} — беру всі: ${lf.map(f => f.split('/').pop()).join(' · ')}`);
+  opt.langNote = lf.length ? 'lang=' + lf.map(f => f.split('/').pop()).join(',') : 'lang=нема'; }
 const T0 = Date.now(); const r = await run(target, states, opt.width || 390);
 const acc = []; const af = opt.repo && join(resolve(opt.repo), '.ui-lint-accept');
 if (af && existsSync(af)) for (const l of (await import('node:fs')).readFileSync(af, 'utf8').split('\n')) { const [k, w, why] = l.split('|').map(x => (x || '').trim()); if (k && w && !k.startsWith('#')) acc.push({ k, w, why }); }
@@ -852,5 +895,5 @@ if (opt.repo && !x) {   // позначка для воріт: той самий
 }
 // EquipLens S40 (сторож push у sandbox): ✗ 0 на ЛОКАЛЬНОМУ файлі → позначка за хешем вмісту (git hash-object = blob у коміті sandbox) — її вимагає `ui-review-gate.sh issue`
 if (!x && target.startsWith('file://')) { try { const f = fileURLToPath(target.split(/[?#]/)[0]), b = execFileSync('git', ['hash-object', f], { encoding: 'utf8' }).trim();
-  writeFileSync(`/tmp/lens-uilint-blob-${b}`, `${new Date().toISOString()} ✗0 ⚠${w} ${f} states=${states.length || 1} themes=${THEMES.join('+')}${opt.base ? ' baseline=' + opt.base : ''}\n`); say(`✓ позначка ui_lint вмісту ${b.slice(0, 8)} — видача (issue) прийме цей файл`); } catch { } }
+  writeFileSync(`/tmp/lens-uilint-blob-${b}`, `${new Date().toISOString()} ✗0 ⚠${w} ${f} states=${states.length || 1} themes=${THEMES.join('+')}${opt.base ? ' baseline=' + opt.base : ''} ${opt.langNote}\n`); say(`✓ позначка ui_lint вмісту ${b.slice(0, 8)} — видача (issue) прийме цей файл`); } catch { } }
 process.exit(x ? 1 : 0);

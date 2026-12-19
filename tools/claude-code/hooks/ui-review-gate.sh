@@ -233,7 +233,7 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
     b = blob_of(f)
     if not os.path.exists(f"/tmp/lens-uilint-blob-{b}"):
         ul = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x"))), "ui_lint.mjs")
-        print(f"✗ ui_lint цього вмісту ({b[:8]}) не пройдено: node {ul} {f} [--baseline <база відомих ✗>] → ✗ 0 (правка після прогону міняє вміст — прожени знову)"); sys.exit(1)
+        print(f"✗ ui_lint цього вмісту ({b[:8]}) не пройдено: node {ul} {f} [--repo <репо продукту> — каталог мови №46, коли файл поза репо] [--baseline <база відомих ✗>] → ✗ 0 (правка після прогону міняє вміст — прожени знову)"); sys.exit(1)
     open(issue_mark(b), "w").write(f"{note}\n[перед видачею] {pre}\n{os.path.abspath(f)}\n")
     print(f"✓ позначка видачі {b[:8]} · {os.path.basename(f)} — push у sandbox пропустить саме цей вміст"); sys.exit(0)
 
