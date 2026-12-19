@@ -136,9 +136,11 @@
         (l.sparks || [[88, 32, 2.4], [14, 86, 1.8], [92, 60, 1.4]]).forEach(function (q) { var x = q[0], y2 = q[1], s = q[2];
           gs += '<path d="M' + n(x) + ' ' + n(y2 - s) + 'Q' + n(x + s * 0.18) + ' ' + n(y2 - s * 0.18) + ' ' + n(x + s) + ' ' + n(y2) + 'Q' + n(x + s * 0.18) + ' ' + n(y2 + s * 0.18) + ' ' + n(x) + ' ' +
             n(y2 + s) + 'Q' + n(x - s * 0.18) + ' ' + n(y2 + s * 0.18) + ' ' + n(x - s) + ' ' + n(y2) + 'Q' + n(x - s * 0.18) + ' ' + n(y2 - s * 0.18) + ' ' + n(x) + ' ' + n(y2 - s) + 'Z" fill="' + col.star + '"/>'; });
-        if (l.moon !== false) { var mx = 85, my = 14, mr = 6.2;
-          gs += '<circle cx="' + mx + '" cy="' + my + '" r="' + n(mr * 2) + '" fill="' + col.moon[1] + '" opacity=".18" filter="url(#sglow)"/><path d="M' + n(mx + mr * 0.2) + ' ' + n(my - mr) +
-            'A' + mr + ' ' + mr + ' 0 1 0 ' + n(mx + mr * 0.2) + ' ' + n(my + mr) + 'A' + n(mr * 0.78) + ' ' + n(mr * 0.78) + ' 0 1 1 ' + n(mx + mr * 0.2) + ' ' + n(my - mr) + 'Z" fill="url(#smoon)"/>'; }
+        if (l.moon !== false) {   // серп = диск мінус зміщене коло, точки перетину рахуються (v2: дуга r < половини хорди — SVG розтягує радіус, w3.org SVG2 implnote; серпа майже не було)
+          var mx = 81, my = 20, mr = 6.5, dx = 2.6, dy = -1.6, r2 = 5.4, d = Math.hypot(dx, dy), aa = (mr * mr - r2 * r2 + d * d) / (2 * d), hh = Math.sqrt(mr * mr - aa * aa),
+            px = mx + aa * dx / d, py = my + aa * dy / d, I1 = [px - hh * dy / d, py + hh * dx / d], I2 = [px + hh * dy / d, py - hh * dx / d];
+          gs += '<circle cx="' + mx + '" cy="' + my + '" r="' + n(mr * 2.2) + '" fill="' + col.moon[0] + '" opacity=".16" filter="url(#sglow)"/><path d="M' + pt(I1) + 'A' + mr + ' ' + mr + ' 0 1 1 ' + pt(I2) +
+            'A' + r2 + ' ' + r2 + ' 0 0 0 ' + pt(I1) + 'Z" fill="url(#smoon)"/>'; }
         top.push(gs);
       }
     });
