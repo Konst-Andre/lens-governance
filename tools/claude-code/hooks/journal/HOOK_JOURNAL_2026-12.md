@@ -307,3 +307,12 @@
 |---|---|---|---|---|
 | 19.12 | QR CC-23 `session_014fR6WswKwqSC8F` (переїзд) | справжні: brief-guard · commit-gate · ctx-watch · handoff-remind · held · konst-word · konst-yes-stop · plan-web · promise-guard · route-remind · ui-guard · ui-review-gate; хибні: konst-miss 1 · konst-yes 1 | деталь — `journal/HOOK_JOURNAL_2026-12.md` |
 | 19.12 | QR CC-23 `session_014fR6WswKwqSC8F` (тінь) | тінь promise-guard — claim: ходів 12 · не тиша 0 ; code-chat: ходів 12 · не тиша 0 ; codex-first: ходів 12 · не тиша 0 ; mark-numbers: ходів 12 · не тиша 0 ; memory-line: ходів 12 · не тиша 1 ; retell: ходів 12 · не тиша 0 | — |
+
+## Рядки з §1 — ротація 19.12.2026 (машиною, journal_rotate)
+
+| дата | сесія · репо | перевірка | вердикт | що змінено (коміт · тест) |
+|---|---|---|---|---|
+| 19.12 | QR CC-24 `session_014fR6Wpb5TJL3Du` (шіт v4 · сніг) | справжні: brief-guard (бриф QRL-27 відставав) · ctx-watch · handoff-remind (самері без рядків 7–8, коміт без хешу) · held (автостиснення до ревізії) · konst-word · route-remind · ui-guard (кукбук A108·A93·A52; примірка «у роботі»; веб перед снігом) · ui-review-gate ×3 (огляд, кліп, база ui_lint) · commit-gate 1 (журнал гачків > 24 КБ → ротація) · promise-guard 1 — вердикт невідомий: деталь спрацювання загубило стиснення, тінь — рядок нижче | **konst-yes 1 · konst-yes-stop 1 — хибне:** «Так, зливай у main, сніг — при поверненні» — «так» на злиття й режим снігу, не на 💡 (правка П10 `MODELS.md`) — 💡 лишається без вироку |
+| 19.12 | QR CC-24 `session_014fR6Wpb5TJL3Du` (пропуск Konst) | konst-miss 1 — справжнє. **пропуск Konst:** «увімкнув оформлення, а в проді без змін» — застосунок бере конфіг з `/hit` раз на 10 хв, тост адмінки казав «Увімкнено для команди». машина не бачила: судді мокають `/hit` без вікна 10 хв | рішення: тост «— у застосунку за 10 хв», QR `eca31b3`; зуб — fit_admin на старому тексті «Увімкнено для команди» ✗ 2; швидша доставка — 💡 Konst |
+| 19.12 | QR CC-24 `session_014fR6Wpb5TJL3Du` (qr-cfg) | ui-review-gate 1 — **хибне:** «новий текст людині» (№38) на рядках консолі смоуку `cfg/smoke.mjs` і коді помилки API серверного воркера без екрана; обхід — ui_lint на сторінці-споживачі | <!-- ratchet-ok: рядок вердикту обов'язковий, закритих для ротації нема --> |
+| 19.12 | QR CC-24 `session_014fR6Wpb5TJL3Du` (тінь) | тінь promise-guard — claim: ходів 1 · не тиша 0 ; code-chat: ходів 1 · не тиша 0 ; codex-first: ходів 1 · не тиша 0 ; mark-numbers: ходів 1 · не тиша 0 ; memory-line: ходів 1 · не тиша 0 ; retell: ходів 1 · не тиша 0 | — |
