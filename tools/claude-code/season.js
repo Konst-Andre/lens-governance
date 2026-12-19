@@ -7,7 +7,7 @@
    Шари й важелі (усе — значення, не код; нема — типове):
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
-     garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at}
+     garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -80,11 +80,12 @@
     function split(seg) { var front = [], back = [], cur = null;
       seg.forEach(function (q, ii) { if (!cur || cur.f !== q.f) { if (cur) cur.pts.push(q.p); cur = { f: q.f, pts: ii ? [seg[ii - 1].p, q.p] : [q.p] }; (q.f ? front : back).push(cur); } else cur.pts.push(q.p); });
       return { front: front, back: back }; }
-    function wire(dp, op) { return '<path d="' + dp + '" fill="none" stroke="' + col.wire + '" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op || 1) + '"/>'; }
+    var twist = false;   // вид дроту шару гірлянди: smooth — одна нитка · twist — кручений, як «Оформлення» (світла нитка рисками поверх; Konst v7)
+    function wire(dp, op) { return '<path d="' + dp + '" fill="none" stroke="' + col.wire + '" stroke-width="' + (twist ? 1.5 : 1.35) + '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op || 1) + '"/>' +
+      (twist ? '<path d="' + dp + '" fill="none" stroke="' + mix(col.wire, '#FFFFFF', 0.38) + '" stroke-width=".7" stroke-dasharray=".8 .9" stroke-linecap="round" opacity="' + (op || 1) + '"/>' : ''); }
     function wireTop(ps, free) { var dp = path(ps); return '<path d="' + dp + '" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.6" filter="url(#sblur)" transform="translate(0 1.1)"/>' +
-      (free ? '<path d="' + dp + '" fill="none" stroke="#9FE3CC" stroke-opacity=".45" stroke-width="2.6" stroke-linecap="round"/>' : '') + wire(dp) +   // світла підкладка вільного дроту — видно на темному тлі (Sol v6 №6)
+      wire(dp) +   // світлу підкладку вільного дроту (Sol v6 №6) знято: Konst v7 — «поряд ще товстий провод, нафіга»
       '<path d="' + dp + '" fill="none" stroke="#fff" stroke-opacity=".33" stroke-width=".3" transform="translate(-.2 -.25)"/>'; }
-    function spaced(ps, cnt) { var out = [], j; for (j = 0; j < cnt; j++) out.push(ps[Math.round((j + 0.7) / (cnt + 0.4) * (ps.length - 1))]); return out; }   // лампи рівно по довжині
     function clamp(A) { var an = Math.atan2(A[1] - cy, A[0] - cx) * 180 / Math.PI;   // хомутик охоплює обідок поперек
       return '<g transform="rotate(' + n(an) + ' ' + n(A[0]) + ' ' + n(A[1]) + ')"><ellipse cx="' + n(A[0]) + '" cy="' + n(A[1] + 0.5) + '" rx="2.6" ry="1.3" fill="#000" opacity=".3" filter="url(#sblur)"/>' +
         '<ellipse cx="' + n(A[0]) + '" cy="' + n(A[1]) + '" rx="2.4" ry="1.1" fill="none" stroke="' + col.wire + '" stroke-width="1"/><ellipse cx="' + n(A[0] - 0.4) + '" cy="' + n(A[1] - 0.3) +
@@ -154,7 +155,8 @@
       } else if (kd === 'garland') {   // v4 — фізика (Konst v3: «косо-криво, нема фізики й узгодженості з тілами»): провис — ланцюгова крива за довжиною дроту між кріпленнями;
         // довжина росте, доки дріт не обійде лінзу й ручку із зазором; спіраль на ручці закінчується на нижньому краї (cos θ = 1) — перехід у провис гладкий;
         // кріплення видно: хомутик на обідку · бандаж на муфті. rim — муфта → обідок · wrap — уся ручка + петля, що висить під нею · weave — з муфти по обідку · ring — вінок
-        var mode = l.mode || 'rim', R = hw + 0.9, m = l.lamp || 1.35, j, g = '', seg = [], cand = [];
+        twist = l.wire === 'twist';
+        var mode = l.mode || 'rim', R = hw + 0.9, m = l.lamp || (mode === 'wrap' ? 1.1 : 1.35), j, g = '', seg = [], cand = [];
         var spec = { kit: l.kit || 'own', kit2: l.kit2 || l.kit || 'own', cnt: {}, second: [] }, ln0 = d.len == null ? 15 * Math.SQRT2 : d.len, sEnd = r + 0.5 + ln0;
         var s0 = r + 3.2, span = Math.min(l.span == null ? (mode === 'wrap' ? sEnd - 4 - s0 : 13) : l.span, sEnd - 4 - s0);
         var tw = l.turns == null ? (mode === 'wrap' ? 3.25 : mode === 'weave' ? 1.25 : 2.25) : Math.floor(l.turns) + 0.25;   // k + ¼ витка: кінець — на нижньому краї
@@ -166,16 +168,29 @@
           var aa = Math.sqrt(lo * hi), x0 = (A1[0] + A2[0]) / 2 - aa * Math.atanh(Math.max(-0.999, Math.min(0.999, dY / L))), C = -A1[1] - aa * Math.cosh((A1[0] - x0) / aa), out = [], k2;
           for (k2 = 0; k2 <= 48; k2++) { var x = A1[0] + dx * k2 / 48; out.push([x, -(aa * Math.cosh((x - x0) / aa) + C)]); }
           return P1[0] <= P2[0] ? out : out.reverse(); }
-        function hang(P1, P2, avoid) {   // найкоротший дріт із провисом ≥ slack, що не торкається тіл (лінза + 2,5 · ручка + 1,2), крім кінців
-          var ch = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]), L = ch * (1 + (avoid.slack || slack)), ps = null, tries2 = 0;
-          var low = function (q) { return q[1] > 95; };   // нижче кадру не висне: краще — легкий провис, що торкається тіла, ніж дріт за маскою
-          do { var nx = catenary(P1, P2, L); if (nx.some(low)) break; ps = nx; var bad = ps.slice(4, -4).some(function (q) { return (avoid.lens && Math.hypot(q[0] - cx, q[1] - cy) < r + 2) || (avoid.handle && capD(q) < hw + 1.2); });
-            if (!bad) break; L *= 1.04; } while (++tries2 < 40);
-          return ps || catenary(P1, P2, ch * (1 + slack)); }
+        function rope(P1, P2, L, loads, avoid) {   // v5 — дріт як ланцюжок вузлів (Verlet + обмеження довжини; jonathanwhiting.com «Verlet Rope», пошук 20.12.2026): лампа — вантаж у вузлі,
+          // тож між лампами дріт майже прямий і ламається під ними (трос під зосередженими вантажами — LibreTexts «Cables»); тіла (лінза r+2 · ручка hw+1,2) виштовхують вузли, кадр — не нижче 94
+          var N = 60, sl = L / N, x = [], q0 = catenary(P1, P2, L), im = [], i, it, k;
+          for (i = 0; i <= N; i++) { var f = i / N * (q0.length - 1), i0 = Math.floor(f), i1 = Math.min(q0.length - 1, i0 + 1), t = f - i0;
+            x.push([q0[i0][0] + (q0[i1][0] - q0[i0][0]) * t, q0[i0][1] + (q0[i1][1] - q0[i0][1]) * t]); im.push(1); }
+          (loads || []).forEach(function (li) { im[li] = 1 / 12; }); im[0] = im[N] = 0;
+          var px = x.map(function (q) { return q.slice(); });
+          for (it = 0; it < 420; it++) {
+            for (i = 1; i < N; i++) { var vx = (x[i][0] - px[i][0]) * 0.94, vy = (x[i][1] - px[i][1]) * 0.94; px[i] = x[i].slice(); x[i][0] += vx; x[i][1] += vy + 0.03; }
+            for (k = 0; k < 24; k++) {
+              for (i = 0; i < N; i++) { var a = x[i], b = x[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1e-6, w = im[i] + im[i + 1];
+                if (!w) continue; var c = (d - sl) / d / w; a[0] += dx * c * im[i]; a[1] += dy * c * im[i]; b[0] -= dx * c * im[i + 1]; b[1] -= dy * c * im[i + 1]; }
+              for (i = 2; i < N - 1; i++) { var p = x[i];
+                if (avoid.lens) { var rr = Math.hypot(p[0] - cx, p[1] - cy); if (rr < r + 2) { p[0] = cx + (p[0] - cx) * (r + 2) / rr; p[1] = cy + (p[1] - cy) * (r + 2) / rr; } }
+                if (avoid.handle) { var sx = (p[0] - cx) * ux + (p[1] - cy) * uy, sc = Math.max(r - 4, Math.min(sEnd, sx)), ax = cx + sc * ux, ay = cy + sc * uy, dd = Math.hypot(p[0] - ax, p[1] - ay);
+                  if (dd < hw + 1.2) { p[0] = ax + (p[0] - ax) * (hw + 1.2) / (dd || 1e-6); p[1] = ay + (p[1] - ay) * (hw + 1.2) / (dd || 1e-6); } }
+                if (p[1] > 94) p[1] = 94; } } }
+          return x; }
         function band(sb) { var a1 = H(sb, -hw * 1.08 - 0.3), a2 = H(sb, hw * 1.08 + 0.3);   // бандаж: дріт, що охоплює муфту поперек (кріплення видно)
           return '<path d="M' + pt(a1) + 'L' + pt(a2) + '" stroke="#000" stroke-opacity=".3" stroke-width="1.6" filter="url(#sblur)"/><path d="M' + pt(a1) + 'L' + pt(a2) + '" stroke="' + col.wire + '" stroke-width="1.1" stroke-linecap="round"/>' +
             '<path d="M' + pt(a1) + 'L' + pt(a2) + '" stroke="#fff" stroke-opacity=".35" stroke-width=".3" transform="translate(-.2 -.3)"/>'; }
-        if (mode !== 'ring') for (j = 0; j <= 120; j++) { var u = j / 120, th = Math.PI * 2 * tw * u - Math.PI / 2; seg.push({ p: H(s0 + span * u + 0.3 * R * Math.sin(th), R * Math.cos(th)), f: Math.sin(th) > 0 }); }   // нахил витка q = 0,3 — петлі, а не синусоїда (Sol v6 №3)
+        var rev = mode === 'rim';   // rim: намотка йде від дальнього краю муфти до лінзи — дріт сходить з ближнього (вищого) краю, з того ж боку, де витки (Konst v7: «заходить знизу, а намотка зверху»)
+        if (mode !== 'ring') for (j = 0; j <= 120; j++) { var u = j / 120, th = Math.PI * 2 * tw * u - Math.PI / 2; seg.push({ p: H(s0 + span * (rev ? 1 - u : u) + 0.3 * R * Math.sin(th), R * Math.cos(th)), f: Math.sin(th) > 0 }); }   // нахил витка q = 0,3 — петлі, а не синусоїда (Sol v6 №3)
         if (mode === 'weave' || mode === 'ring') {   // виток навколо обідка-тора: φ — кут на обідку, θ — фаза (продовжує фазу спіралі ручки); перед — над обідком, зад — під лупою
           var Rr = 4.5, f0 = mode === 'ring' ? adeg : adeg + 14, f1 = mode === 'ring' ? adeg + 360 : adeg + 14 + (l.arc == null ? 150 : l.arc);
           var wt = (l.rturns == null ? (mode === 'ring' ? 9 : 3.5) : l.rturns), M2 = mode === 'ring' ? 400 : 240, rs = [], ph0 = mode === 'ring' ? -Math.PI / 2 : 0;
@@ -186,14 +201,21 @@
         under.push((mode === 'weave' || mode === 'ring' ? '<g clip-path="url(#sring)">' : '<g>') + sp2.back.map(function (gg) { return wire(path(gg.pts), 0.85); }).join('') + '</g>');   // зад витка на обідку — лише поза склом (крізь скло не просвічує, Sol v5 №5)
         g += sp2.front.map(function (gg) { return wireTop(gg.pts); }).join('');
         if (mode !== 'ring') g += band(s0);
-        var Bend = H(s0 + span + 0.3 * R * Math.sin(Math.PI * 2 * tw - Math.PI / 2), R);   // кінець спіралі — нижній край ручки
-        if (mode === 'rim') { var A = P(l.at == null ? 118 : l.at, r), dp = hang(Bend, A, { lens: 1, handle: 1 });
-          g += wireTop(dp, 1) + clamp(A); cand = cand.concat(spaced(dp, nl + 3)); }
-        if (mode === 'wrap') { var Bk = H(s0 + span * 0.15, R), lp = hang(Bend, Bk, { handle: 1, slack: 1.3 });   // вільний кінець: довга петля під ручкою з лампами   // петля висить під ручкою, обидва кінці — на нижньому краї
-          g += wireTop(lp, 1) + band(s0 + span); cand = cand.concat(spaced(lp, nl + 3)); }
+        var Bend = H(rev ? s0 : s0 + span, R);   // кінець спіралі — нижній край ручки (rim — біля лінзи, вище)
+        var hung = null;
+        if (mode === 'rim') { var A = P(l.at == null ? 118 : l.at, r), ch = Math.hypot(A[0] - Bend[0], A[1] - Bend[1]), Lr = ch * (1 + (l.sag == null ? 0.32 : l.sag / 100)), cnt = Math.max(1, Math.min(nl, Math.floor(Lr / (7 * m)) - 1)), ld = [], dp;
+          for (j = 0; j < cnt; j++) ld.push(Math.round((j + 1) / (cnt + 1) * 60));   // лампи рівно по довжині дроту — вузли-вантажі
+          for (j = 0; j < 12; j++) { dp = rope(Bend, A, Lr, ld, { lens: 1, handle: 1 }); if (Math.max.apply(null, dp.map(function (q) { return q[1]; })) < 93.5) break; Lr *= 0.95; }   // за кадр не висне — коротший дріт
+          hung = { ps: dp, ld: ld }; g += wireTop(dp, 1) + clamp(A); }
+        if (mode === 'wrap') {   // v5: одна обмотка, лампи висять з нижнього (вільного) краю витків на коротких підвісах (Konst v7: «нафіга ще товстий провод — обмотка одна»)
+          var lows = sp2.front.map(function (gg) { var o2 = function (q) { return -(q[0] - cx) * uy + (q[1] - cy) * ux; }; return gg.pts.reduce(function (b2, p3) { return o2(p3) > o2(b2) ? p3 : b2; }, gg.pts[0]); }).filter(function (q) { return capD(q) > hw - 0.5; });
+          lows.forEach(function (q, ii) { var dr = 0.7 * m, e = [q[0], q[1] + dr]; if (e[1] + 6 * m > 95) return;
+            g += wire('M' + pt(q) + 'L' + pt(e)); cand.push(e); });
+          g += band(s0 + span); }
         if (mode === 'weave' || mode === 'ring') sp2.front.forEach(function (gg) { var q = gg.pts.reduce(function (b2, p3) { return Math.hypot(p3[0] - cx, p3[1] - cy) > Math.hypot(b2[0] - cx, b2[1] - cy) ? p3 : b2; }, gg.pts[0]), an2 = Math.atan2(q[1] - cy, q[0] - cx);
           if (Math.hypot(q[0] - cx, q[1] - cy) > r + 1 && Math.sin(an2) > -0.2) cand.push(q); });   // точка витка, найдальша від центру   // обідок: лише назовні, нижня половина й боки — лампа висить не в скло
-        var DM = 7 * m, pick = [];
+        var DM = (mode === 'wrap' ? 4.4 : 7) * m, pick = [];
+        if (hung) cand = hung.ld.map(function (li) { return hung.ps[li]; });
         cand.forEach(function (q) { if (pick.length < nl && capD(q) > hw + 0.5 && pick.every(function (p2) { return Math.hypot(q[0] - p2[0], q[1] - p2[1]) >= DM; })) pick.push(q); });
         var k2 = l.kit2 ? Math.round(pick.length * (l.mix == null ? 0.5 : l.mix)) : 0;   // частка другого набору — round(n·p) місць, рівно по дроту
         pick.forEach(function (q, ii) { spec.second.push(k2 > 0 && Math.floor((ii + 1) * k2 / pick.length) > Math.floor(ii * k2 / pick.length)); });
