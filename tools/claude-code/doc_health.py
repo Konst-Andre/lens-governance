@@ -538,15 +538,17 @@ def pwa_tree(root):
     docs = [os.path.join(root, x) for x in arch + ['CLAUDE.md'] if os.path.isfile(os.path.join(root, x))]
     txt = '\n'.join(open(p, encoding='utf-8', errors='replace').read() for p in docs)
     big = []
-    for m in (x for x in ls if os.path.basename(x) == 'manifest.json'):
+    for m in (x for x in ls if os.path.basename(x) == 'manifest.json' and not re.search(r'(^|/)(tests?|fixtures?|node_modules|archive|examples?|reviews)/', x)):   # Sol №1: фікстури й архів — не продукт
         d = os.path.dirname(m); h = (d + '/' if d else '') + 'index.html'
         if h in tracked and os.path.isfile(os.path.join(root, h)):
             kb = os.path.getsize(os.path.join(root, h)) / 1024
             if kb > PWA_TREE_KB: big.append((h, kb))
     if not big: return []
     name = os.path.basename(os.path.realpath(root)).lower()
-    if name in PWA_TREE_EXEMPT or re.search(r'(?im)^[\s>*\-|]*\**дерево\**\s*:\s*виняток', txt): return []
-    if any(x.startswith('src/') for x in ls) or re.search(r'(?im)^[\s>*\-|]*\**джерела\**\s*:', txt): return []
+    if name in PWA_TREE_EXEMPT or re.search(r'(?im)^[\s>*\-|]*\**дерево\**\s*:\s*виняток\s*[—-]\s*\S.{4,}', re.sub(r'(?s)```.*?```', '', txt)): return []   # Sol №3: потрібна причина, не в блоці коду
+    # Sol №2: src/ має містити веб-джерела
+    if any(x.startswith('src/') and x.endswith(('.js', '.mjs', '.css', '.svg', '.html', '.json')) for x in ls) or \
+            re.search(r'(?im)^[\s>*\-|]*\**джерела\**\s*:', txt): return []
     h, kb = max(big, key=lambda x: x[1])
     return [('ⓘ', h, f'PWA-білд {h} {kb:.0f} КБ > {PWA_TREE_KB} без теки джерел (`src/` чи рядка «джерела:» в ARCHITECTURE) — дерево джерел → один HTML: кукбук A133; свідомий виняток — рядок «дерево: виняток — причина» (M24)')]
 
@@ -777,6 +779,11 @@ def selftest():
     for name, fs, want, part in cases:
         g, t = line(repo(fs)); ok = g == want and part in t
         print(('✓' if ok else '✗') + ' ' + name + ('' if ok else f' → {t}')); bad += not ok
+    for n_, fs_ in (('src/', dict(PW, **{'src/app.js': 'x'})), ('джерела:', dict(PW, **{'lens/X_ARCHITECTURE.md': '- **Джерела:** `parts/`\n'})), ('виняток', dict(PW, **{'CLAUDE.md': 'дерево: виняток — один HTML свідомо\n'})), ('100 КБ', {'docs/index.html': 'x' * 102400, 'docs/manifest.json': '{}'}), ('без manifest', {'docs/index.html': 'x' * (300 * 1024)})):   # Sol №5: тиша — явно «M24 немає», не порожній підрядок
+        ok_ = not pwa_tree(repo(fs_)); print(('✓' if ok_ else '✗') + f' M24 тиша ({n_}): pwa_tree порожній'); bad += not ok_; cases.append(None)
+    for n_, fs_ in (('фікстура tests/', {'tests/fixtures/index.html': 'x' * (300 * 1024), 'tests/fixtures/manifest.json': '{}'}), ('src/ без веб-файлів', dict(PW, **{'src/cli.py': 'x'})), ('виняток у блоці коду', dict(PW, **{'CLAUDE.md': '```\nдерево: виняток — причина\n```\n'})), ('виняток без причини', dict(PW, **{'CLAUDE.md': 'дерево: виняток\n'}))):
+        got_ = pwa_tree(repo(fs_)) if not n_.startswith('фікстура') else pwa_tree(repo(fs_)); want_ = n_.startswith('фікстура')
+        ok_ = (not got_) if want_ else bool(got_); print(('✓' if ok_ else '✗') + f' M24 ({n_}): ' + ('тиша' if want_ else 'ⓘ лишається')); bad += not ok_; cases.append(None)
     d24x = os.path.join(tempfile.mkdtemp(prefix='dh-'), 'QR-Lens'); os.makedirs(os.path.join(d24x, 'docs'))
     subprocess.run(['git', 'init', '-q'], cwd=d24x)
     for f_, t_ in PW.items(): open(os.path.join(d24x, f_), 'w').write(t_)
