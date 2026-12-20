@@ -38,7 +38,8 @@ flowchart TD
 | кожне твоє повідомлення | `ctx_watch` | маркер наприкінці відповіді: контекст · ліміти · кеш | `tools/claude-code/hooks/ctx_watch.py` |
 | кожне твоє повідомлення | `route-remind` · `konst-miss` · `promise-guard` | блок «Маршрут»; на «не побачив» — виправлення з тестом, не обіцянка | `tools/claude-code/hooks/` |
 | перед записом чи командою | `ui-guard` · `secret-guard` · `run-guard` · `rules-guard` · `brief-guard` | нічого — агента зупиняє, доки не знайде практику в інтернеті, не прибере секрет, не оновить бриф | `tools/claude-code/hooks/` |
-| коміт | `commit-gate` (гейт `Lens_validate` ✗ 0, selftest, розміри) | нічого — коміт з ✗ не проходить | `tools/claude-code/hooks/commit-gate.sh` · `kernel/Lens_validate.py` |
+| коміт | `commit-gate` (гейт `Lens_validate` ✗ 0, selftest, розміри) | нічого — коміт з ✗ не проходить | `tools/claude-code/hooks/commit-gate.sh` · `tools/claude-code/hooks/commit_files.py` · `kernel/Lens_validate.py` |
+| після коміту | `review-remind` — коміт змінив `.html` / `.css` без позначки огляду UI | рядок «коміт UI обійшов огляд» — нагадування, не заборона | `tools/claude-code/hooks/review-remind.sh` |
 | після коміту | `handoff-remind` | агент дописує самері §0/§1 тим самим чи наступним комітом | `tools/claude-code/hooks/handoff-remind.sh` |
 | кінець ходу | `plan-web` · `memory-guard` · `rejected-guard` | план без пошуку чи без Sol — агент доробляє | `tools/claude-code/hooks/` |
 | поріг контексту | `handoff_check revision` | рядок печатки «ревізія ✓ · HEAD … · ✗ 0» — як є, не словами агента | `tools/claude-code/handoff_check.py` |
