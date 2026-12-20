@@ -12,7 +12,7 @@
  "deadlines.py selftest": 11,
  "device_frames.py selftest": 20,
  "doc_drift.py selftest": 13,
- "doc_health.py selftest": 81,
+ "doc_health.py selftest": 84,
  "doc_prune.py selftest": 16,
  "env-remind.sh selftest": 10,
  "env_drift.py selftest": 13,
