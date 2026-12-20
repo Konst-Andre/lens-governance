@@ -8,7 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
-     tree     {form: sweep (v5 «Замах» за рефом Konst: orn pocket|none · balls auto|ref|kit · wide) | branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips|hang (кульки на краях ярусів · на нитках з кінчиків лап), trunk: wood, sym (рівні яруси), qr: center|none} — замість гліфа (render → .tree)
+     tree     {form: branch|branch-fluffy|branch-frost (orn: hang + ornTiers: 3 — 6 кульок рефа Konst, balls: ref|kit|auto — v5.1; «Замах» v5 відкинуто Konst 20.12, ядро cb8eea3) (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips|hang (кульки на краях ярусів · на нитках з кінчиків лап), trunk: wood, sym (рівні яруси), qr: center|none} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -275,50 +275,6 @@
         // cell: square · soft · dot; eye: none · heart (одне око в серці середнього ярусу) · top (верхівка — QR-око замість зірки); star: star · none (з шапкою чи інеєм на
         // верхівці ховається — Sol №4); deco: balls (кульки рівно по нижньому ряду ярусу через модуль) · swag (нитка-провис через ярус, вогники на рівних кроках) · none;
         // snow 0|1 — сніг на верхніх гранях. Глибина — темніший тон усередині, край світлий (не дірки). Кульки беруть набір гірлянди, якщо вона є (Sol №5)
-        if (l.form === 'sweep') {   // v5 «Замах» (Konst 20.12, QR CC-26: реф — його доробка v4.3, QR-Lens:lens/shots/QRL-27_zima/konst/icon/ref_tree3_gpt.webp; план v13): 3 яруси-«капелюхи» —
-          // увігнутий бік-замах, гострий кінчик з підкрутом назовні, низ — S-хвиля: кишеня під кінчиком і одна центральна лопать, на яку сідає наступний ярус; верхній ярус — поверх.
-          // Кульки (orn: none вимикає): пара на ярус з кишені на нитці, ростуть донизу (2,2 → 2,8 px на 60 px); тони — balls: ref (червона · синя · золота по діагоналі, як у рефі) ·
-          // kit (тони набору гірлянди, приглушені: кулька — відбите світло, лампа — джерело; ієрархія план v13) · auto — kit, коли гірлянда є. Сяйво — лише зірка.
-          var bsy = (o.layers || []).some(function (q) { var at = q.at == null ? -90 : q.at;
-            return (q.kind === 'hat' && Math.abs(((at + 450) % 360) - 270) < 50) || (q.kind === 'snowcap' && (q.from == null ? 200 : q.from) < 270 && (q.to == null ? 340 : q.to) > 270); });
-          var stS = !bsy && (l.star || 'star') === 'star', HS = gl * 2.75, WS = HS * (l.wide || 0.8), sH = stS ? 0.15 * HS : 0.04 * HS, trS = 0.08 * HS;
-          var topS = cy - HS / 2 + sH, botS = cy + HS / 2 - trS, spS = botS - topS, thS = spS * 0.4, stepS = (spS - thS) / 2, wS = [0.56, 0.74, 1], tS = [], iS;
-          for (iS = 0; iS < 3; iS++) tS.push({ i: iS, ty: topS + iS * stepS, by: topS + iS * stepS + thS, w2: WS * wS[iS] / 2 });
-          var tierS = function (t) { var h = t.by - t.ty, w = t.w2, y = t.by, x0 = cx;
-            var side = function (sg) { return 'C' + n(x0 + sg * w * 0.08) + ' ' + n(t.ty + h * 0.5) + ' ' + n(x0 + sg * w * 0.5) + ' ' + n(y - h * 0.18) + ' ' + n(x0 + sg * w) + ' ' + n(y); };
-            var pocket = function (sg) { return 'C' + n(x0 + sg * w * 0.9) + ' ' + n(y - h * 0.11) + ' ' + n(x0 + sg * w * 0.78) + ' ' + n(y - h * 0.19) + ' ' + n(x0 + sg * w * 0.63) + ' ' + n(y - h * 0.17); };
-            var mid = t.i === 0 ? 'C' + n(x0 - w * 0.42) + ' ' + n(y - h * 0.15) + ' ' + n(x0 - w * 0.24) + ' ' + n(y + h * 0.04) + ' ' + n(x0) + ' ' + n(y + h * 0.04) +   // верхній — одна лопать (U)
-              'C' + n(x0 + w * 0.24) + ' ' + n(y + h * 0.04) + ' ' + n(x0 + w * 0.42) + ' ' + n(y - h * 0.15) + ' ' + n(x0 + w * 0.63) + ' ' + n(y - h * 0.17)
-              : 'C' + n(x0 - w * 0.5) + ' ' + n(y - h * 0.16) + ' ' + n(x0 - w * 0.42) + ' ' + n(y + h * 0.03) + ' ' + n(x0 - w * 0.28) + ' ' + n(y + h * 0.03) +   // середній і нижній — дві лопаті й підйом між ними (W; Sol 20.12 №1)
-                'C' + n(x0 - w * 0.14) + ' ' + n(y + h * 0.03) + ' ' + n(x0 - w * 0.1) + ' ' + n(y - h * 0.1) + ' ' + n(x0) + ' ' + n(y - h * 0.1) +
-                'C' + n(x0 + w * 0.1) + ' ' + n(y - h * 0.1) + ' ' + n(x0 + w * 0.14) + ' ' + n(y + h * 0.03) + ' ' + n(x0 + w * 0.28) + ' ' + n(y + h * 0.03) +
-                'C' + n(x0 + w * 0.42) + ' ' + n(y + h * 0.03) + ' ' + n(x0 + w * 0.5) + ' ' + n(y - h * 0.16) + ' ' + n(x0 + w * 0.63) + ' ' + n(y - h * 0.17);
-            return 'M' + n(x0) + ' ' + n(t.ty) + side(-1) + pocket(-1) + mid +
-              'C' + n(x0 + w * 0.78) + ' ' + n(y - h * 0.19) + ' ' + n(x0 + w * 0.9) + ' ' + n(y - h * 0.11) + ' ' + n(x0 + w) + ' ' + n(y) +
-              'C' + n(x0 + w * 0.6) + ' ' + n(y - h * 0.3) + ' ' + n(x0 + w * 0.12) + ' ' + n(t.ty + h * 0.42) + ' ' + n(x0) + ' ' + n(t.ty) + 'Z'; };
-          extra += '<linearGradient id="tvs" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(topS) + '" x2="0" y2="' + n(botS) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
-          var sS = '', trWS = Math.max(2 * 1.67, WS * 0.13);
-          sS += '<rect x="' + n(cx - trWS / 2) + '" y="' + n(botS - thS * 0.2) + '" width="' + n(trWS) + '" height="' + n(trS + thS * 0.2) + '" rx="' + n(trWS * 0.28) + '" fill="' + mix('#7A5236', col.ring[2], 0.22) + '"/>';
-          for (iS = 2; iS >= 0; iS--) { var dS = tierS(tS[iS]);
-            if (iS < 2) sS += '<path d="' + dS + '" fill="#06201C" opacity=".22" transform="translate(0 ' + n(0.7 * 1.67) + ')" filter="url(#sblur)"/>';
-            sS += '<path d="' + dS + '" fill="url(#tvs)"/>'; }
-          if ((l.orn || 'pocket') !== 'none') {
-            var gS = (o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0], mS = l.balls || 'auto', ktS = KITS[l.kit || (gS || {}).kit || 'own'] || KITS.own;
-            var kitS = mS === 'kit' || (mS === 'auto' && gS), REF = ['#E65A5E', '#8EAAE3', '#F2BE4C'];   // з гірляндою: L .68–.74, C .06–.10 — на ≥ .08 L темніші за лампу того ж тону (Sol 20.12 №2)
-            // ornTiers: 2 — 4 кульки, середній і нижній ярус (Sol №3: перша проба з обручем)
-            (l.ornTiers === 2 ? [1, 2] : [0, 1, 2]).forEach(function (ti) { var t = tS[ti], h = t.by - t.ty, rb = (2.2 + 0.3 * ti) * 1.67 / 2;
-              [-1, 1].forEach(function (sg, k) { var c0 = kitS ? mix(ktS.col[(ti + k) % ktS.col.length], '#0E2A2A', 0.3) : REF[(ti + k) % 3];
-                var hx = cx + sg * t.w2 * 0.63, hy = t.by - h * 0.17, byb = t.by + rb * 0.55, cap = rb * 0.42;
-                if (Math.hypot(hx - cx, byb + rb - cy) > r - 1.2) return;   // кулька — лише в лінзі
-                sS += '<path d="M' + n(hx) + ' ' + n(hy) + 'L' + n(hx) + ' ' + n(byb - rb - cap * 0.6) + '" stroke="' + col.star + '" stroke-width=".5" opacity=".85"/>' +
-                  '<rect x="' + n(hx - cap * 0.6) + '" y="' + n(byb - rb - cap * 0.75) + '" width="' + n(cap * 1.2) + '" height="' + n(cap) + '" rx=".25" fill="' + mix(col.star, '#8A6A2A', 0.35) + '"/>' +
-                  '<circle cx="' + n(hx) + '" cy="' + n(byb) + '" r="' + n(rb) + '" fill="' + c0 + '"/>' +
-                  '<circle cx="' + n(hx) + '" cy="' + n(byb + rb * 0.15) + '" r="' + n(rb * 0.85) + '" fill="#000" opacity=".12"/>' +
-                  '<circle cx="' + n(hx - rb * 0.34) + '" cy="' + n(byb - rb * 0.36) + '" r="' + n(rb * 0.28) + '" fill="#fff" opacity=".6"/>'; }); }); }
-          if (stS) { var syS = topS - sH * 0.45, R1S = 5.2 * 1.67 / 2, R2S = R1S * 0.46, spS2 = '', aS;
-            for (aS = 0; aS < 10; aS++) { var anS = -Math.PI / 2 + aS * Math.PI / 5, rqS = aS % 2 ? R2S : R1S; spS2 += (aS ? 'L' : 'M') + n(cx + rqS * Math.cos(anS)) + ' ' + n(syS + rqS * Math.sin(anS)); }
-            sS += '<circle cx="' + n(cx) + '" cy="' + n(syS) + '" r="' + n(R1S * 1.3) + '" fill="' + col.star + '" opacity=".28" filter="url(#sglow)"/><path d="' + spS2 + 'Z" fill="' + col.star + '" stroke="' + col.star + '" stroke-width=".9" stroke-linejoin="round"/>'; }
-          tree.push(sS); return; }
         if ((l.form || '').indexOf('branch') === 0) {   // v4 (Konst 20.12 про v3: «тетріс; хочу живу пухнасту ялинку в мініатюрі, QR — лише імітація»; референси QR-Lens:lens/shots/QRL-27_zima/konst/icon/ref_tree2_*):
           // суцільна крона з кривих (яруси перекриваються, край звисає лапами), від м'яти гліфа згори до бірюзи внизу; QR — один Г-штрих і крапка в третьому ярусі збоку від осі;
           // зірка 5-кінцева (ховається під шапкою чи інеєм — та сама умова, що в fir, Sol №3); кульки — 2–3 асиметрично на нижніх ярусах, набір гірлянди.
@@ -348,7 +304,7 @@
           extra += '<linearGradient id="tv7" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(top7) + '" x2="0" y2="' + n(bot7) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
           var dk7 = l.trunk === 'wood' ? mix('#7A5236', col.ring[2], 0.22) : mix(col.ring[2], '#0B2A26', 0.55), trW = Math.max(2 * 1.67, W7 * 0.11), t7s = '';
           t7s += '<rect x="' + n(cx - trW / 2) + '" y="' + n(bot7 - th * 0.15) + '" width="' + n(trW) + '" height="' + n(trH + th * 0.15) + '" rx="' + n(trW * 0.3) + '" fill="' + dk7 + '"/>';
-          for (t7 = T7 - 1; t7 >= 0; t7--) { var dd = tierD(tiers[t7]);
+          for (t7 = T7 - 1; t7 >= 0; t7--) { var dd = tierD(tiers[t7]); t7s += '<!--thr' + t7 + '-->';   // нитки ярусу — під ним (виходять з-під гілки)
             if (t7 < T7 - 1) t7s += '<path d="' + dd + '" fill="#06201C" opacity=".22" transform="translate(0 ' + n(0.7 * 1.67) + ')" filter="url(#sblur)"/>';   // тінь ярусу на нижній — пухнастість без дірок
             t7s += '<path d="' + dd + '" fill="url(#tv7)"/>'; }
           var t3 = tiers[Math.min(l.qr === 'center' ? T7 - 2 : 2, T7 - 1)], qx = l.qr === 'center' ? cx - 1.6 : cx + (rn7(41) < 0.5 ? -1 : 1) * t3.w * 0.16, qy = t3.ty + (t3.by - t3.ty) * 0.58, qs = 4 * 1.67 / 2, sw7 = 1.25 * 1.67;   // QR-натяк 4×4 px
@@ -366,19 +322,26 @@
             bc = ['#FFCF80', kt7.col[0], '#FFCF80'];
             bp = [[cx + tl.sk - 0.27 * tl.w, tl.by - 0.4], [cx + tl.sk + 0.27 * tl.w, tl.by - 0.4], [cx + tu.sk + sgq * 0.36 * tu.w, tu.by + vb7.droop * hTu * 0.55 + 1.5]]
               .map(function (b9) { var dx9 = b9[0] - cx, dy9 = b9[1] - cy, d9 = Math.hypot(dx9, dy9), lim = r - 4.5; return d9 > lim ? [cx + dx9 * lim / d9, cy + dy9 * lim / d9] : b9; }); }   // кулька — лише в лінзі
-          var thr = [];   // нитки підвісу (orn: hang)
+          var thr = [], brs = [];   // нитки підвісу (orn: hang) · радіус кульки, коли росте донизу (0 — типовий)
           if (l.orn === 'hang') {   // v4.2 (Konst v12: «прикраси звисають на краях ярусів, не торкаються нижнього, пропорційно — як ялинка тримає в руках»): кулька на нитці
             // з кінчика лапи; яруси — нижній і через один вище, по парі симетрично; кулька висить перед нижчим ярусом; поза лінзою — не малюється
             bc = []; bp = [];
-            (l.ornTiers === 1 ? [T7 - 1] : [T7 - 1, T7 - 3]).forEach(function (ti, k9) { if (ti < 0) return; /* ornTiers: 1 — лише нижній ярус (Sol 20.12 №3) */ var tr = tiers[ti], hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1);
+            var gk7 = (o.layers || []).some(function (q) { return q.kind === 'garland'; }), refB = l.balls === 'ref' || ((l.balls || 'auto') === 'auto' && (l.ornTiers === 3 || l.ornTiers === 'up') && !gk7), REFB = ['#E65A5E', '#8EAAE3', '#F2BE4C'];
+            // ornTiers: 3 — пара на кожен ярус (v5.1, Konst 20.12 CC-26: реф ref_tree3_gpt — 6 кульок; кольори по діагоналі зверху: червона|синя · синя|золота · золота|червона;
+            // з гірляндою — тони її набору, приглушені: кулька — відбите світло, лампа — джерело, план v13); кулька росте донизу
+            (l.ornTiers === 3 ? [T7 - 3, T7 - 2, T7 - 1] : l.ornTiers === 'up' ? [T7 - 3, T7 - 2] /* 'up' — без нижнього ряду (Konst 20.12 CC-26: «прикраси, що лежать у заметі»; низ лінзи) */ : l.ornTiers === 1 ? [T7 - 1] : [T7 - 1, T7 - 3]).forEach(function (ti, k9) { if (ti < 0) return; /* ornTiers: 1 — лише нижній ярус (Sol 20.12 №3) */ var tr = tiers[ti], hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1);
               [-1, 1].forEach(function (sg) { var tx9 = cx + tr.sk + sg * (tr.w / 2 - 1.8), ty9 = tr.by - 0.9, by9 = tr.by + dr + 1.7 + 2.25 * 1.67 / 2, lo = tiers[ti + 1], free = true;
                 if (lo) { var hl = (lo.w / 2) * Math.max(0, Math.min(1, (by9 - lo.ty) / (lo.by - lo.ty))); free = Math.abs(tx9 - cx - lo.sk) > hl + 2.25 * 1.67 / 2 + 0.4; }
                 var lim9 = r - 4.5;   // перед нижчим ярусом — можна; поза лінзою — кулька сунеться вздовж краю ярусу всередину
                 if (Math.hypot(tx9 - cx, by9 - cy) > lim9) { if (Math.abs(by9 - cy) >= lim9) return; tx9 = cx + sg * Math.sqrt(lim9 * lim9 - (by9 - cy) * (by9 - cy)); ty9 = tr.by - 0.9; }
                 if (Math.abs(tx9 - cx) < tr.w * 0.18) return;
-                thr.push([tx9, ty9, by9]); bp.push([tx9, by9]); bc.push(k9 ? kt7.col[0] : '#FFCF80'); }); }); }
-          thr.forEach(function (t9) { t7s += '<path d="M' + n(t9[0]) + ' ' + n(t9[1]) + 'L' + n(t9[0]) + ' ' + n(t9[2] - 1.4) + '" stroke="' + col.star + '" stroke-width=".45" opacity=".85"/>'; });
-          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' || l.orn === 'hang' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' || l.orn === 'hang' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
+                thr.push([tx9, tr.ty + hT * 0.55, by9, ti]); bp.push([tx9, by9]);   /* нитка — з тіла ярусу, під ним (Konst 20.12 CC-26: «висять у просторі, не торкаються ярусу» — край між лапами вищий за tr.by) */
+                // ornTiers 3, з гірляндою (auto) — ті самі тони рефа, насиченість −25 % (OKLab C .17→.13): kit-тони темніли в бурий (кадр v5.1, 20.12)
+                if (l.ornTiers === 3 || l.ornTiers === 'up') { var ci = (ti - (T7 - 3) + (sg > 0 ? 1 : 0)) % 3; bc.push(refB ? REFB[ci] : l.balls === 'kit' ? mix(kt7.col[ci % kt7.col.length], '#0E2A2A', 0.3) : mix(REFB[ci], '#8E9CA2', 0.25)); brs.push((2.1 + 0.35 * (ti - (T7 - 3))) * 1.67 / 2); }
+                else { bc.push(k9 ? kt7.col[0] : '#FFCF80'); brs.push(0); } }); }); }
+          var thrS = {}; thr.forEach(function (t9) { thrS[t9[3]] = (thrS[t9[3]] || '') + '<path d="M' + n(t9[0]) + ' ' + n(t9[1]) + 'L' + n(t9[0]) + ' ' + n(t9[2] - 1.4) + '" stroke="' + col.star + '" stroke-width=".45" opacity=".85"/>'; });
+          t7s = t7s.replace(/<!--thr(\d+)-->/g, function (m0, i0) { return thrS[i0] || ''; });
+          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' || l.orn === 'hang' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' || l.orn === 'hang' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = brs[i8] || 2.25 * 1.67 / 2;
             t7s += '<circle cx="' + n(bx) + '" cy="' + n(byy) + '" r="' + n(br) + '" fill="' + c8 + '"/><circle cx="' + n(bx - br * 0.35) + '" cy="' + n(byy - br * 0.35) + '" r="' + n(br * 0.32) + '" fill="#fff" opacity=".7"/>'; });
           if (st7) { var sy7 = top7 - starH * 0.42, R17 = 4.5 * 1.67 / 2, R27 = R17 * 0.45, sp7 = '', a9;
             for (a9 = 0; a9 < 10; a9++) { var an9 = -Math.PI / 2 + a9 * Math.PI / 5, rq9 = a9 % 2 ? R27 : R17; sp7 += (a9 ? 'L' : 'M') + n(cx + rq9 * Math.cos(an9)) + ' ' + n(sy7 + rq9 * Math.sin(an9)); }
