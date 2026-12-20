@@ -5,6 +5,7 @@
 # звіт — у `<репо>/reviews/xreview/` + `reviews/INDEX.md` (`review_store.py`). Вирок — агент: вихід Sol — кандидат, не доказ (П3).
 # РЕЖИМ (Konst 12.12: «рецензенту потрібна глибина — доступ до коду»; стаття Anthropic «Unhobbling agent harnesses», 08.12.2026:
 #   вузький інструмент — стеля, крім того, що тримає межу): ІЗОЛЯЦІЯ ОС — `unshare -m` (tmpfs поверх /tmp і тек data/ · sources/
+#   Репо під /tmp (клон субагента в scratchpad) ізоляція не змонтує — «mount point does not exist»: клон для Sol — поза /tmp (QR CC-26, 20.12).
 #   репо поруч) + `setpriv` до nobody (не читає /root і /proc root-процесів) + копія входу Codex; робоча тека — репо, shell Sol
 #   увімкнено (читає й запускає код), не-shell інструменти (браузер, multi_agent, apps…) вимкнено, `--sandbox read-only` (без
 #   мережі й запису; workspace-write під nobody не стартує). Нема root/unshare — запасний режим: інструменти вимкнено, лише уривки.
