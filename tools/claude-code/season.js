@@ -6,13 +6,16 @@
    LensSeason.render({deco, glyphHalf, layers, seed, colors, k}) → {under, glass, top}: SVG-рядки під лупою · у склі під гліфом · над усім.
    Шари й важелі (усе — значення, не код; нема — типове):
      hat      {at, size, lean, h, style: santa|beanie|elf|knit-stripe (v5.2; типово santa), col: [3 hex — свій колір тіла]}
-     snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
+     snowcap  {style: icicles|crust|fern, from, to, dens: 0..2 (густота свого виду: бурульки · крупинки кірки · гілки папороті; icicles — стара назва для бурульок)}   — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
      tree     {sheen: 0..1 (v5.2: світлий край угорі ярусів branch*; типово нема), form: branch|branch-fluffy|branch-frost (orn: hang + ornTiers: 3 — 6 кульок рефа Konst, balls: ref|kit|auto — v5.1; «Замах» v5 відкинуто Konst 20.12, ядро cb8eea3) (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips|hang (кульки на краях ярусів · на нитках з кінчиків лап), trunk: wood, sym (рівні яруси), qr: center|none} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
      stars    {n, moon, halo}                                                           — зимова ніч
+     sheen    {a: 0..1, col, x: 0..1}  — відблиск скла: світла пляма згори поверх БУДЬ-ЯКОГО фону, найнижче (v17.1, Konst 20.12: «ніч без відблиску — повернути»);
+              x — центр плями: .25 типово (≡ фон сайту), .5 — світло рівно згори, як Icon Composer Apple (WWDC25 220 «vertical light angle from above», 20.12.2026)
+   Результат має info.lamps — [{layer, mode, n (стало ламп), want (просили), max (вміщається)}] на кожну гірлянду: щит показує лише досяжні числа (v17.1).
    Детермінізм: випадкове — лише з seed, СВІЙ ПОТІК НА ШАР (seed × kind × номер шару; Sol v2 №6 — новий шар не зсуває сніг);
    mulberry32 з Math.imul — однаково в усіх рушіях JS (github.com/bryc/code «PRNGs.md», 19.12.2026); числа — 2 знаки.
    Сніжинка-кристал — 6 променів через 60° з міткою в центрі, мало товстих штрихів (практика: Lucide «snowflake», Aspose «How to draw a
@@ -38,7 +41,7 @@
   var SYMBOLS = '<symbol id="ss-bulb" viewBox="0 0 32 32"><g transform="rotate(180 16 16)"><path d="M17.6512 22.27H13.7612C12.9712 22.27 12.3212 22.91 12.3312 23.7V27.59C12.3312 28.38 12.9712 29.02 13.7612 29.02H14.0093C14.3418 29.6109 14.9749 30.01 15.7012 30.01C16.4275 30.01 17.0605 29.6109 17.393 29.02H17.6512C18.4412 29.02 19.0812 28.38 19.0812 27.59V23.7C19.0812 22.91 18.4412 22.27 17.6512 22.27Z" fill="__SOCKET__"/> <path d="M18.1611 23.13C18.4011 23.13 18.5911 22.95 18.6111 22.72C18.6811 21.86 19.0511 19.77 21.0711 17.53C22.9611 16.04 24.2111 13.78 24.3611 11.22C24.3811 10.98 24.3911 10.82 24.3911 10.72V10.71V10.7C24.3911 10.65 24.3911 10.62 24.3911 10.62C24.3311 5.84 20.4611 2 15.6911 2C10.9211 2 7.05111 5.84 7.00111 10.6C7.00111 10.6 6.99111 10.84 7.03111 11.24C7.19111 13.78 8.43111 16.03 10.3211 17.52C12.3411 19.77 12.7411 21.86 12.8111 22.72C12.8311 22.95 13.0211 23.13 13.2611 23.13H18.1611Z" fill="currentColor"/> <path d="M15.7011 10.7C17.3211 10.7 18.6411 12.01 18.6611 13.63V13.71C18.6611 13.74 18.6611 13.78 18.6511 13.84C18.6011 14.68 18.1911 15.47 17.5311 15.99L17.4611 16.04L17.4011 16.1C16.3011 17.32 16.0711 20.42 16.0311 22.12H15.3811C15.3311 20.42 15.0911 17.32 13.9911 16.1L13.9311 16.04L13.8611 15.99C13.2011 15.47 12.7911 14.69 12.7411 13.82C12.7411 13.78 12.7311 13.75 12.7311 13.73V13.64C12.7611 12.02 14.0911 10.7 15.7011 10.7ZM15.7011 9.69995C13.5311 9.69995 11.7611 11.45 11.7411 13.62C11.7411 13.62 11.7411 13.73 11.7511 13.91C11.8211 15.07 12.3911 16.09 13.2511 16.77C14.4511 18.11 14.3911 23.13 14.3911 23.13H17.0311C17.0311 23.13 16.9511 18.11 18.1611 16.78C19.0211 16.1 19.5911 15.07 19.6611 13.9C19.6711 13.79 19.6711 13.72 19.6711 13.67C19.6711 13.65 19.6711 13.63 19.6711 13.63C19.6411 11.45 17.8811 9.69995 15.7011 9.69995Z" fill="currentColor"/> <path d="M19.1674 25.0525C19.4394 25.0049 19.6213 24.7458 19.5737 24.4738C19.526 24.2018 19.2669 24.0199 18.9949 24.0675L12.2549 25.2475C11.9829 25.2951 11.801 25.5542 11.8486 25.8262C11.8963 26.0983 12.1554 26.2801 12.4274 26.2325L19.1674 25.0525ZM19.1178 27.2025C19.3897 27.1546 19.5714 26.8954 19.5236 26.6234C19.4757 26.3514 19.2165 26.1698 18.9445 26.2176L12.2945 27.3876C12.0225 27.4355 11.8408 27.6947 11.8887 27.9667C11.9365 28.2386 12.1958 28.4203 12.4678 28.3725L19.1178 27.2025Z" fill="__SOCKET__"/> <path d="M13.7912 5.43997C12.6812 7.35997 13.2412 9.75997 15.0412 10.79C16.8412 11.82 19.1912 11.11 20.3012 9.18997C21.4112 7.26997 20.8512 4.86997 19.0512 3.83997C17.2512 2.80997 14.9012 3.51997 13.7912 5.43997Z" fill="#fff" fill-opacity=".6"/></g></symbol><symbol id="ss-bell" viewBox="0 0 32 32"><path d="M12.5 27.5C12.9484 28.9419 14.3375 30 16 30C17.6625 30 19.0516 28.9419 19.5 27.5H12.5Z" fill="__SOCKET__"/> <path d="M16 6.55C15.31 6.55 14.75 5.99 14.75 5.3V3.25C14.75 2.56 15.31 2 16 2C16.69 2 17.25 2.56 17.25 3.25V5.3C17.25 5.99 16.69 6.55 16 6.55Z" fill="__SOCKET__"/> <path d="M27.6 22.8428C26.64 22.0702 26.06 20.9164 25.82 19.6923L24.09 10.7926C23.32 6.8495 19.94 4.01003 16 4C12.06 4.01003 8.68 6.8495 7.91 10.7926L6.18 19.6923C5.94 20.9164 5.36 22.0702 4.4 22.8428C3.55 23.5351 3 24.5886 3 25.7926V27.0268C3 27.5686 3.43 28 3.95 28H16H28.05C28.58 28 29 27.5686 29 27.0268V25.7926C29 24.5886 28.45 23.5351 27.6 22.8428Z" fill="currentColor"/></symbol><symbol id="ss-star" viewBox="0 0 32 32"><path d="M18.6992 4.62713L20.9469 8.93616C21.288 9.57602 21.9102 10.0259 22.6326 10.1259L27.3788 10.7758C29.9175 11.1257 30.9008 14.255 29.0244 15.9946L25.7733 18.9939C25.2114 19.5138 24.9505 20.2836 25.091 21.0334L25.8837 25.4324C26.3252 27.8819 23.7765 29.7915 21.5389 28.6717L17.0034 26.4222C16.3713 26.1123 15.6287 26.1123 14.9966 26.4222L10.4611 28.6717C8.22347 29.7815 5.67477 27.8819 6.11628 25.4324L6.90898 21.0334C7.04946 20.2836 6.78857 19.5138 6.22665 18.9939L2.97556 15.9946C1.09916 14.265 2.08251 11.1257 4.62118 10.7758L9.36737 10.1259C10.0898 10.0259 10.722 9.58601 11.0531 8.93616L13.3008 4.62713C14.4447 2.45762 17.5653 2.45762 18.6992 4.62713Z" fill="currentColor"/></symbol><symbol id="ss-flake" viewBox="0 0 36 36"><path fill="currentColor" d="M19 27.586V8.415l4.828-4.829s.707-.707 0-1.415c-.707-.707-1.414 0-1.414 0L19 5.586V1s0-1-1-1-1 1-1 1v4.586l-3.414-3.415s-.707-.707-1.414 0c-.707.708 0 1.415 0 1.415L17 8.415v19.171l-4.828 4.828s-.707.707 0 1.414 1.414 0 1.414 0L17 30.414V35s0 1 1 1 1-1 1-1v-4.586l3.414 3.414s.707.707 1.414 0 0-1.414 0-1.414L19 27.586z"/><path fill="currentColor" d="M34.622 20.866c-.259-.966-1.225-.707-1.225-.707l-6.595 1.767-16.603-9.586-1.767-6.595s-.259-.966-1.225-.707C6.24 5.297 6.5 6.263 6.5 6.263l1.25 4.664-3.972-2.294s-.866-.5-1.366.366c-.5.866.366 1.366.366 1.366l3.971 2.293-4.664 1.249s-.967.259-.707 1.225c.259.967 1.225.708 1.225.708l6.596-1.767 16.603 9.586 1.767 6.596s.259.966 1.225.707c.966-.26.707-1.225.707-1.225l-1.25-4.664 3.972 2.293s.867.5 1.367-.365c.5-.867-.367-1.367-.367-1.367l-3.971-2.293 4.663-1.249c0-.001.966-.26.707-1.226z"/><path fill="currentColor" d="M33.915 13.907l-4.664-1.25 3.972-2.293s.867-.501.367-1.367c-.501-.867-1.367-.366-1.367-.366l-3.971 2.292 1.249-4.663s.259-.966-.707-1.225c-.966-.259-1.225.707-1.225.707l-1.767 6.595-16.604 9.589-6.594-1.768s-.966-.259-1.225.707c-.26.967.707 1.225.707 1.225l4.663 1.249-3.971 2.293s-.865.501-.365 1.367c.5.865 1.365.365 1.365.365l3.972-2.293-1.25 4.663s-.259.967.707 1.225c.967.26 1.226-.706 1.226-.706l1.768-6.597 16.604-9.585 6.595 1.768s.966.259 1.225-.707c.255-.967-.71-1.225-.71-1.225z"/></symbol><symbol id="ss-tstar" viewBox="0 0 36 36"><path fill="currentColor" d="M27.287 34.627c-.404 0-.806-.124-1.152-.371L18 28.422l-8.135 5.834c-.693.496-1.623.496-2.312-.008-.689-.499-.979-1.385-.721-2.194l3.034-9.792-8.062-5.681c-.685-.505-.97-1.393-.708-2.203.264-.808 1.016-1.357 1.866-1.363L12.947 13l3.179-9.549c.268-.809 1.023-1.353 1.874-1.353.851 0 1.606.545 1.875 1.353L23 13l10.036.015c.853.006 1.606.556 1.867 1.363.263.81-.022 1.698-.708 2.203l-8.062 5.681 3.034 9.792c.26.809-.033 1.695-.72 2.194-.347.254-.753.379-1.16.379z"/></symbol>';
   /* кут у [0, 360): верх лупи = 270 (SVG, −90°). Було (at + 450) % 360 — зсув на 90°: шапка нагорі не ховала зірку, зліва — ховала (Sol 20.12, CC-26) */
   var n360 = function (a) { return ((a % 360) + 360) % 360; };
-  var KINDS = ['hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree'];
+  var KINDS = ['hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree', 'sheen'];
   var LENS = { hat: 1, snowcap: 1, garland: 1, globe: 1, tree: 1 };   // шари, що рахуються від лупи — без deco не малюються
 
   function n(x) { return Math.round(x * 100) / 100; }
@@ -61,7 +64,7 @@
     var adeg = d.deg == null ? 45 : d.deg, ah = adeg * Math.PI / 180, ux = Math.cos(ah), uy = Math.sin(ah), hw = (d.w || 10) / 2;
     function H(s, off) { return [cx + s * ux - uy * off, cy + s * uy + ux * off]; }   // точка на ручці: s — від центру лупи вздовж осі, off — поперек
     function onHandle(x, y, pad) { var s = (x - cx) * ux + (y - cy) * uy, off = -(x - cx) * uy + (y - cy) * ux; return s > r - 2 && Math.abs(off) < hw + pad; }
-    var lampGrad = {}, gid = 0, under = [], glass = [], top = [], tree = [], extra = '';
+    var lampGrad = {}, gid = 0, under = [], glass = [], top = [], tree = [], extra = '', info = { lamps: [] }, back = [];
     function grad(c) { if (!lampGrad[c]) { lampGrad[c] = 'sl' + (gid++);
       extra += '<radialGradient id="' + lampGrad[c] + '" cx=".35" cy=".3" r=".75"><stop stop-color="#FFFFFF"/><stop offset=".35" stop-color="' + c +
         '"/><stop offset="1" stop-color="' + mix(c, '#000000', 0.35) + '"/></radialGradient>'; } return lampGrad[c]; }
@@ -170,7 +173,7 @@
           out[0] = P(b0, r + 0.5); out[NN] = P(b1, r + 0.5);
           var dd = 'M' + pt(out[0]); for (i = 1; i < NN; i++) dd += 'Q' + pt(out[i]) + ' ' + n((out[i][0] + out[i + 1][0]) / 2) + ' ' + n((out[i][1] + out[i + 1][1]) / 2);
           dd += 'L' + pt(out[NN]) + 'L' + pt(P(b1, rin)) + 'A' + n(rin) + ' ' + n(rin) + ' 0 0 0 ' + pt(P(b0, rin)) + 'Z';
-          var ic = '', dens = l.icicles == null ? 1 : l.icicles;
+          var ic = '', dens = l.dens != null ? l.dens : l.icicles == null ? 1 : l.icicles;   // v17.1: dens — густота свого виду (Konst 20.12: «густота лише на бурульках»)
           if (st === 'icicles' && dens > 0) { var base = [[-140, 4.5], [-122, 6.5], [-104, 4], [-72, 5.5], [-54, 3.5], [-38, 5]];
             if (dens > 1) base = base.concat([[-131, 3], [-113, 5], [-88, 3.5], [-63, 4.5], [-46, 2.8]]);
             base.filter(function (q) { return q[0] > b0 + 6 && q[0] < b1 - 6; }).forEach(function (q) {
@@ -178,14 +181,14 @@
               ic += '<path d="M' + n(p0[0] - w) + ' ' + n(p0[1]) + 'Q' + n(p0[0] - w * 0.6) + ' ' + n(p0[1] + ln * 0.6) + ' ' + n(p0[0]) + ' ' + n(p0[1] + ln) + 'Q' + n(p0[0] + w * 0.5) + ' ' +
                 n(p0[1] + ln * 0.6) + ' ' + n(p0[0] + w) + ' ' + n(p0[1]) + 'Z" fill="url(#sice)" stroke="' + col.ice[2] + '" stroke-opacity=".5" stroke-width=".3"/>'; }); }
           var gr = '';   // кірка: крупинки льоду по гребеню
-          if (st === 'crust') for (i = 2; i < NN - 1; i += 2) { var gp = out[i], rr = 0.55 + 0.5 * rand();
+          if (st === 'crust' && dens > 0) for (i = 2; i < NN - 1; i += dens >= 1.5 ? 1 : dens >= 0.75 ? 2 : 3) { var gp = out[i], rr = 0.55 + 0.5 * rand();
             gr += '<circle cx="' + n(gp[0] + (rand() - 0.5)) + '" cy="' + n(gp[1] - 0.3) + '" r="' + n(rr) + '" fill="#fff" stroke="' + col.ice[2] + '" stroke-opacity=".6" stroke-width=".25"/>'; }
           top.push('<path d="' + dd + '" fill="#000" opacity=".3" filter="url(#sblur)" transform="translate(0 1.4)"/>' + ic + '<path d="' + dd + '" fill="url(#ssnow)" stroke="' + col.snow[2] +
             '" stroke-opacity=".55" stroke-width=".35"/>' + gr + '<path d="M' + pt(P(b0 + 10, r + hi * 0.9 + 0.4)) + 'A' + n(r + 3) + ' ' + n(r + 3) + ' 0 0 1 ' + pt(P(Math.max(b0 + 12, -95), r + hi * 0.9 + 1)) +
             '" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" opacity=".9"/>');
         } else {   // папороть: від внутрішнього краю скла до центру, лише там, де до гліфа є місце (room ≥ 6)
-          var fs = '', ri2 = r - 2.6, fa;
-          for (fa = b0; fa <= b1; fa += 9) { var cs = Math.max(Math.abs(Math.cos(fa * Math.PI / 180)), Math.abs(Math.sin(fa * Math.PI / 180))), room = ri2 - (gl + 1.5) / cs;
+          var fs = '', ri2 = r - 2.6, fa, fd = l.dens == null ? 1 : l.dens;   // dens 1 — крок 9° (як було) · 2 — 6° · 0,5 — 12°
+          for (fa = b0; fd > 0 && fa <= b1; fa += 9 / (0.5 + 0.5 * fd)) { var cs = Math.max(Math.abs(Math.cos(fa * Math.PI / 180)), Math.abs(Math.sin(fa * Math.PI / 180))), room = ri2 - (gl + 1.5) / cs;
             if (room < 6) continue; var ln2 = Math.min(room - 0.5, 6 + 4 * rand()), p1 = P(fa, ri2), dir = (fa + 180) * Math.PI / 180 + (rand() - 0.5) * 0.5;
             var dx2 = Math.cos(dir), dy2 = Math.sin(dir), q2, sp = 'M' + pt(p1) + 'l' + n(dx2 * ln2) + ' ' + n(dy2 * ln2);
             for (q2 = 1.5; q2 < ln2 - 0.6; q2 += 1.5) { var bb = [p1[0] + dx2 * q2, p1[1] + dy2 * q2], lf = (ln2 - q2) * 0.38;
@@ -248,7 +251,7 @@
         if (mode === 'rim') { var A = P(l.at == null ? 118 : l.at, r), ch = Math.hypot(A[0] - Bend[0], A[1] - Bend[1]), Lr = ch * (1 + (l.sag == null ? 0.32 : l.sag / 100)), cnt = Math.max(1, Math.min(nl, Math.floor(Lr / (7 * m)) - 1)), ld = [], dp;
           for (j = 0; j < cnt; j++) ld.push(Math.round((j + 1) / (cnt + 1) * 60));   // лампи рівно по довжині дроту — вузли-вантажі
           for (j = 0; j < 12; j++) { dp = rope(Bend, A, Lr, ld, { lens: 1, handle: 1 }); if (Math.max.apply(null, dp.map(function (q) { return q[1]; })) < 93.5) break; Lr *= 0.95; }   // за кадр не висне — коротший дріт
-          hung = { ps: dp, ld: ld }; g += wireTop(dp, 1) + clamp(A); }
+          hung = { ps: dp, ld: ld, L0: ch * (1 + (l.sag == null ? 0.32 : l.sag / 100)) }; g += wireTop(dp, 1) + clamp(A); }
         if (mode === 'wrap') {   // v5: одна обмотка, лампи висять з нижнього (вільного) краю витків на коротких підвісах (Konst v7: «нафіга ще товстий провод — обмотка одна»)
           var lows = sp2.front.map(function (gg) { var o2 = function (q) { return -(q[0] - cx) * uy + (q[1] - cy) * ux; }; return gg.pts.reduce(function (b2, p3) { return o2(p3) > o2(b2) ? p3 : b2; }, gg.pts[0]); }).filter(function (q) { return capD(q) > hw - 0.5; });
           lows.forEach(function (q, ii) { var dr = 0.7 * m, e = [q[0], q[1] + dr];   // підвіс росте, доки лампа (центр ≈ e + 3m, радіус ≈ 2,6m) не зійде з тіла ручки (Konst 20.12, v9: «лампи wrap на тілі ручки»)
@@ -269,6 +272,9 @@
         var stem = {};   // ring: підвіс — лише для обраної лампи
         if (mode === 'ring') cand = cand.map(function (c2) { stem[n(c2.e[0]) + ',' + n(c2.e[1])] = c2.q; return c2.e; });
         cand.forEach(function (q) { if (pick.length < nl && capD(q) > hw + 0.5 && pick.every(function (p2) { return Math.hypot(q[0] - p2[0], q[1] - p2[1]) >= DM; })) pick.push(q); });
+        var mx = 0, pk2 = []; if (hung) mx = Math.max(1, Math.floor(hung.L0 / (7 * m)) - 1);   // v17.1: скільки ламп уміщає дріт і місце (rim — довжина дроту; решта — ті самі кандидати без межі n)
+        else cand.forEach(function (q) { if (capD(q) > hw + 0.5 && pk2.every(function (p2) { return Math.hypot(q[0] - p2[0], q[1] - p2[1]) >= DM; })) pk2.push(q); });
+        info.lamps.push({ layer: li, mode: mode, n: pick.length, want: nl, max: hung ? mx : pk2.length });
         var k2 = l.kit2 ? Math.round(pick.length * (l.mix == null ? 0.5 : l.mix)) : 0;   // частка другого набору — round(n·p) місць, рівно по дроту
         pick.forEach(function (q, ii) { spec.second.push(k2 > 0 && Math.floor((ii + 1) * k2 / pick.length) > Math.floor(ii * k2 / pick.length)); });
         pick.forEach(function (q, ii) { var sq = stem[n(q[0]) + ',' + n(q[1])]; if (sq) g += wire('M' + pt(sq) + 'L' + pt(q)); g += lamp(q[0], q[1], ii, m, spec); });
@@ -324,9 +330,24 @@
           var vb7 = l.form === 'branch-fluffy' ? { T: 3, w0: 0.5, w1: 1.0, paws: [2, 3, 3], droop: 0.12, slim: 1 } : l.form === 'branch-frost' ? { T: 4, w0: 0.34, w1: 0.82, paws: [2, 2, 3, 3], droop: 0.08, slim: 0.86 }
             : { T: 4, w0: 0.38, w1: 0.95, paws: [2, 2, 3, 3], droop: 0.1, slim: 1 };
           var hh7 = hash(l.seed == null ? seed : l.seed, 'tree7', li), rn7 = function (i) { return ((Math.imul(hh7 ^ Math.imul(i + 1, 2654435761), 1597334677) >>> 0) % 1000) / 1000; };
-          var busy7 = (o.layers || []).some(function (q) { var at = q.at == null ? -90 : q.at;
-            return (q.kind === 'hat' && Math.abs(n360(at) - 270) < 35) || (q.kind === 'snowcap' && n360(270 - (q.from == null ? -160 : q.from)) <= (q.to == null ? -22 : q.to) - (q.from == null ? -160 : q.from)); });
-          var st7 = !busy7 && (l.star || 'star') === 'star', W7 = gl * 2.25 * vb7.slim * (l.sym ? 0.88 : 1), Htot = gl * 2.55, starH = st7 ? 0.16 * Htot : 0, trH = 0.09 * Htot;
+          // v17.1 (Konst 20.12 на щит v16.1: «з інеєм ялинка більшає і зникає зірка»): місце під зірку — завжди (крона стала); ховається зірка лише при справжньому
+          // перетині: кант шапки (від r − 2,4) чи іній над нею (кірка від r − 2, кінчики бурульок у секторі зірки). Було busy7 — «щось є вгорі»: на r 32 · gl 19,5 верх
+          // зірки ≈ 24 од. від центру, кант — 29,6, кірка — 30: не перетинались, а зірка зникала й крона росла на її місце. Перевірка — відстань + діапазон кута (n360:
+          // сектор через 0° і ширший за 180° — пастки, форум love2d.org «circle vs sector», 20.12.2026)
+          var W7 = gl * 2.25 * vb7.slim * (l.sym ? 0.88 : 1), Htot = gl * 2.55, starH = (l.star || 'star') === 'star' ? 0.16 * Htot : 0, trH = 0.09 * Htot;
+          var sd7 = Htot / 2 - 0.58 * starH, sR7 = 4.5 * 1.67 / 2 * 1.1, so7 = sd7 + sR7, sa7 = Math.asin(Math.min(1, sR7 / Math.max(sd7, 0.01))) * 180 / Math.PI;
+          var hit7 = starH > 0 && (o.layers || []).some(function (q) {
+            if (q.kind === 'hat') { var dh = Math.abs(n360(q.at == null ? -48 : q.at) - 270); dh = Math.min(dh, 360 - dh);
+              return dh < 23 + 5 * ((q.size || 1) - 1) + sa7 && so7 > r - 2.7; }
+            if (q.kind !== 'snowcap' || (q.style || 'icicles') === 'fern') return false;   // папороть — у склі під ялинкою: зірка лягає поверх
+            var f0 = q.from == null ? -160 : q.from, f1 = q.to == null ? -22 : q.to;
+            if (!(n360(270 - f0) <= f1 - f0 + sa7 || n360(f0 - 270) <= sa7)) return false;
+            var inner = r - 2, dq = q.dens != null ? q.dens : q.icicles == null ? 1 : q.icicles;
+            if ((q.style || 'icicles') === 'icicles' && dq > 0) [[-140, 4.5], [-122, 6.5], [-104, 4], [-72, 5.5], [-54, 3.5], [-38, 5]].concat(dq > 1 ? [[-131, 3], [-113, 5], [-88, 3.5], [-63, 4.5], [-46, 2.8]] : [])
+              .forEach(function (c9) { var tip = r - 1.2 - c9[1] * 1.15, off = Math.abs(c9[0] + 90);
+                if (c9[0] > f0 + 6 && c9[0] < f1 - 6 && Math.abs(Math.sin(off * Math.PI / 180) * tip) < sR7 + 1.4) inner = Math.min(inner, tip); });
+            return so7 > inner - 0.3; });
+          var st7 = starH > 0 && !hit7;
           var top7 = cy - Htot / 2 + starH, bot7 = cy + Htot / 2 - trH, span = bot7 - top7, T7 = vb7.T, th = span / (T7 * 0.78 + 0.22);   // ярус — th, перекриття 22 %
           var tiers = [], t7, sym7 = !!l.sym;   // v4.2 (Konst v12: «яруси косі криві, немає балансу; по краях соплі, наче пензлем промазав»): sym — без випадку, кінці лап круглі, не тягнуться
           for (t7 = 0; t7 < T7; t7++) { var f7 = T7 === 1 ? 1 : t7 / (T7 - 1);
@@ -488,6 +509,11 @@
           for (a4 = 0; a4 < 10; a4++) { var an4 = -Math.PI / 2 + a4 * Math.PI / 5, rr4 = a4 % 2 ? R2 : R1; sp += (a4 ? 'L' : 'M') + n(sx2 + rr4 * Math.cos(an4)) + ' ' + n(sy2 + rr4 * Math.sin(an4)); }
           tg += '<circle cx="' + n(sx2) + '" cy="' + n(sy2) + '" r="' + n(1.6 * u) + '" fill="' + col.star + '" opacity=".3" filter="url(#sglow)"/><path d="' + sp + 'Z" fill="' + col.star + '" stroke="' + mix(col.star, '#000000', 0.25) + '" stroke-width=".25" stroke-linejoin="round"/>'; }
         tree.push(tg);
+      } else if (kd === 'sheen') {   // v17.1: відблиск скла — найнижче, під заметом і всім; малюнок ≡ плямі типового фону (25 % 0 %, еліпс 85 × 60 %)
+        var shc = l.col || '#5FD6C2';
+        extra += '<radialGradient id="ssheen" gradientUnits="userSpaceOnUse" cx="' + n(100 * (l.x == null ? 0.25 : l.x)) + '" cy="0" r="85" gradientTransform="translate(0 0) scale(1 .706)"><stop stop-color="' + shc +
+          '" stop-opacity="' + n(l.a == null ? 0.42 : l.a) + '"/><stop offset=".62" stop-color="' + shc + '" stop-opacity="0"/></radialGradient>';
+        back.push('<rect x="-10" y="-10" width="120" height="120" fill="url(#ssheen)"/>');
       } else if (kd === 'stars') {   // зимова ніч: зірки, іскри, місяць-серп у вільному куті (aurora — виключено з концепції)
         var gs = '', ii;
         for (ii = 0; ii < (l.n == null ? 16 : l.n); ii++) { var sx = 4 + 92 * rand(), sy = 3 + 35 * rand(), sr = [0.4, 0.55, 0.7][Math.floor(rand() * 3)];
@@ -514,7 +540,7 @@
       '<clipPath id="sout"><path clip-rule="evenodd" d="M-60 -60H160V160H-60Z M' + n(cx - r - 4) + ' ' + n(cy) + 'a' + n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(2 * (r + 4)) + ' 0a' +
       n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(-2 * (r + 4)) + ' 0Z"/></clipPath></defs>';
     function svg(parts) { parts = parts.filter(Boolean); return parts.length ? '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="' + vb + '">' + defs + parts.join('') + '</svg>' : ''; }
-    return { under: svg(under), glass: svg(glass), top: svg(top), tree: svg(tree) };   // tree — замість гліфа (pwa_icon кладе його на місце SVG гліфа)
+    return { under: svg(back.concat(under)), glass: svg(glass), top: svg(top), tree: svg(tree), info: info };   // tree — замість гліфа (pwa_icon кладе його на місце SVG гліфа)
   }
   root.LensSeason = { render: render, COL: COL, KINDS: KINDS, KITS: KITS };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -304,7 +304,7 @@ def deco_svg(c, L, st, kind):
            ' stroke-opacity=".35" stroke-width="1.1" stroke-linecap="round"/></svg>')
     return under, top
 
-SEASON = ('hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree')   # сезонні шари (QRL-27, Konst 19.12.2026: «кожну іконку
+SEASON = ('hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree', 'sheen')   # сезонні шари (QRL-27, Konst 19.12.2026: «кожну іконку
 # доопрацювати… шапка скошена, гірлянда відчепилась від лупи» → прикраси НЕ малюються на око: кожна рахується від геометрії лупи deco
 # (cx · cy · r · deg): шапка сідає кантом по дузі обідка, гірлянда кріпиться на обідку й на муфті, бурульки висять з дуги інію).
 # Шар: {"kind", …параметри}; порядок малювання — під лупою (drift) · у склі під гліфом (globe) · над усім (решта). Кольори — SEASON_COL,
