@@ -23,13 +23,13 @@
 # ДВІ КАРТИНИ (П10, Konst 14.12.2026 «кермо Sol не передаєш»; 💡 S79 «так з підсиленням» — машинно): `run` вимагає `--own <файл>` —
 #   рядок «Своя картина · ДД.ММ» (сьогодні) і ≥ 300 знаків діагнозу під ним — або `--no-own "<чому ≥ 20>"`; файл Sol НЕ отримує
 #   (незалежність; рамка автора гасить рецензента — 2603.18740), у звіт — sha256 (картину не переписано після Sol — звірка з git).
-# Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") (--own файл | --no-own "чому") [--file шлях[:від-до]]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
+# Запуск: xreview.py run --q "питання" (--evidence файл[:від-до]… | --no-evidence "чому") (--own файл | --no-own "чому") [--file шлях[:від-до]]… [--image кадр]… [--trigger T1|T2|T5] [--effort low|medium|high] [--konst]
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
 #         xreview.py state · setup · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 1 пастка: витік межі, відкат не допоміг — не відправлено · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
 #              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
 # Довіра до версій Codex — tools/claude-code/xreview_versions.json (good · bad{версія: причина}; пише пастка, комітить агент у main ядра)
-import argparse, fnmatch, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, fnmatch, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 FAMILY = 'sol'        # Sol — рецензент типово; Astra — лише словом Konst (MODELS.md, бриф XMODEL-1)
@@ -185,9 +185,9 @@ def render(res, effort, trigger, secs):
     return '\n'.join(out)
 
 
-def codex_cmd(effort, outp, work, sch=None, tools=False):
+def codex_cmd(effort, outp, work, sch=None, tools=False, images=()):
     off = [f for f in DISABLE if not (tools and f in KEEP_ISO)]
-    return [CODEX, 'exec', '--json', *[x for f in off for x in ('--disable', f)], '-m', MODEL,
+    return [CODEX, 'exec', *[f'--image={i}' for i in images], '--json', *[x for f in off for x in ('--disable', f)], '-m', MODEL,
             '-c', f'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral',   # workspace-write під nobody в unshare не стартує (canary 12.12)
             '--ignore-user-config', '--color', 'never', *(['--output-schema', str(sch)] if sch else []), '-o', str(outp), '-C', str(work), '-']
 
@@ -255,7 +255,7 @@ def secrets_in(text, home=None):
     return any(v[:16] in text for v in vals)
 
 
-def call(prompt, effort, sch=None, files=None, no_repo=False):
+def call(prompt, effort, sch=None, files=None, no_repo=False, images=()):
     """Один виклик Sol. Ізоляція є → інструменти shell увімкнено (read-only; workspace-write під nobody не стартує — canary 12.12),
     робоча тека — репо; нема → інструменти вимкнено, порожня тека. Повертає (rc, діагностика, відповідь, режим, токени)."""
     iso = iso_ok()
@@ -269,9 +269,12 @@ def call(prompt, effort, sch=None, files=None, no_repo=False):
         root = None if no_repo else repo_root(files)
         work = Path(root) if (iso and root) else home / 'work'
         work.mkdir(exist_ok=True)
+        imgs = []   # SOL-IMG: кадри — копією в HOME виклику (під ізоляцією nobody бачить лише її); ім'я 1.png — без коми (CLI ділить шлях за комою)
+        for k, src in enumerate(images if os.environ.get('XREVIEW_INJECT') != 'noimg' else ()):
+            (home / 'img').mkdir(exist_ok=True); dst = home / 'img' / f'{k + 1}{Path(src).suffix.lower()}'; shutil.copy(src, dst); imgs.append(str(dst))
         if iso:
             subprocess.run(['chown', '-R', 'nobody', str(home)], capture_output=True)
-        cmd = codex_cmd(effort, outp, work, sch, tools=iso)
+        cmd = codex_cmd(effort, outp, work, sch, tools=iso, images=imgs)
         cmd = iso_wrap(cmd, home, [root] if root else []) if iso else cmd
         mode = ('ізоляція ОС, shell ✓, тека ' + (str(work) if root else 'порожня')) if iso else 'без ізоляції — інструменти вимкнено'
         try:
@@ -476,11 +479,37 @@ def own_gate(a, today=None):
     return (f'**Своя картина (до Sol, Sol її не бачив):** `{own}` · sha256 `{hashlib.sha256(text.encode()).hexdigest()[:12]}` · {n} знаків', '')
 
 
+IMG_EXT, IMG_MAX, IMG_N = ('.png', '.jpg', '.jpeg', '.webp', '.gif'), 10_000_000, 6
+
+def image_gate(a):
+    """SOL-IMG (Konst 20.12.2026, QR CC-25: «навчи Sol бачити картинки зараз»): `--image <файл>` → `codex exec --image=<копія>` (Codex CLI 0.179.0,
+    `codex exec --help` «-i, --image <FILE>... attach to the initial prompt»; developers.openai.com/codex/cli/reference — повтор прапора або шляхи
+    через кому, 20.12.2026). Кадр іде в запит, не лише вказівником — Sol судить вигляд, а не опис. Межа даних: кадр з теки data/ · sources/
+    (HIDE_DIRS) — ні; ≤ 6 кадрів, ≤ 10 МБ; у звіт — sha256 кожного. Sol спершу називає, що бачить на кожному кадрі (поле checked) — так видно,
+    що кадр дійшов. Зуб: XREVIEW_INJECT=noimg — кадри не йдуть."""
+    ims = getattr(a, 'image', None) or []
+    if len(ims) > IMG_N: raise ValueError(f'--image: {len(ims)} кадрів > {IMG_N}')
+    out = []
+    for f in ims:
+        p = Path(f)
+        if not p.is_file(): raise ValueError(f'--image {f}: файла нема')
+        if p.suffix.lower() not in IMG_EXT: raise ValueError(f'--image {f}: не кадр ({"/".join(IMG_EXT)})')
+        if p.stat().st_size > IMG_MAX: raise ValueError(f'--image {f}: > {IMG_MAX // 1_000_000} МБ')
+        if any(d in p.resolve().parts for d in HIDE_DIRS): raise ValueError(f'--image {f}: тека даних людей ({"/".join(HIDE_DIRS)}) — кадр не відправлю')
+        out.append(str(p.resolve()))
+    line = ('**Кадри (Sol бачить):** ' + ' · '.join(f'`{f}` sha256 `{hashlib.sha256(Path(f).read_bytes()).hexdigest()[:12]}`' for f in out)) if out else ''
+    note = ('\n\nДо запиту долучено кадри (' + ', '.join(f'{k + 1} — {Path(f).name}' for k, f in enumerate(out)) +
+            '). Спершу, у полі checked, одним реченням на кадр назви, що на ньому бачиш (кольори, форми, текст) — тоді суди.') if out else ''
+    return out, line, note
+
+
 def run(a):
     try:
         own_line, own_tail = own_gate(a)
         OWN_HIDE[:] = [] if os.environ.get('XREVIEW_OWNBUG') or not getattr(a, 'own', None) else [os.path.abspath(a.own)]
         q, ev_line, ev_tail = evidence_gate(a)
+        imgs, img_line, img_note = image_gate(a)
+        if img_line: ev_line += '\n\n' + img_line
         ev_line, ev_tail = ev_line + '\n\n' + own_line, ev_tail + own_tail
         if getattr(a, 'save', None):   # 💡 S82 («так на все» Konst S83 16.12): звіт ліг у вкладену теку — --save лише в корінь git-репо, до виклику Sol
             top = subprocess.run(['git', '-C', a.save, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
@@ -517,7 +546,7 @@ def run(a):
                         'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
     state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
     t0 = time.time()
-    rc, err, out, mode, tokens = call(prompt, effort, SCHEMA, files, a.no_repo)
+    rc, err, out, mode, tokens = call(prompt + img_note, effort, SCHEMA, files, a.no_repo, images=imgs)
     secs = time.time() - t0
     if rc == 124:
         print(f'✗ тайм-аут — Sol не відповів; хвіст: {err[-200:]}; пропусти, запиши в самері'); return 7
@@ -655,7 +684,7 @@ def selftest(_a):
             os.environ['FAKE_MODE'] = mode
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True, evidence=None, no_evidence='selftest: підставний codex, заміру нема', own=None, no_own='selftest: підставний codex, картини нема'), **argv}))
+                code = run(argparse.Namespace(**{**dict(q='?', file=None, trigger=None, effort=None, konst=False, save=None, subject=None, no_repo=False, no_save=True, evidence=None, no_evidence='selftest: підставний codex, заміру нема', own=None, no_own='selftest: підставний codex, картини нема', image=None), **argv}))
             return code, buf.getvalue()
 
         def check(name, cond):
@@ -703,6 +732,15 @@ def selftest(_a):
         check('П10: картина пройшла — Sol її НЕ отримав, у звіті sha256', c == 0 and 'ДІАГНОЗ_АГЕНТА' not in sent_in and 'review.md' not in sent_in
               and any('sha256' in x.read_text() and 'Sol її не бачив' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))
         st0 = load_state(); st0['calls'].pop(); state_path().write_text(json.dumps(st0))   # стеля — для перевірок нижче
+        png = Path(td, 'shot.png'); png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 64)
+        c, o = go({'image': [str(png)]})
+        sent_in, args = Path(str(argsf) + '.in').read_text(), json.loads(argsf.read_text())
+        im = [x for x in args if x.startswith('--image=')]
+        check('SOL-IMG: кадр → codex exec --image=<копія 1.png> до «-» · Sol просять назвати, що бачить', c == 0 and len(im) == 1 and im[0].endswith('/1.png')
+              and args.index(im[0]) < args.index('-') and 'shot.png' in sent_in and 'що на ньому бачиш' in sent_in)
+        st0 = load_state(); st0['calls'].pop(); state_path().write_text(json.dumps(st0))
+        dimg = ddir / 'face.png'; dimg.write_bytes(b'x')
+        check('SOL-IMG: кадр з data/ · не кадр · нема файла → вхід не відправлено (2)', go({'image': [str(dimg)]})[0] == 2 and go({'image': [str(good)]})[0] == 2 and go({'image': [str(png) + 'x']})[0] == 2)
         pk = pack('?', [str(good), str(meas)], None, pointers=True, inline={str(meas)})
         check('ізоляція: замір — текстом, --file — вказівником', 'круглість 0,68' in pk and f'- {good}' in pk and 'рядок 3' not in pk)
         w = iso_wrap(codex_cmd('medium', Path('/var/tmp/o'), Path('/home/user/X'), None, tools=True), Path('/var/tmp/h'))
@@ -795,6 +833,7 @@ def main():
     ow = r.add_mutually_exclusive_group()
     ow.add_argument('--own', metavar='ФАЙЛ', help='своя картина до Sol: рядок «Своя картина · ДД.ММ» + діагноз ≥ 300 знаків; Sol файл не отримує, у звіт — sha256')
     ow.add_argument('--no-own', metavar='ЧОМУ', help=f'чому своєї картини нема (≥ {NO_EVIDENCE_MIN} знаків) — у звіт і reviews/INDEX.md')
+    r.add_argument('--image', action='append', metavar='КАДР', help='кадр у запит Sol (codex exec --image): png/jpg/webp/gif ≤ 10 МБ, ≤ 6, не з data/ · sources/; у звіт — sha256')
     r.add_argument('--trigger', choices=['T1', 'T2', 'T5']); r.add_argument('--effort', choices=['low', 'medium', 'high'])
     r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — понад стелю')
     r.add_argument('--save', metavar='РЕПО', help='звіт у <репо>/reviews/xreview + рядок reviews/INDEX.md (review_store.py)')

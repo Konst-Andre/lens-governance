@@ -13,6 +13,7 @@
 #          HC_INJECT=envx … selftest → ✗ (зуб (16): ✗ свіжого env_check ревізія не бачить) · HC_ENV=0 — вимкнути (16) · HC_ENV_TIMEOUT=<с> (20)
 #          HC_INJECT=kept … selftest → ✗ (зуб (17) REV-6: мертвий якір «Свідомо лишено» не бачить)
 #          HC_INJECT=branch … selftest → ✗ (зуб (18) BR-1: влитих гілок на origin не бачить) · HC_BRANCH=0 — вимкнути (18)
+#          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
 import glob, json, os, re, subprocess, sys, tempfile, time
 
@@ -472,6 +473,14 @@ def check_repo(repo, now=None):
         btxt = ' '.join(os.path.basename(p) + ' ' + open(p, encoding='utf-8', errors='replace').read().split('\n## ', 1)[0] for p in briefs)   # назва + шапка
         live_md = {p: open(p, encoding='utf-8', errors='replace').read().splitlines() for p in glob.glob(os.path.join(repo, '**', '*.md'), recursive=True)
                    if not re.search(r'/(archive|node_modules|journal)/', p) and 'INDEX' not in os.path.basename(p) and 'JOURNAL' not in os.path.basename(p).upper()}
+        # (8в-б) пункт ЯДРА, чиє рішення живе в репо продукту (QR CC-25, 20.12.2026: `FIND-1` — черга ядра, а ескізи, план, вирок Sol — у QR-Lens;
+        #      ядро рахувало лише свої файли й мовчало). Ядро → ще й живі .md репо продуктів сесії поруч (session_repos теки ядра). Зуб: HC_INJECT=spreadx.
+        if is_kernel and os.environ.get('HC_INJECT') != 'spreadx':
+            for sib in session_repos(os.path.dirname(repo)):
+                if os.path.realpath(sib) == os.path.realpath(repo): continue
+                for p in glob.glob(os.path.join(sib, '**', '*.md'), recursive=True):
+                    if not re.search(r'/(archive|node_modules|journal)/', p) and 'INDEX' not in os.path.basename(p) and 'JOURNAL' not in os.path.basename(p).upper():
+                        live_md[p] = open(p, encoding='utf-8', errors='replace').read().splitlines()
         cand = []
         for i in ids:
             n = sum(1 for p in sums if re.search(r'(?<![\w-])' + re.escape(i) + r'(?![\w.])', open(p, encoding='utf-8', errors='replace').read()))
@@ -483,7 +492,7 @@ def check_repo(repo, now=None):
             rx = re.compile(r'(?<![\w-])' + re.escape(i) + r'(?![\w.])'); sp = []
             for p in live_md:
                 ch = sum(len(l) for l in live_md[p] if rx.search(l))
-                if ch >= SPREAD_CH: sp.append(os.path.basename(p))
+                if ch >= SPREAD_CH: sp.append(os.path.basename(p) if p.startswith(repo + os.sep) else os.path.relpath(p, os.path.dirname(repo)).split(os.sep)[0] + ':' + os.path.basename(p))
             why = ([f'{n} самері'] if n >= N_BRIEF else []) + ([f'рішення в {len(sp)} файлах: ' + ', '.join(sp[:4]) + (f' +{len(sp) - 4}' if len(sp) > 4 else '')] if len(sp) >= SPREAD_N else [])
             if why: cand.append((len(sp), f'{i} (' + ' · '.join(why) + ')'))
         cand = [c for _, c in sorted(cand, key=lambda x: -x[0])]
@@ -1145,6 +1154,11 @@ def selftest():
     good_nl = '# S\n## §0 ВІДКРИТЕ\n- далі `docs/CHERGA.md`; правила — CLAUDE.md\n## §6 Стартове\n```text\nСтарт: docs/CHERGA.md → docs/summary/P_SUMMARY_2026-10-18.md\n```\n'
     good = '# S\n## §0 ВІДКРИТЕ\n- далі `lens/A.md` §0 «Коротко»; правила — CLAUDE.md\n## §6 Стартове\n```text\nСтарт: lens/A.md → sessions/P_session_summary_X.md\n```\n'
     os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_T'
+    def sib(r, live=True):   # (8в-б): репо продукту поруч з ядром — тека тієї ж теки, з sessions/ (session_repos)
+        q = os.path.join(os.path.dirname(r), 'QRx'); os.makedirs(os.path.join(q, 'lens')); os.makedirs(os.path.join(q, '.git'))
+        if live: os.makedirs(os.path.join(q, 'sessions'))
+        open(os.path.join(q, 'lens/PLAN_k.md'), 'w').write('KR-1 план: ' + 'п' * 420 + '\n'); open(os.path.join(q, 'lens/sketch.md'), 'w').write('KR-1 ескіз: ' + 'е' * 420 + '\n')
+        return r
     cases = [
         ('усе гаразд → тиша (лише ✓/ⓘ)', mk(good), None),
         ('самері без стартового → ✗', mk(good.split('## §6')[0]), 'стартове повідомлення нема'),
@@ -1171,6 +1185,8 @@ def selftest():
         ('чужий бриф лише згадує id у тілі → ⚠ «кандидат» усе одно', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще', 'lens/AE-Y_brief.md': '# Y\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n- далі AE-X\n'}), 'кандидат у бриф'),
         ('рішення пункту в 3 живих файлах без брифу → ⚠ «розсипане» (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | ' + 'р' * 420 + ' | 01.10 | x |\n', 'lens/A_notes.md': 'SP-1: ' + 'ш' * 420 + '\n', 'lens/MASTER.md': 'SP-1 вирок: ' + 'в' * 420 + '\n'}), 'рішення в 3 файлах'),
         ('той самий розсип із «бриф не треба» → тиша (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | бриф не треба: ' + 'р' * 420 + ' | 01.10 | x |\n', 'lens/A_notes.md': 'SP-1: ' + 'ш' * 420 + '\n', 'lens/MASTER.md': 'SP-1 вирок: ' + 'в' * 420 + '\n'}), '!рішення в'),
+        ('(8в-б) пункт ядра: рішення в 2 файлах продукту сесії + черга ядра → ⚠ «розсипане» (QR CC-25, FIND-1)', sib(mk(good, {'kernel/K_CHERGA.md': '## Відкрите\n| `KR-1` | ' + 'р' * 420 + ' | 01.10 | x |\n'})), 'рішення в 3 файлах'),
+        ('(8в-б) те саме, продукт не в сесії (нема sessions/) → тиша', sib(mk(good, {'kernel/K_CHERGA.md': '## Відкрите\n| `KR-1` | ' + 'р' * 420 + ' | 01.10 | x |\n'}), live=False), '!рішення в'),
         ('голі вказівники в 5 файлах → тиша (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | пункт | 01.10 | x |\n', **{f'lens/N{k}.md': 'див. SP-1\n' for k in range(5)}}), '!рішення в'),
         ('розсип в archive/ не рахується (8в)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `SP-1` | ' + 'р' * 420 + ' | 01.10 | x |\n', 'archive/A.md': 'SP-1: ' + 'ш' * 420 + '\n', 'archive/B.md': 'SP-1: ' + 'в' * 420 + '\n'}), '!рішення в'),
         ('бриф з id у назві → без «кандидат»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще', 'lens/AE-X_brief.md': '# X\n## §0 Коротко\n- **Стан:** a\n- **Далі:** b\n- **Чекає Konst:** c\n'}), '!кандидат у бриф'),
