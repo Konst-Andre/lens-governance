@@ -11,7 +11,7 @@
  "ctx_watch.py selftest": 53,
  "deadlines.py selftest": 11,
  "device_frames.py selftest": 20,
- "doc_drift.py selftest": 13,
+ "doc_drift.py selftest": 33,
  "doc_health.py selftest": 84,
  "doc_prune.py selftest": 16,
  "env-remind.sh selftest": 10,

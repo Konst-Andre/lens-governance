@@ -473,6 +473,10 @@ def check_repo(repo, now=None):
                 if dv: L.append(dv)
             except Exception as e: L.append(('ⓘ', f'звірка описів Haiku: не перевірено ({type(e).__name__})'))
         elif code: L.append(('✓', f'описи змін сесії оновлено (код: {len(code)} файлів)'))
+        try:   # FIND-1 (в), 20.12: нові файли ядра ⟂ рядки дверей — Haiku фоном, кеш за повним запитом (`doc_drift.doors_auto`); лише ядро; збій ревізію не валить
+            import doc_drift; dv = doc_drift.doors_auto(repo)
+            if dv: L.append(dv)
+        except Exception as e: L.append(('ⓘ', f'звірка дверей Haiku: не перевірено ({type(e).__name__})'))
     # (8) кандидат у бриф (BRIEF-1, розширення 10.10): id відкритої черги згадано в самері ≥ N_BRIEF різних сесій, а брифу / плану з цим id нема.
     #     BRIEF-2 5б–5в (AE S94, заміри на AE): поріг 3 → 2 (= шаблон); id з літерами (`AE-PORT`) раніше були невидимі; «бриф є» = id у назві
     #     файлу брифу / плану або в його шапці (до першого `## `), а не будь-яка згадка — бриф AE-PORT згадував AE-T · D3 · E2 · POL і глушив усі.
