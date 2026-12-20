@@ -17,6 +17,7 @@ import json, os, re, shlex, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handoff_check as hc
 
+DOOR_LINE_MAX = 2500   # FIND-1 (в) живий прогін 20.12: рядок дверей 4337 знаків, при зрізі 900 модель "не бачила" сторож lint у тіні → хибне «неповний»
 MODEL, EFFORT, MAX = 'haiku', 'medium', 25   # medium — замовчування Haiku; звірка — судження, не механіка (Konst 24.11: «low обрізав їй міркування»)
 VERDICTS = ('суперечить', 'застаріло', 'ок', 'не стосується')
 
@@ -186,7 +187,7 @@ def door_lines(repo, f):
         fp = os.path.join(repo, d)
         if not os.path.isfile(fp): continue
         for i, ln in enumerate(open(fp, encoding='utf-8', errors='replace').read().split('\n'), 1):
-            if f in ln or (len(bn) == 1 and len(b) >= 6 and re.search(r'(?<![\w.-])' + re.escape(b) + r'(?![\w-])', ln)): out.append((d, i, ln[:900]))
+            if f in ln or (len(bn) == 1 and len(b) >= 6 and re.search(r'(?<![\w.-])' + re.escape(b) + r'(?![\w-])', ln)): out.append((d, i, ln[:DOOR_LINE_MAX]))
     return out
 
 def head_of(repo, f, n=30):
