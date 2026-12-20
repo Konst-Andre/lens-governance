@@ -291,6 +291,11 @@
           for (t7 = 0; t7 < T7; t7++) { var f7 = T7 === 1 ? 1 : t7 / (T7 - 1);
             tiers.push({ ty: top7 + t7 * th * 0.78 - (t7 ? th * 0.1 : 0), by: top7 + t7 * th * 0.78 + th, w: W7 * (vb7.w0 + (vb7.w1 * (sym7 ? 0.86 : 1) - vb7.w0) * f7) * (l.form === 'branch' && !sym7 ? 1 + (rn7(t7) - 0.5) * 0.1 : 1),
               sk: sym7 ? 0 : (rn7(t7 + 9) - 0.5) * 0.06 * W7, k: vb7.paws[t7] || 3, i: t7 }); }
+          var edgeY7 = function (tr, hx) {   // y бічного контуру sym-ярусу, де його півширина = hx (бісекція t кубічної Безьє — практика cubic-bezier таймінгу браузерів): верх нитки — на контурі, не над ним (Konst 20.12 CC-26: «сірник»)
+            var w2 = tr.w / 2, hT = tr.by - tr.ty, Ly = tr.by + vb7.droop * hT * 0.5, b3 = function (a, b, c, d, t) { var u = 1 - t; return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d; };
+            var lo = 0, hi = 1, k, t, x;
+            for (k = 0; k < 30; k++) { t = (lo + hi) / 2; x = b3(0, w2 * 0.3, w2 * 0.98, w2, t); if (x < hx) lo = t; else hi = t; }
+            return Math.min(b3(tr.ty, tr.ty + hT * 0.45, tr.by - hT * 0.42, Ly, hi), tr.by - 0.5); };
           var tierD = function (tr) { var w2 = tr.w / 2, hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1), dl = sym7 ? dr : dr * (0.85 + 0.3 * rn7(tr.i + 3)), drr = sym7 ? dr : dr * (0.85 + 0.3 * rn7(tr.i + 5));
             var Lx = cx - w2 + tr.sk, Rx = cx + w2 + tr.sk, Ly = tr.by + dl, Ry = tr.by + drr, tx = cx + tr.sk * 0.3;
             var d7 = 'M' + n(tx) + ' ' + n(tr.ty) + (sym7 ? 'C' + n(tx - w2 * 0.3) + ' ' + n(tr.ty + hT * 0.45) + ' ' + n(Lx + w2 * 0.02) + ' ' + n(tr.by - hT * 0.42) + ' ' + n(Lx) + ' ' + n(Ly)   // sym: опуклий бік, кінець лапи — без хвоста
@@ -335,11 +340,11 @@
                 var lim9 = r - 4.5;   // перед нижчим ярусом — можна; поза лінзою — кулька сунеться вздовж краю ярусу всередину
                 if (Math.hypot(tx9 - cx, by9 - cy) > lim9) { if (Math.abs(by9 - cy) >= lim9) return; tx9 = cx + sg * Math.sqrt(lim9 * lim9 - (by9 - cy) * (by9 - cy)); ty9 = tr.by - 0.9; }
                 if (Math.abs(tx9 - cx) < tr.w * 0.18) return;
-                thr.push([tx9, tr.ty + hT * 0.55, by9, ti]); bp.push([tx9, by9]);   /* нитка — з тіла ярусу, під ним (Konst 20.12 CC-26: «висять у просторі, не торкаються ярусу» — край між лапами вищий за tr.by) */
+                thr.push([tx9, l.thrInject ? tr.ty + hT * 0.3 : sym7 ? (function () { var ey = edgeY7(tr, Math.min(Math.abs(tx9 - cx - tr.sk) + 2.5, tr.w / 2 * 0.9)), vy = tr.by - Math.max(1.5 * 1.67, 0.11 * hT); return Math.max(ey + 0.3, Math.min(ey + 1.2, vy - 0.8)); })() :   /* між контуром і виїмкою між лапами — у тілі ярусу */ tr.by - hT * 0.15, by9, ti]); bp.push([tx9, by9]);   /* нитка — з тіла ярусу, під ним (Konst 20.12 CC-26: «висять у просторі, не торкаються ярусу» — край між лапами вищий за tr.by) */
                 // ornTiers 3, з гірляндою (auto) — ті самі тони рефа, насиченість −25 % (OKLab C .17→.13): kit-тони темніли в бурий (кадр v5.1, 20.12)
                 if (l.ornTiers === 3 || l.ornTiers === 'up') { var ci = (ti - (T7 - 3) + (sg > 0 ? 1 : 0)) % 3; bc.push(refB ? REFB[ci] : l.balls === 'kit' ? mix(kt7.col[ci % kt7.col.length], '#0E2A2A', 0.3) : mix(REFB[ci], '#8E9CA2', 0.25)); brs.push((2.1 + 0.35 * (ti - (T7 - 3))) * 1.67 / 2); }
                 else { bc.push(k9 ? kt7.col[0] : '#FFCF80'); brs.push(0); } }); }); }
-          var thrS = {}; thr.forEach(function (t9) { thrS[t9[3]] = (thrS[t9[3]] || '') + '<path d="M' + n(t9[0]) + ' ' + n(t9[1]) + 'L' + n(t9[0]) + ' ' + n(t9[2] - 1.4) + '" stroke="' + col.star + '" stroke-width=".45" opacity=".85"/>'; });
+          var thrS = {}; thr.forEach(function (t9) { thrS[t9[3]] = (thrS[t9[3]] || '') + '<path d="M' + n(t9[0]) + ' ' + n(t9[1]) + 'L' + n(t9[0]) + ' ' + n(t9[2] - 1.4) + '" stroke="' + (l.thrCol || col.star) + '" stroke-width=".45" opacity="' + (l.thrCol ? 1 : 0.85) + '"/>'; });   /* thrCol — колір-мітка для судді ниток (sheet.py); thrInject — зуб: старий верх нитки */
           t7s = t7s.replace(/<!--thr(\d+)-->/g, function (m0, i0) { return thrS[i0] || ''; });
           bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' || l.orn === 'hang' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' || l.orn === 'hang' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = brs[i8] || 2.25 * 1.67 / 2;
             t7s += '<circle cx="' + n(bx) + '" cy="' + n(byy) + '" r="' + n(br) + '" fill="' + c8 + '"/><circle cx="' + n(bx - br * 0.35) + '" cy="' + n(byy - br * 0.35) + '" r="' + n(br * 0.32) + '" fill="#fff" opacity=".7"/>'; });
