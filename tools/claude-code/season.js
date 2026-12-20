@@ -326,7 +326,7 @@
           if (l.orn === 'hang') {   // v4.2 (Konst v12: «прикраси звисають на краях ярусів, не торкаються нижнього, пропорційно — як ялинка тримає в руках»): кулька на нитці
             // з кінчика лапи; яруси — нижній і через один вище, по парі симетрично; кулька висить перед нижчим ярусом; поза лінзою — не малюється
             bc = []; bp = [];
-            [T7 - 1, T7 - 3].forEach(function (ti, k9) { if (ti < 0) return; var tr = tiers[ti], hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1);
+            (l.ornTiers === 1 ? [T7 - 1] : [T7 - 1, T7 - 3]).forEach(function (ti, k9) { if (ti < 0) return; /* ornTiers: 1 — лише нижній ярус (Sol 20.12 №3) */ var tr = tiers[ti], hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1);
               [-1, 1].forEach(function (sg) { var tx9 = cx + tr.sk + sg * (tr.w / 2 - 1.8), ty9 = tr.by - 0.9, by9 = tr.by + dr + 1.7 + 2.25 * 1.67 / 2, lo = tiers[ti + 1], free = true;
                 if (lo) { var hl = (lo.w / 2) * Math.max(0, Math.min(1, (by9 - lo.ty) / (lo.by - lo.ty))); free = Math.abs(tx9 - cx - lo.sk) > hl + 2.25 * 1.67 / 2 + 0.4; }
                 var lim9 = r - 4.5;   // перед нижчим ярусом — можна; поза лінзою — кулька сунеться вздовж краю ярусу всередину
