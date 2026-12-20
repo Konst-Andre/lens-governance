@@ -8,7 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
-     tree     {form: qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
+     tree     {form: branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -265,6 +265,49 @@
         // cell: square · soft · dot; eye: none · heart (одне око в серці середнього ярусу) · top (верхівка — QR-око замість зірки); star: star · none (з шапкою чи інеєм на
         // верхівці ховається — Sol №4); deco: balls (кульки рівно по нижньому ряду ярусу через модуль) · swag (нитка-провис через ярус, вогники на рівних кроках) · none;
         // snow 0|1 — сніг на верхніх гранях. Глибина — темніший тон усередині, край світлий (не дірки). Кульки беруть набір гірлянди, якщо вона є (Sol №5)
+        if ((l.form || '').indexOf('branch') === 0) {   // v4 (Konst 20.12 про v3: «тетріс; хочу живу пухнасту ялинку в мініатюрі, QR — лише імітація»; референси QR-Lens:lens/shots/QRL-27_zima/konst/icon/ref_tree2_*):
+          // суцільна крона з кривих (яруси перекриваються, край звисає лапами), від м'яти гліфа згори до бірюзи внизу; QR — один Г-штрих і крапка в третьому ярусі збоку від осі;
+          // зірка 5-кінцева (ховається під шапкою чи інеєм — та сама умова, що в fir, Sol №3); кульки — 2–3 асиметрично на нижніх ярусах, набір гірлянди.
+          // Мінімуми на 60 px (Sol з кадрами, 20.12; вага штриха ≈ Tabler christmas-tree 24×24 stroke 2): шийки й стовбур ≥ 2 px, виїмки ≥ 1,5 px, штрих QR ≥ 1,25 px → ×1,67 у 100-одиницях.
+          // branch — «Лісова» (4 нерівні яруси) · branch-fluffy — «Пухнаста» (3 ширші округлі) · branch-frost — «Морозна» (4 стрункі, відблиск на нижній лапі, 2 золоті кульки)
+          var vb7 = l.form === 'branch-fluffy' ? { T: 3, w0: 0.5, w1: 1.0, paws: [2, 3, 3], droop: 0.12, slim: 1 } : l.form === 'branch-frost' ? { T: 4, w0: 0.34, w1: 0.82, paws: [2, 2, 3, 3], droop: 0.08, slim: 0.86 }
+            : { T: 4, w0: 0.38, w1: 0.95, paws: [2, 2, 3, 3], droop: 0.1, slim: 1 };
+          var hh7 = hash(l.seed == null ? seed : l.seed, 'tree7', li), rn7 = function (i) { return ((Math.imul(hh7 ^ Math.imul(i + 1, 2654435761), 1597334677) >>> 0) % 1000) / 1000; };
+          var busy7 = (o.layers || []).some(function (q) { var at = q.at == null ? -90 : q.at;
+            return (q.kind === 'hat' && Math.abs(((at + 450) % 360) - 270) < 50) || (q.kind === 'snowcap' && (q.from == null ? 200 : q.from) < 270 && (q.to == null ? 340 : q.to) > 270); });
+          var st7 = !busy7 && (l.star || 'star') === 'star', W7 = gl * 2.25 * vb7.slim, Htot = gl * 2.55, starH = st7 ? 0.16 * Htot : 0, trH = 0.09 * Htot;
+          var top7 = cy - Htot / 2 + starH, bot7 = cy + Htot / 2 - trH, span = bot7 - top7, T7 = vb7.T, th = span / (T7 * 0.78 + 0.22);   // ярус — th, перекриття 22 %
+          var tiers = [], t7;
+          for (t7 = 0; t7 < T7; t7++) { var f7 = T7 === 1 ? 1 : t7 / (T7 - 1);
+            tiers.push({ ty: top7 + t7 * th * 0.78 - (t7 ? th * 0.1 : 0), by: top7 + t7 * th * 0.78 + th, w: W7 * (vb7.w0 + (vb7.w1 - vb7.w0) * f7) * (l.form === 'branch' ? 1 + (rn7(t7) - 0.5) * 0.1 : 1),
+              sk: (rn7(t7 + 9) - 0.5) * 0.06 * W7, k: vb7.paws[t7] || 3, i: t7 }); }
+          var tierD = function (tr) { var w2 = tr.w / 2, hT = tr.by - tr.ty, dr = vb7.droop * hT, dl = dr * (0.85 + 0.3 * rn7(tr.i + 3)), drr = dr * (0.85 + 0.3 * rn7(tr.i + 5));
+            var Lx = cx - w2 + tr.sk, Rx = cx + w2 + tr.sk, Ly = tr.by + dl, Ry = tr.by + drr, tx = cx + tr.sk * 0.3;
+            var d7 = 'M' + n(tx) + ' ' + n(tr.ty) + 'C' + n(tx - w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(Lx + w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(Lx) + ' ' + n(Ly);
+            var K7 = tr.k, a7, xs = [], px7 = Lx;
+            for (a7 = 1; a7 < K7; a7++) xs.push(Lx + (Rx - Lx) * a7 / K7 + (rn7(tr.i * 7 + a7) - 0.5) * 0.08 * tr.w);
+            xs.push(Rx);
+            xs.forEach(function (x8, j8) { var y8 = j8 === xs.length - 1 ? Ry : tr.by + dr * 0.55, vy = tr.by - Math.max(1.5 * 1.67, 0.11 * hT), mx = (px7 + x8) / 2;   // виїмка між лапами ≥ 1,5 px
+              d7 += 'Q' + n(px7 + (x8 - px7) * 0.2) + ' ' + n(vy) + ' ' + n(mx) + ' ' + n(vy + 0.4) + 'Q' + n(x8 - (x8 - px7) * 0.12) + ' ' + n(y8 + 0.6) + ' ' + n(x8) + ' ' + n(y8); px7 = x8; });
+            return d7 + 'C' + n(Rx - w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(tx + w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(tx) + ' ' + n(tr.ty) + 'Z'; };
+          extra += '<linearGradient id="tv7" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(top7) + '" x2="0" y2="' + n(bot7) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
+          var dk7 = mix(col.ring[2], '#0B2A26', 0.55), trW = Math.max(2 * 1.67, W7 * 0.11), t7s = '';
+          t7s += '<rect x="' + n(cx - trW / 2) + '" y="' + n(bot7 - th * 0.15) + '" width="' + n(trW) + '" height="' + n(trH + th * 0.15) + '" rx="' + n(trW * 0.3) + '" fill="' + dk7 + '"/>';
+          for (t7 = T7 - 1; t7 >= 0; t7--) { var dd = tierD(tiers[t7]);
+            if (t7 < T7 - 1) t7s += '<path d="' + dd + '" fill="#06201C" opacity=".22" transform="translate(0 ' + n(0.7 * 1.67) + ')" filter="url(#sblur)"/>';   // тінь ярусу на нижній — пухнастість без дірок
+            t7s += '<path d="' + dd + '" fill="url(#tv7)"/>'; }
+          var t3 = tiers[Math.min(2, T7 - 1)], qx = cx + (rn7(41) < 0.5 ? -1 : 1) * t3.w * 0.16, qy = t3.ty + (t3.by - t3.ty) * 0.58, qs = 4 * 1.67 / 2, sw7 = 1.25 * 1.67;   // QR-натяк 4×4 px
+          [[0, 0], [0, 1], [1, 1], [2, -0.2]].forEach(function (mq) { var u7 = sw7 * 1.15; t7s += '<rect x="' + n(qx - qs + mq[0] * u7 * 1.25) + '" y="' + n(qy - qs + mq[1] * u7 * 1.25) + '" width="' + n(u7) + '" height="' + n(u7) + '" rx="' + n(u7 * 0.28) + '" fill="' + col.dot + '" opacity=".9"/>'; });   // QR-натяк: три модулі кутом + один осторонь (не буква)
+          if (l.form === 'branch-frost') { var lt = tiers[T7 - 1]; t7s += '<path d="M' + n(cx - lt.w * 0.42) + ' ' + n(lt.by - 0.6) + 'Q' + n(cx - lt.w * 0.3) + ' ' + n(lt.by - 2.6) + ' ' + n(cx - lt.w * 0.12) + ' ' + n(lt.by - 1.8) + '" fill="none" stroke="' + col.dot + '" stroke-width="' + n(1.25 * 1.67 * 0.7) + '" stroke-linecap="round" opacity=".55"/>'; }
+          var kt7 = KITS[l.kit || ((o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0] || {}).kit || 'own'] || KITS.own;
+          var bc = l.form === 'branch-frost' ? ['#FFCF80', '#FFCF80'] : l.form === 'branch-fluffy' ? ['#FFCF80', kt7.col[0], '#FFCF80'] : ['#FFCF80', kt7.col[0]];
+          var bp = l.form === 'branch-fluffy' ? [[T7 - 1, -0.3], [T7 - 2, 0.28], [T7 - 1, 0.36]] : [[T7 - 1, 0.3], [T7 - 2, -0.26]];
+          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = cx + tr.sk + q8[1] * tr.w, byy = tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
+            t7s += '<circle cx="' + n(bx) + '" cy="' + n(byy) + '" r="' + n(br) + '" fill="' + c8 + '"/><circle cx="' + n(bx - br * 0.35) + '" cy="' + n(byy - br * 0.35) + '" r="' + n(br * 0.32) + '" fill="#fff" opacity=".7"/>'; });
+          if (st7) { var sy7 = top7 - starH * 0.42, R17 = 4.5 * 1.67 / 2, R27 = R17 * 0.45, sp7 = '', a9;
+            for (a9 = 0; a9 < 10; a9++) { var an9 = -Math.PI / 2 + a9 * Math.PI / 5, rq9 = a9 % 2 ? R27 : R17; sp7 += (a9 ? 'L' : 'M') + n(cx + rq9 * Math.cos(an9)) + ' ' + n(sy7 + rq9 * Math.sin(an9)); }
+            t7s += '<circle cx="' + n(cx) + '" cy="' + n(sy7) + '" r="' + n(R17 * 1.3) + '" fill="' + col.star + '" opacity=".28" filter="url(#sglow)"/><path d="' + sp7 + 'Z" fill="' + col.star + '" stroke="' + col.star + '" stroke-width=".9" stroke-linejoin="round"/>'; }
+          tree.push(t7s); return; }
         if ((l.form || '').indexOf('qr') === 0) {   // v3 (Konst 20.12 про v2: «не закохався; у референсах гарніше — по квадратах»): QR-фактура в силуеті — модулі різного розміру
           // (дрібні + злиті блоки 2×2, як дані живого QR — «шум», USPTO 9098784), чіткий схил, одне око вбудоване в крону (не по кутах — «двигуни»), блок-стовбур, кольорові модулі-кульки
           // на сталих місцях; qr — класичний схил · qr-slim — стрункий · qr-wide — широкий. Візерунок — від seed шару (інший seed — інший «код», та сама ялинка)
