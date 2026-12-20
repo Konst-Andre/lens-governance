@@ -8,7 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
-     tree     {form: branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
+     tree     {form: branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips (кульки на кінчиках лап), trunk: wood} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -193,15 +193,15 @@
         var rev = mode === 'rim';   // rim: намотка йде від дальнього краю муфти до лінзи — дріт сходить з ближнього (вищого) краю, з того ж боку, де витки (Konst v7: «заходить знизу, а намотка зверху»)
         if (mode !== 'ring') for (j = 0; j <= 120; j++) { var u = j / 120, th = Math.PI * 2 * tw * u - Math.PI / 2; seg.push({ p: H(s0 + span * (rev ? 1 - u : u) + 0.3 * R * Math.sin(th), R * Math.cos(th)), f: Math.sin(th) > 0 }); }   // нахил витка q = 0,3 — петлі, а не синусоїда (Sol v6 №3)
         if (mode === 'weave' || mode === 'ring') {   // виток навколо обідка-тора: φ — кут на обідку, θ — фаза (продовжує фазу спіралі ручки); перед — над обідком, зад — під лупою
-          var Rr = 4.5, f0 = mode === 'ring' ? adeg : adeg + 14, f1 = mode === 'ring' ? adeg + 360 : adeg + 14 + (l.arc == null ? 150 : l.arc);
-          var wt = (l.rturns == null ? (mode === 'ring' ? 9 : 3.5) : l.rturns), M2 = mode === 'ring' ? 400 : 240, rs = [], ph0 = mode === 'ring' ? -Math.PI / 2 : 0;
+          var Rr = mode === 'ring' ? 2 + 0.9 : 4.5, f0 = mode === 'ring' ? adeg : adeg + 14, f1 = mode === 'ring' ? adeg + 360 : adeg + 14 + (l.arc == null ? 150 : l.arc);
+          var wt = (l.rturns == null ? (mode === 'ring' ? 16 : 3.5) : l.rturns), M2 = mode === 'ring' ? 400 : 240, rs = [], ph0 = mode === 'ring' ? -Math.PI / 2 : 0;
           for (j = 0; j <= M2; j++) { var uu = j / M2, ph = f0 + (f1 - f0) * uu, tt = ph0 + Math.PI * 2 * wt * uu; rs.push({ p: P(ph, r + Rr * Math.cos(tt)), f: Math.sin(tt) > 0 }); }
           seg = mode === 'weave' ? seg.reverse().concat(rs) : rs;
         }
         var sp2 = split(seg);
-        under.push((mode === 'weave' || mode === 'ring' ? '<g clip-path="url(#sring)">' : '<g>') + sp2.back.map(function (gg) { return wire(path(gg.pts), 0.85); }).join('') + '</g>');   // зад витка на обідку — лише поза склом (крізь скло не просвічує, Sol v5 №5)
+        under.push((mode === 'ring' ? '<g clip-path="url(#sringo)">' : mode === 'weave' ? '<g clip-path="url(#sring)">' : '<g>') + sp2.back.map(function (gg) { return wire(path(gg.pts), 0.85); }).join('') + '</g>');   // зад витка на обідку — лише поза склом (крізь скло не просвічує, Sol v5 №5)
         g += sp2.front.map(function (gg) { return wireTop(gg.pts); }).join('');
-        if (mode !== 'ring') g += band(s0);
+        g += band(s0);   // ring v5.2: кінці обруча закріплено на муфті, як у rim · wrap (вінок — «secure the ends», hgtv · hometalk, 20.12.2026)
         var Bend = H(rev ? s0 : s0 + span, R);   // кінець спіралі — нижній край ручки (rim — біля лінзи, вище)
         var hung = null;
         if (mode === 'rim') { var A = P(l.at == null ? 118 : l.at, r), ch = Math.hypot(A[0] - Bend[0], A[1] - Bend[1]), Lr = ch * (1 + (l.sag == null ? 0.32 : l.sag / 100)), cnt = Math.max(1, Math.min(nl, Math.floor(Lr / (7 * m)) - 1)), ld = [], dp;
@@ -215,14 +215,22 @@
             if (e[1] + 6 * m > 95) return;
             g += wire('M' + pt(q) + 'L' + pt(e)); cand.push(e); });
           g += band(s0 + span); }
-        if (mode === 'weave' || mode === 'ring') sp2.front.forEach(function (gg) { var q = gg.pts.reduce(function (b2, p3) { return Math.hypot(p3[0] - cx, p3[1] - cy) > Math.hypot(b2[0] - cx, b2[1] - cy) ? p3 : b2; }, gg.pts[0]), an2 = Math.atan2(q[1] - cy, q[0] - cx);
+        if (mode === 'ring') sp2.front.forEach(function (gg) { var q = gg.pts.reduce(function (b2, p3) { return Math.hypot(p3[0] - cx, p3[1] - cy) > Math.hypot(b2[0] - cx, b2[1] - cy) ? p3 : b2; }, gg.pts[0]), an2 = Math.atan2(q[1] - cy, q[0] - cx);
+          if (Math.sin(an2) <= -0.2) return;   // ring v5.2 ≡ wrap v5.1: лампа на підвісі з найдальшої точки витка; підвіс росте, доки лампа не зійде з обідка й ручки
+          var dr = 0.7 * m, e = [q[0], q[1] + dr], onRim = function (y) { return Math.hypot(q[0] - cx, y - cy) < r + 2 + 2.6 * m; };
+          while (dr < 7 * m && (onRim(q[1] + dr + 3 * m) || onHandle(q[0], q[1] + dr + 3 * m, 2.6 * m))) { dr += 0.5 * m; e = [q[0], q[1] + dr]; }
+          if (e[1] + 6 * m > 95 || onRim(e[1] + 3 * m) || onHandle(q[0], e[1] + 3 * m, 2.6 * m)) return;
+          cand.push({ q: q, e: e }); });
+        if (mode === 'weave') sp2.front.forEach(function (gg) { var q = gg.pts.reduce(function (b2, p3) { return Math.hypot(p3[0] - cx, p3[1] - cy) > Math.hypot(b2[0] - cx, b2[1] - cy) ? p3 : b2; }, gg.pts[0]), an2 = Math.atan2(q[1] - cy, q[0] - cx);
           if (Math.hypot(q[0] - cx, q[1] - cy) > r + 1 && Math.sin(an2) > -0.2) cand.push(q); });   // точка витка, найдальша від центру   // обідок: лише назовні, нижня половина й боки — лампа висить не в скло
         var DM = (mode === 'wrap' ? 4.4 : 7) * m, pick = [];
         if (hung) cand = hung.ld.map(function (li) { return hung.ps[li]; });
+        var stem = {};   // ring: підвіс — лише для обраної лампи
+        if (mode === 'ring') cand = cand.map(function (c2) { stem[n(c2.e[0]) + ',' + n(c2.e[1])] = c2.q; return c2.e; });
         cand.forEach(function (q) { if (pick.length < nl && capD(q) > hw + 0.5 && pick.every(function (p2) { return Math.hypot(q[0] - p2[0], q[1] - p2[1]) >= DM; })) pick.push(q); });
         var k2 = l.kit2 ? Math.round(pick.length * (l.mix == null ? 0.5 : l.mix)) : 0;   // частка другого набору — round(n·p) місць, рівно по дроту
         pick.forEach(function (q, ii) { spec.second.push(k2 > 0 && Math.floor((ii + 1) * k2 / pick.length) > Math.floor(ii * k2 / pick.length)); });
-        pick.forEach(function (q, ii) { g += lamp(q[0], q[1], ii, m, spec); });
+        pick.forEach(function (q, ii) { var sq = stem[n(q[0]) + ',' + n(q[1])]; if (sq) g += wire('M' + pt(sq) + 'L' + pt(q)); g += lamp(q[0], q[1], ii, m, spec); });
         top.push(g);
       } else if (kd === 'drift') {   // замет: waves — три хвилі · soft — дві пологі · hill — горб під ручкою (лупа «встромлена» в сніг); низ холодний — видно на білих шпалерах
         var st2 = l.style || 'waves', y = l.y == null ? 88 : l.y, am = l.amp == null ? 1 : l.amp, w2 = '', wv;
@@ -293,7 +301,7 @@
               d7 += 'Q' + n(px7 + (x8 - px7) * 0.2) + ' ' + n(vy) + ' ' + n(mx) + ' ' + n(vy + 0.4) + 'Q' + n(x8 - (x8 - px7) * 0.12) + ' ' + n(y8 + 0.6) + ' ' + n(x8) + ' ' + n(y8); px7 = x8; });
             return d7 + 'C' + n(Rx - w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(tx + w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(tx) + ' ' + n(tr.ty) + 'Z'; };
           extra += '<linearGradient id="tv7" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(top7) + '" x2="0" y2="' + n(bot7) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
-          var dk7 = mix(col.ring[2], '#0B2A26', 0.55), trW = Math.max(2 * 1.67, W7 * 0.11), t7s = '';
+          var dk7 = l.trunk === 'wood' ? mix('#7A5236', col.ring[2], 0.22) : mix(col.ring[2], '#0B2A26', 0.55), trW = Math.max(2 * 1.67, W7 * 0.11), t7s = '';
           t7s += '<rect x="' + n(cx - trW / 2) + '" y="' + n(bot7 - th * 0.15) + '" width="' + n(trW) + '" height="' + n(trH + th * 0.15) + '" rx="' + n(trW * 0.3) + '" fill="' + dk7 + '"/>';
           for (t7 = T7 - 1; t7 >= 0; t7--) { var dd = tierD(tiers[t7]);
             if (t7 < T7 - 1) t7s += '<path d="' + dd + '" fill="#06201C" opacity=".22" transform="translate(0 ' + n(0.7 * 1.67) + ')" filter="url(#sblur)"/>';   // тінь ярусу на нижній — пухнастість без дірок
@@ -304,7 +312,13 @@
           var kt7 = KITS[l.kit || ((o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0] || {}).kit || 'own'] || KITS.own;
           var bc = l.form === 'branch-frost' ? ['#FFCF80', '#FFCF80'] : l.form === 'branch-fluffy' ? ['#FFCF80', kt7.col[0], '#FFCF80'] : ['#FFCF80', kt7.col[0]];
           var bp = l.form === 'branch-fluffy' ? [[T7 - 1, -0.3], [T7 - 2, 0.28], [T7 - 1, 0.36]] : [[T7 - 1, 0.3], [T7 - 2, -0.26]];
-          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = cx + tr.sk + q8[1] * tr.w, byy = tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
+          if (l.orn === 'tips') {   // v4.1 (Konst v11: «зі смаком, не напхано… пропорційно, симетрично?»): кулька висить на кінчику лапи, як на справжній ялинці — трикутник:
+            // кінці нижнього ярусу + кінець ярусу через один вище з протилежного боку від QR-натяку; кольори — золото · набір · золото (непарне число, рима зі зіркою)
+            var tl = tiers[T7 - 1], tu = tiers[Math.max(0, T7 - 3)], sgq = rn7(41) < 0.5 ? 1 : -1, hTl = tl.by - tl.ty, hTu = tu.by - tu.ty;
+            bc = ['#FFCF80', kt7.col[0], '#FFCF80'];
+            bp = [[cx + tl.sk - 0.27 * tl.w, tl.by - 0.4], [cx + tl.sk + 0.27 * tl.w, tl.by - 0.4], [cx + tu.sk + sgq * 0.36 * tu.w, tu.by + vb7.droop * hTu * 0.55 + 1.5]]
+              .map(function (b9) { var dx9 = b9[0] - cx, dy9 = b9[1] - cy, d9 = Math.hypot(dx9, dy9), lim = r - 4.5; return d9 > lim ? [cx + dx9 * lim / d9, cy + dy9 * lim / d9] : b9; }); }   // кулька — лише в лінзі
+          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
             t7s += '<circle cx="' + n(bx) + '" cy="' + n(byy) + '" r="' + n(br) + '" fill="' + c8 + '"/><circle cx="' + n(bx - br * 0.35) + '" cy="' + n(byy - br * 0.35) + '" r="' + n(br * 0.32) + '" fill="#fff" opacity=".7"/>'; });
           if (st7) { var sy7 = top7 - starH * 0.42, R17 = 4.5 * 1.67 / 2, R27 = R17 * 0.45, sp7 = '', a9;
             for (a9 = 0; a9 < 10; a9++) { var an9 = -Math.PI / 2 + a9 * Math.PI / 5, rq9 = a9 % 2 ? R27 : R17; sp7 += (a9 ? 'L' : 'M') + n(cx + rq9 * Math.cos(an9)) + ' ' + n(sy7 + rq9 * Math.sin(an9)); }
@@ -413,6 +427,7 @@
       lin('shat', col.hat) + lin('sfur', col.fur, '0') + lin('ssnow', col.snow) + lin('sice', col.ice) +
       col.drift.map(function (c, i) { return lin('sdr' + i, c, '0'); }).join('') + lin('smoon', col.moon, '1', '1') + extra +
       '<clipPath id="sglass"><circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(r - 2.4) + '"/></clipPath>' +
+      '<clipPath id="sringo"><path clip-rule="evenodd" d="M-60 -60H160V160H-60Z M' + n(cx - r - 2) + ' ' + n(cy) + 'a' + n(r + 2) + ' ' + n(r + 2) + ' 0 1 0 ' + n(2 * (r + 2)) + ' 0a' + n(r + 2) + ' ' + n(r + 2) + ' 0 1 0 ' + n(-2 * (r + 2)) + ' 0Z"/></clipPath>' +   // ring: зад витка — лише за зовнішнім краєм обідка
       '<clipPath id="sring"><path clip-rule="evenodd" d="M-60 -60H160V160H-60Z M' + n(cx - r + 2) + ' ' + n(cy) + 'a' + n(r - 2) + ' ' + n(r - 2) + ' 0 1 0 ' + n(2 * (r - 2)) + ' 0a' + n(r - 2) + ' ' + n(r - 2) + ' 0 1 0 ' + n(-2 * (r - 2)) + ' 0Z"/></clipPath>' +
       '<clipPath id="sout"><path clip-rule="evenodd" d="M-60 -60H160V160H-60Z M' + n(cx - r - 4) + ' ' + n(cy) + 'a' + n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(2 * (r + 4)) + ' 0a' +
       n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(-2 * (r + 4)) + ' 0Z"/></clipPath></defs>';
