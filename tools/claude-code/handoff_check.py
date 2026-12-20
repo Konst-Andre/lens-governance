@@ -13,6 +13,7 @@
 #          HC_INJECT=envx … selftest → ✗ (зуб (16): ✗ свіжого env_check ревізія не бачить) · HC_ENV=0 — вимкнути (16) · HC_ENV_TIMEOUT=<с> (20)
 #          HC_INJECT=kept … selftest → ✗ (зуб (17) REV-6: мертвий якір «Свідомо лишено» не бачить)
 #          HC_INJECT=branch … selftest → ✗ (зуб (18) BR-1: влитих гілок на origin не бачить) · HC_BRANCH=0 — вимкнути (18)
+#          HC_INJECT=startptr … selftest → ✗ (зуб (13г) START-2: стартове-зріз §0 не бачить)
 #          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
 import glob, json, os, re, subprocess, sys, tempfile, time
@@ -113,7 +114,7 @@ ID_RE = r'[A-Z][A-Z0-9]*-[A-Z0-9]+(?:\.\d+)?'
 NOW_RE = re.compile(r'ЗАРАЗ|ПЕРШИЙ|ПЕРШИМ|першим кроком')
 
 def absence(repo, text, s0, st, sm, qf, tail, L):
-    """REV-5 Л1: (11) рішення сесії ⇒ черга чи бриф · (13) стартове не старше за §0 · (14) id відкритого пункту не був закритий · (15) §1 по порядку.
+    """REV-5 Л1: (11) рішення сесії ⇒ черга чи бриф · (13) стартове не старше за §0 і (13г) — вказівник, не зріз · (14) id відкритого пункту не був закритий · (15) §1 по порядку.
     (12) зображення Konst ⇒ файл у репо — рівень сесії, у report() (журнал сесії один на всі репо)."""
     qtxt = open(qf[0], encoding='utf-8').read() if qf else ''
     # (11) В-N, доданий комітами сесії, ⇒ згаданий у ЧЕРЗІ (Л1 як прийняв Konst 18.11: «рішення ⇒ рядок черги тієї ж сесії») або позначений
@@ -143,6 +144,18 @@ def absence(repo, text, s0, st, sm, qf, tail, L):
         si = re.search(r'(?<![\w-])' + ID_RE + r'(?![\w-])', fs.group(1)) if fs else None
         if di and si and di.group(0) != si.group(0) and os.environ.get('HC_INJECT') != 'first':
             L.append(('✗', f'(13в) стартове «Перший крок — {si.group(0)}» ⟂ §0 «Далі: {di.group(0)}» — новий агент піде за стартовим (EXAM-3R, 07.12.2026)'))
+        # (13г) START-2 (Konst 20.12.2026, QR CC-25): стартове — вказівник (репо · «Старт — CLAUDE.md» · §0), не зріз §0: > 3 непорожніх рядків
+        #      чи зміст §0 (id черги · «далі» · «першим ділом» · дата рішення) → ⚠. Зуб: HC_INJECT=startptr.
+        if os.environ.get('HC_INJECT') != 'startptr':
+            nl = [x for x in st.splitlines() if x.strip()]
+            body = ' '.join(nl)
+            why = []
+            if len(nl) > 3: why.append(f'{len(nl)} рядків (> 3)')
+            ids = sorted(set(re.findall(r'(?<![\w-])' + ID_RE + r'(?![\w-])', body)))
+            if ids: why.append('id черги ' + ' '.join(ids[:4]))
+            if re.search(r'(?<!\w)(далі\s*:|першим ділом|перший крок|перше\s*:)', body, re.I): why.append('«Далі: / Перший крок / Перше:»')
+            if re.search(r'(?<![\d.])\d{1,2}\.\d{2}(?:\.\d{2,4})?(?![\d.])', body): why.append('дата рішення')
+            if why: L.append(('⚠', f'(13г) стартове несе зміст §0 ({"; ".join(why)}) — стартове — вказівник: репо · Старт — CLAUDE.md · §0 самері; усе «далі» — у §0 (START-2)'))
         if tail:
             n, seen_st = 0, False
             for c in git(repo, 'log', '--format=%H', f'--grep=session_{tail}', '--', sm).split():
@@ -1236,6 +1249,8 @@ def selftest():
     SM = 'docs/summary/P_SUMMARY_2026-10-18.md'
     D5 = '- **В-2** · **нове рішення** про екран\n- **В-1** · старе\n'
     cases += [
+        ('(13г) START-2: стартове — вказівник у 3 рядки → тиша', mk5(S5('- a', 'Продукт, Claude Code. Правила — CLAUDE.md.\nСтарт — CLAUDE.md «Старт сесії».\nВідкрите — самері §0.')), '!(13г)'),
+        ('(13г) START-2: стартове — зріз §0 (id, «далі», 4+ рядки) → ⚠', mk5(S5('- a', 'Продукт.\nСтарт — CLAUDE.md.\nДалі: QRL-27 крок 2, рішення 20.12.\nПерше — правка.\nБаза: HEAD.')), '(13г) стартове несе зміст'),
         ('(11) S155 ①: рішення сесії (В-2) без рядка черги й брифу, лише в §0 → ✗', mk5(S5('- **0.1 · В-2:** далі'), dec=D5), '(11) рішення сесії без рядка черги'),
         ('(11) рішення сесії названо в черзі → тиша', mk5(q=Q10 + '| `AE-Q` | за В-2 | 18.10.2026 | y |\n', dec=D5), '!(11)'),
         ('(11) рішення сесії з «✅ виконано» → тиша', mk5(dec=D5.replace('про екран', 'про екран ✅ виконано `abc1234`')), '!(11)'),
