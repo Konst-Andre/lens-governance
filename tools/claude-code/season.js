@@ -8,7 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
-     tree     {form: fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
+     tree     {form: qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -265,6 +265,44 @@
         // cell: square · soft · dot; eye: none · heart (одне око в серці середнього ярусу) · top (верхівка — QR-око замість зірки); star: star · none (з шапкою чи інеєм на
         // верхівці ховається — Sol №4); deco: balls (кульки рівно по нижньому ряду ярусу через модуль) · swag (нитка-провис через ярус, вогники на рівних кроках) · none;
         // snow 0|1 — сніг на верхніх гранях. Глибина — темніший тон усередині, край світлий (не дірки). Кульки беруть набір гірлянди, якщо вона є (Sol №5)
+        if ((l.form || '').indexOf('qr') === 0) {   // v3 (Konst 20.12 про v2: «не закохався; у референсах гарніше — по квадратах»): QR-фактура в силуеті — модулі різного розміру
+          // (дрібні + злиті блоки 2×2, як дані живого QR — «шум», USPTO 9098784), чіткий схил, одне око вбудоване в крону (не по кутах — «двигуни»), блок-стовбур, кольорові модулі-кульки
+          // на сталих місцях; qr — класичний схил · qr-slim — стрункий · qr-wide — широкий. Візерунок — від seed шару (інший seed — інший «код», та сама ялинка)
+          var slope = l.form === 'qr-slim' ? 0.42 : l.form === 'qr-wide' ? 0.7 : 0.55, NR = l.rows || 13, hws = [], r5, c5, hh = hash(l.seed == null ? seed : l.seed, 'qrtree', li);
+          for (r5 = 0; r5 < NR; r5++) hws.push(Math.floor(r5 * slope + 0.25));
+          var MW = hws[NR - 1] * 2 + 1, sr5 = (l.star || 'star') === 'star' && !((o.layers || []).some(function (q) { return q.kind === 'hat' || (q.kind === 'snowcap' && (q.from == null ? 200 : q.from) < 270 && (q.to == null ? 340 : q.to) > 270); })) ? 1.6 : 0;
+          var U = Math.min(gl * 2.5 / (NR + 1.6 + sr5), gl * 2.4 / MW), Y5 = cy - (NR + 1.6 + sr5) * U / 2 + sr5 * U, Xc = function (c3) { return cx + (c3 - 0.5) * U; }, Yr = function (r3) { return Y5 + r3 * U; };
+          var on = {}, K = function (a, b) { return a + ':' + b; }, nz = function (a, b) { var h3 = (hh ^ Math.imul(a + 101, 73856093) ^ Math.imul(b + 307, 19349663)) >>> 0; h3 = Math.imul(h3 ^ (h3 >>> 13), 1274126177) >>> 0; return (h3 >>> 8) / 16777216; };
+          var er = Math.max(2, Math.round(NR * 0.36)), ey5 = l.eye === 'none' ? null : [er, -1];   // око 3×3 у верхній третині крони, по центру
+          var inE = function (r3, c3, p3) { return ey5 && r3 >= ey5[0] - p3 && r3 <= ey5[0] + 2 + p3 && c3 >= -1 - p3 && c3 <= 1 + p3; };
+          for (r5 = 0; r5 < NR; r5++) for (c5 = -hws[r5]; c5 <= hws[r5]; c5++) { var ed5 = Math.abs(c5) === hws[r5];
+            if (inE(r5, c5, 0) || (inE(r5, c5, 1) && !ed5)) continue; if (ed5 || r5 === NR - 1 || nz(r5, c5) < (l.fill == null ? 0.64 : l.fill)) on[K(r5, c5)] = 1; }
+          var used = {}, blocks = [], singles = [];
+          for (r5 = 0; r5 < NR - 1; r5++) for (c5 = -hws[r5]; c5 < hws[r5]; c5++) { var q4 = [K(r5, c5), K(r5, c5 + 1), K(r5 + 1, c5), K(r5 + 1, c5 + 1)];
+            if (q4.every(function (k5) { return on[k5] && !used[k5]; }) && nz(r5 + 50, c5) < 0.6) { q4.forEach(function (k5) { used[k5] = 1; }); blocks.push([r5, c5]); } }
+          Object.keys(on).forEach(function (k5) { if (!used[k5]) { var pr = k5.split(':').map(Number); singles.push(pr); } });
+          var orn5 = [], kt5 = KITS[l.kit || ((o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0] || {}).kit || 'village'] || KITS.village, nb5 = l.baubles == null ? 3 : l.baubles;
+          [[0.52, -1], [0.7, 1], [0.86, -1], [0.62, 1], [0.94, 1]].slice(0, nb5).forEach(function (pp, i5) { var rr5 = Math.round(NR * pp[0]) - 1, cand5 = singles.filter(function (q) { return q[0] === rr5 && q[1] * pp[1] > 0 && Math.abs(q[1]) < hws[q[0]]; });
+            if (cand5.length) { var pk5 = cand5[Math.floor(cand5.length / 2)]; orn5.push([pk5[0], pk5[1], kt5.col[i5 % kt5.col.length]]); } });
+          var isO5 = {}; orn5.forEach(function (q) { isO5[K(q[0], q[1])] = 1; });
+          var cs5 = l.cell || 'square', g5 = 0.13 * U, rr6 = cs5 === 'square' ? 0.14 * U : 0.32 * U;
+          var sq = function (x3, y3, w3, fl3) { return cs5 === 'dot' && w3 < 1.2 * U ? '<circle cx="' + n(x3 + w3 / 2) + '" cy="' + n(y3 + w3 / 2) + '" r="' + n(w3 / 2) + '"' + fl3 + '/>' : '<rect x="' + n(x3) + '" y="' + n(y3) + '" width="' + n(w3) + '" height="' + n(w3) + '" rx="' + n(w3 < 1.2 * U ? rr6 : rr6 * 1.5) + '"' + fl3 + '/>'; };
+          var shapes = singles.filter(function (q) { return !isO5[K(q[0], q[1])]; }).map(function (q) { return [Xc(q[1]) + g5 / 2, Yr(q[0]) + g5 / 2, U - g5]; })
+            .concat(blocks.map(function (b5) { return [Xc(b5[1]) + g5 / 2, Yr(b5[0]) + g5 / 2, 2 * U - g5]; }));
+          var trW = U * 1.7, trunk = [cx - trW / 2, Yr(NR) + g5, trW];
+          extra += lin('tacc', col.ring, '1', '1');
+          var t5 = '<g transform="translate(0 1.1)" filter="url(#sblur)" opacity=".32">' + shapes.concat([trunk]).map(function (q) { return sq(q[0], q[1], q[2], ' fill="#000"'); }).join('') + '</g>';
+          t5 += shapes.map(function (q) { return sq(q[0], q[1], q[2], ' fill="url(#tacc)"'); }).join('') + sq(trunk[0], trunk[1], trunk[2] * 0.82, ' fill="url(#tacc)" transform="translate(' + n(trW * 0.09) + ' 0)"');
+          if (ey5) { var ex = Xc(-1) + 0.28 * U, eyy = Yr(ey5[0]) + 0.28 * U, ew = 3 * U - 0.56 * U;
+            t5 += '<g transform="translate(0 1.1)" filter="url(#sblur)" opacity=".32"><rect x="' + n(ex) + '" y="' + n(eyy) + '" width="' + n(ew) + '" height="' + n(ew) + '" rx="' + n(0.6 * U) + '" fill="none" stroke="#000" stroke-width="' + n(0.62 * U) + '"/></g>' +
+              '<rect x="' + n(ex) + '" y="' + n(eyy) + '" width="' + n(ew) + '" height="' + n(ew) + '" rx="' + n(0.6 * U) + '" fill="none" stroke="url(#tacc)" stroke-width="' + n(0.62 * U) + '"/>' +
+              '<rect x="' + n(Xc(0) + 0.12 * U) + '" y="' + n(Yr(ey5[0] + 1) + 0.12 * U) + '" width="' + n(0.76 * U) + '" height="' + n(0.76 * U) + '" rx="' + n(0.2 * U) + '" fill="' + col.dot + '"/>'; }
+          if (cs5 !== 'dot') t5 += '<g fill="none" stroke="#fff" stroke-opacity=".4" stroke-width=".28">' + shapes.map(function (q) { return '<path d="M' + n(q[0] + 0.14 * U) + ' ' + n(q[1] + q[2] * 0.6) + 'L' + n(q[0] + 0.14 * U) + ' ' + n(q[1] + 0.14 * U) + 'L' + n(q[0] + q[2] * 0.6) + ' ' + n(q[1] + 0.14 * U) + '"/>'; }).join('') + '</g>';
+          orn5.forEach(function (q) { var x3 = Xc(q[1]) + g5 / 2, y3 = Yr(q[0]) + g5 / 2, w3 = U - g5; t5 += '<rect x="' + n(x3 - 0.25 * U) + '" y="' + n(y3 - 0.25 * U) + '" width="' + n(w3 + 0.5 * U) + '" height="' + n(w3 + 0.5 * U) + '" rx="' + n(0.5 * U) + '" fill="' + q[2] + '" opacity=".3" filter="url(#sglow)"/>' + sq(x3, y3, w3, ' fill="url(#' + grad(q[2]) + ')"'); });
+          if (l.snow) shapes.forEach(function (q) { var rI = Math.round((q[1] - Y5) / U), cI = Math.round((q[0] - cx) / U + 0.5); if (on[K(rI - 1, cI)]) return; t5 += '<rect x="' + n(q[0] - 0.04 * U) + '" y="' + n(q[1] - 0.08 * U) + '" width="' + n(q[2] + 0.08 * U) + '" height="' + n(0.3 * U) + '" rx="' + n(0.15 * U) + '" fill="#fff" opacity=".95"/>'; });
+          if (sr5) { var sy6 = Y5 - 1.0 * U, R16 = 1.15 * U, R26 = 0.48 * U, sp6 = '', a6; for (a6 = 0; a6 < 10; a6++) { var an6 = -Math.PI / 2 + a6 * Math.PI / 5, rq = a6 % 2 ? R26 : R16; sp6 += (a6 ? 'L' : 'M') + n(cx + rq * Math.cos(an6)) + ' ' + n(sy6 + rq * Math.sin(an6)); }
+            t5 += '<circle cx="' + n(cx) + '" cy="' + n(sy6) + '" r="' + n(1.7 * U) + '" fill="' + col.star + '" opacity=".3" filter="url(#sglow)"/><path d="' + sp6 + 'Z" fill="' + col.star + '" stroke="' + mix(col.star, '#000000', 0.25) + '" stroke-width=".25" stroke-linejoin="round"/>'; }
+          tree.push(t5); return; }
         var FORMS = { fir: [[1, 3], [3, 5, 7], [5, 7, 9]], fir4: [[1, 3], [3, 5], [5, 7], [7, 9]], spruce: [[1], [1, 3], [3], [3, 5], [5], [5, 7]], pine: [[1, 3, 5], [5, 7, 9], [7, 9, 11]] };
         var TI = FORMS[l.form || 'fir'] || FORMS.fir, ce = l.cell || 'soft', rows = [], tierEnd = [], i2, c2;
         TI.forEach(function (tr) { tr.forEach(function (w) { rows.push((w - 1) / 2); }); tierEnd.push(rows.length - 1); });
