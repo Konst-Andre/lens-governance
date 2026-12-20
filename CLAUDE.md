@@ -38,6 +38,7 @@
 | Cloudflare · каркас репо під Claude Code | `tools/cloudflare/CLOUDFLARE.md` · `tools/claude-code/CLAUDE_CODE.md` |
 | версія застосунку (B · rev): коли піднімати, хто вирішує, перевірка | `tools/claude-code/VERSIONS.md` — рядок «версія: …» у плані кроку; `version_check.py` у `env_check` продукту |
 | теки, імена, адресація `Репо:шлях` у ядрі | `kernel/Lens_REPO_LAYOUT.md` — формула ядра, **не** `<Репо>:docs/REPO_LAYOUT.md` продукту |
+| **сезонна іконка чи декор іконки** (шапка, гірлянда, сніг, іній, замет, ялинка-гліф) — будь-який продукт з PWA | прилад `tools/claude-code/pwa_icon.py`, ключ `season` → рушій `tools/claude-code/season.js` (шари й важелі — шапка файла; той самий файл бере Lab-конструктор); рецепти — `SEASON-1` у `kernel/Lens_governance_CHERGA.md`; кукбук A75 · A132 |
 | Konst каже **«паралельна сесія»** (ще одна сесія Claude на окреме поле роботи) — коли так і ні, завдання дитині, зведення, ціна в лімітах | `tools/claude-code/CLAUDE_CODE.md` «Паралельні сесії» |
 | Konst сказав **«нічна зміна»** (іде спати, делегує роботу без нагляду) — що можна, чого ніколи, пороги лімітів, ранковий звіт | `tools/claude-code/NIGHT_SHIFT.md` |
 | переїзд на інший акаунт Claude («новий / інший / резервний акаунт») — сам продиктуй Konst список | `tools/claude-code/ACCOUNT_MOVE.md` |
