@@ -70,6 +70,9 @@
   M19 шапка живого .md (до першого «## ») називає більше однієї версії «vN · дата» / «версія: N · дата» — історія в журнал змін чи git log (Konst 24.11.2026; зразок Routes:tools/lint_repo.py правило 16).
   M20 дерево «## Дерево» карти репо ≠ верхній рівень git ls-files (обидва боки; друге коло — лише «назване існує»; `<!-- tree-skip: … -->`) (EquipLens S45, TREE).
   M22 наголос великими (НЕ · ЛИШЕ · ДО …) у файлах правил — ⚠ у ядрі, ⓘ у продукті; ліки `caps --fix` (Konst EquipLens S69, 10.12.2026).
+  M24 (ARCH-1, Konst 20.12.2026, варіант В) PWA-білд продукту (`docs/index.html` поруч із `manifest.json`) > PWA_TREE_KB без дерева джерел
+     (теки `src/` чи рядка «джерела:» в ARCHITECTURE) — лише ⓘ «див. рецепт A133», не ⚠. Реєстр винятків PWA_TREE_EXEMPT (QR-Lens — Konst 18.10:
+     «не чіпай те, що працює»); продукт без реєстру — рядок «дерево: виняток — причина» у CLAUDE.md чи ARCHITECTURE.
   ⓘ самері ≥ 80 % стелі M2 — «на переїзді нове самері» (WARN-1 (3)).
 Лише ⚠ (не блокує): один рядок для env_check; адреси — --list.
   python3 doc_health.py [<репо>] [--list] | selftest
@@ -81,6 +84,8 @@ M3_NEAR = 0.95   # SYN-1 т4: від цієї частки стелі розді
 M2_EARLY = 0.8   # WARN-1 (3), EquipLens S41: самері ≥ 80 % стелі → ⓘ «на переїзді — нове самері» (S40 росло до 132 КБ: ⚠ прийшло запізно)
 M1_CHARS, M1_CAP = 20000, 40000
 M10_DAYS, M11_DAYS = 14, 180
+PWA_TREE_KB = 200   # M24: ставка агента — QR: шаблон сайту 577 КБ (замір 18.10 і 20.12), сторінка з даними 2,8 МБ; EquipLens не міряно (нема доступу) — уточнити заміром
+PWA_TREE_EXEMPT = {'qr-lens': 'Konst 18.10.2026: «не чіпай те, що працює» (ARCH-1)'}   # реєстр свідомих винятків: ім'я теки репо (нижній регістр) → причина
 
 
 def files(root):
@@ -127,6 +132,7 @@ def scan(root):
     found += cookbook(root)
     found += copies(root)
     found += s0_pointers(root)
+    found += pwa_tree(root)
     found += spread(root)
     found += head_versions(root)
     found += caps_emphasis(root)
@@ -520,6 +526,33 @@ def s0_pointers(root):
                     out.append(('M18', f'{f}:{i}', f'«S{m[1]} §0 п.{m[2]}» — у §0 самері S{m[1]} такого пункту нема (нове самері перенумерувало? вказівник — на живий пункт)'))
     return out
 
+def pwa_tree(root):
+    """M24 (ARCH-1, варіант В): PWA-білд завеликий, а дерева джерел нема → ⓘ (не ⚠: підказка «див. рецепт A133», не вимога).
+    Білд = `<тека>/index.html` поруч із `manifest.json` (обидва в git); джерела = `src/` у git або рядок «джерела:» у *ARCHITECTURE*.md.
+    Виняток — PWA_TREE_EXEMPT за ім'ям теки репо чи рядок «дерево: виняток» у CLAUDE.md / ARCHITECTURE."""
+    try: ls = subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=root, capture_output=True, text=True).stdout.split('\n')
+    except Exception: return []
+    ls = [x for x in ls if x]
+    tracked = set(ls)
+    arch = [x for x in ls if x.endswith('.md') and 'ARCHITECTURE' in os.path.basename(x) and not x.startswith('archive/')]
+    docs = [os.path.join(root, x) for x in arch + ['CLAUDE.md'] if os.path.isfile(os.path.join(root, x))]
+    txt = '\n'.join(open(p, encoding='utf-8', errors='replace').read() for p in docs)
+    big = []
+    for m in (x for x in ls if os.path.basename(x) == 'manifest.json' and not re.search(r'(^|/)(tests?|fixtures?|node_modules|archive|examples?|reviews)/', x)):   # Sol №1: фікстури й архів — не продукт
+        d = os.path.dirname(m); h = (d + '/' if d else '') + 'index.html'
+        if h in tracked and os.path.isfile(os.path.join(root, h)):
+            kb = os.path.getsize(os.path.join(root, h)) / 1024
+            if kb > PWA_TREE_KB: big.append((h, kb))
+    if not big: return []
+    name = os.path.basename(os.path.realpath(root)).lower()
+    if name in PWA_TREE_EXEMPT or re.search(r'(?im)^[\s>*\-|]*\**дерево\**\s*:\s*виняток\s*[—-]\s*\S.{4,}', re.sub(r'(?s)```.*?```', '', txt)): return []   # Sol №3: потрібна причина, не в блоці коду
+    # Sol №2: src/ має містити веб-джерела
+    if any(x.startswith('src/') and x.endswith(('.js', '.mjs', '.css', '.svg', '.html', '.json')) for x in ls) or \
+            re.search(r'(?im)^[\s>*\-|]*\**джерела\**\s*:', txt): return []
+    h, kb = max(big, key=lambda x: x[1])
+    return [('ⓘ', h, f'PWA-білд {h} {kb:.0f} КБ > {PWA_TREE_KB} без теки джерел (`src/` чи рядка «джерела:» в ARCHITECTURE) — дерево джерел → один HTML: кукбук A133; свідомий виняток — рядок «дерево: виняток — причина» (M24)')]
+
+
 def line(root):
     f = scan(root)
     sh = subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], cwd=root, capture_output=True, text=True).stdout.strip() == 'true'
@@ -736,9 +769,27 @@ def selftest():
               ('M22: заголовок · `КОД НЕ` · «НЕ цитата» · назви «ОДИН ГОДИННИК», «ПАТЧ / ЗАМІНА / НОВИЙ» · абревіатура ПК · «У» → ✓', dict(KP, **{'CLAUDE.md': '## §3 НЕ в черзі\n`НЕ` код; «НЕ чіпати» — слова; суддя ОДИН ГОДИННИК; типи ПАТЧ / ЗАМІНА / НОВИЙ; на ПК; У черзі\n'}), '✓', ''),
               ('M22: той самий наголос у продукті → ⓘ, не ⚠', {'CLAUDE.md': 'Агент НЕ питає дозволу.\n'}, '✓', 'ⓘ наголосів великими в правилах 1'),
               ('M22: наголос у файлі поза правилами (lens/X.md) → ✓', dict(KP, **{'lens/X.md': 'Агент НЕ питає.\n'}), '✓', '')]
+    PW = {'docs/index.html': '<html>' + 'x' * (300 * 1024), 'docs/manifest.json': '{}'}
+    cases += [('M24: PWA-білд 300 КБ без src/ і «джерела:» → ✓ з ⓘ A133 (не ⚠)', dict(PW, **{'CLAUDE.md': 'x\n'}), '✓', 'ⓘ PWA-білд docs/index.html 300 КБ'),
+              ('M24: те саме, але є src/ → тиша', dict(PW, **{'src/app.js': 'x'}), '✓', ''),
+              ('M24: рядок «джерела:» в ARCHITECTURE → тиша', dict(PW, **{'lens/X_ARCHITECTURE.md': '- **Джерела:** `parts/`\n'}), '✓', ''),
+              ('M24: рядок «дерево: виняток — причина» → тиша', dict(PW, **{'CLAUDE.md': 'дерево: виняток — один HTML свідомо\n'}), '✓', ''),
+              ('M24: білд 100 КБ (< стелі) → тиша', {'docs/index.html': 'x' * 102400, 'docs/manifest.json': '{}'}, '✓', ''),
+              ('M24: HTML без manifest.json (не PWA) → тиша', {'docs/index.html': 'x' * (300 * 1024)}, '✓', '')]
     for name, fs, want, part in cases:
         g, t = line(repo(fs)); ok = g == want and part in t
         print(('✓' if ok else '✗') + ' ' + name + ('' if ok else f' → {t}')); bad += not ok
+    for n_, fs_ in (('src/', dict(PW, **{'src/app.js': 'x'})), ('джерела:', dict(PW, **{'lens/X_ARCHITECTURE.md': '- **Джерела:** `parts/`\n'})), ('виняток', dict(PW, **{'CLAUDE.md': 'дерево: виняток — один HTML свідомо\n'})), ('100 КБ', {'docs/index.html': 'x' * 102400, 'docs/manifest.json': '{}'}), ('без manifest', {'docs/index.html': 'x' * (300 * 1024)})):   # Sol №5: тиша — явно «M24 немає», не порожній підрядок
+        ok_ = not pwa_tree(repo(fs_)); print(('✓' if ok_ else '✗') + f' M24 тиша ({n_}): pwa_tree порожній'); bad += not ok_; cases.append(None)
+    for n_, fs_ in (('фікстура tests/', {'tests/fixtures/index.html': 'x' * (300 * 1024), 'tests/fixtures/manifest.json': '{}'}), ('src/ без веб-файлів', dict(PW, **{'src/cli.py': 'x'})), ('виняток у блоці коду', dict(PW, **{'CLAUDE.md': '```\nдерево: виняток — причина\n```\n'})), ('виняток без причини', dict(PW, **{'CLAUDE.md': 'дерево: виняток\n'}))):
+        got_ = pwa_tree(repo(fs_)) if not n_.startswith('фікстура') else pwa_tree(repo(fs_)); want_ = n_.startswith('фікстура')
+        ok_ = (not got_) if want_ else bool(got_); print(('✓' if ok_ else '✗') + f' M24 ({n_}): ' + ('тиша' if want_ else 'ⓘ лишається')); bad += not ok_; cases.append(None)
+    d24x = os.path.join(tempfile.mkdtemp(prefix='dh-'), 'QR-Lens'); os.makedirs(os.path.join(d24x, 'docs'))
+    subprocess.run(['git', 'init', '-q'], cwd=d24x)
+    for f_, t_ in PW.items(): open(os.path.join(d24x, f_), 'w').write(t_)
+    subprocess.run(['git', 'add', '-A'], cwd=d24x)
+    g, t = line(d24x); ok = g == '✓' and 'PWA-білд' not in t
+    print(('✓' if ok else '✗') + ' M24: реєстр винятків (тека QR-Lens) → тиша' + ('' if ok else f' → {t}')); bad += not ok; cases.append(None)
     g, t = line(repo({'sessions/X_summary_S1.md': 'ж' * 10900, 'sessions/X_summary_S2.md': 'ж' * 100})); ok = g == '✓' and 'на переїзді' not in t; bad += not ok; cases.append(None)   # EquipLens S42
     g2, t2 = line(repo({'lens/B.md': sec(10)})); ok2 = g2 == '✓' and 'запас' not in t2; bad += not ok2; cases.append(None)
     print(('✓' if ok2 else '✗') + ' SYN-1 т4: розділ 10 КБ → без «запас» (шуму нема)' + ('' if ok2 else f' → {t2}'))

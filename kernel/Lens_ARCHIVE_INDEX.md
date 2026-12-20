@@ -283,3 +283,5 @@ archive/
 Порожньо.
 
 **Разом: 138 файлів** — корінь 1 · `summaries/Lens_gov/` 133 · `superseded/` 4 (`git ls-files archive | wc -l`, 06.10.2026).
+- `Lens_kernel_BRIEF_ARCH-1_closed.md` · 20.12.2026 · Lens governance · закритий бриф `ARCH-1` (PWA «деревом»: варіант В «з підсиленням» за словом Konst 20.12 — рецепт `A133`, сторож M24; лишок — `PWA-TREE-1`)
+- `Lens_kernel_BRIEF_FIND-1_closed.md` · 20.12.2026 · Lens governance · закритий бриф `FIND-1` (сторож «чи знайдуть»: M23 · іспит `doors` · `doc_drift.py doors`, живий прогін Haiku 20.12)
