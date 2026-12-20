@@ -247,6 +247,26 @@ def exam_argv(model, effort):
             '--append-system-prompt', EXAMINEE, '--permission-mode', 'dontAsk', '--allowedTools', 'Read', 'Grep', 'Glob',
             '--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task']
 
+def tool_tally(stream, root=''):
+    """→ {'reads': [шлях…] (унікальні, від кореня знімка, у порядку відкриття), 'searches': N (Grep · Glob)} з stream-json `claude -p`.
+    Ціна знахідки для doors (💡 Konst 20.12 «приймаю з підсиленням»): скільки файлів агент відкрив, щоб дійти до ядра. Лише поруч з ✓, без порогу:
+    сама лічба оманлива — агент може «дійти» перебором (quantiles.io «Evaluating AI agent tool use» · document360 «agent fetch depth per session»,
+    20.12.2026). Зуб: EXAM_INJECT=notally."""
+    reads, n = [], 0
+    if os.environ.get('EXAM_INJECT') == 'notally': return {'reads': [], 'searches': 0}
+    for ln in (stream or '').splitlines():
+        try: e = json.loads(ln)
+        except ValueError: continue
+        if e.get('type') != 'assistant': continue
+        for c in (e.get('message') or {}).get('content', []):
+            if not isinstance(c, dict) or c.get('type') != 'tool_use': continue
+            if c.get('name') == 'Read':
+                f = (c.get('input') or {}).get('file_path', '')
+                f = os.path.relpath(f, root) if root and f.startswith(root) else f
+                if f and f not in reads: reads.append(f)
+            elif c.get('name') in ('Grep', 'Glob'): n += 1
+    return {'reads': reads, 'searches': n}
+
 def run_model(root, text, model, effort='medium'):
     """claude -p у stream-json: усі повідомлення моделі (не лише останнє — прогін на зуби 18.11: `result` дав лише приписку після відповіді).
     --setting-sources local — без гачків користувача (профіль середовища робив з екзаменованого працівника: «Пам'ять: нового нема»)."""
@@ -267,6 +287,7 @@ def run_model(root, text, model, effort='medium'):
         elif e.get('type') == 'result':
             meta = {k: e.get(k) for k in ('total_cost_usd', 'num_turns', 'duration_ms', 'is_error', 'subtype') if k in e}
             if e.get('result'): texts.append(e['result'])
+    meta['tally'] = tool_tally(p.stdout, root)
     if not texts: return '', {'error': (p.stderr or p.stdout)[-400:]}
     full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
     return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
@@ -1126,6 +1147,12 @@ def selftest():
     case('двері: сусід того ж рядка дверей (pwa_icon.py для season.js) → ✓ (Sol №6)', dv('## D1\nціль: `lens-governance:tools/claude-code/pwa_icon.py`\nдвері: `lens-governance:CLAUDE.md:2`\n') == 1)
     case('двері: «не знайшов» → ✗ · рядок, що ціль не називає (заголовок) → ✗', dv('## D1\nціль: не знайшов\n') == 0 and dv('## D1\nціль: `lens-governance:tools/claude-code/season.js`\nдвері: `lens-governance:CLAUDE.md:1`\n') == 0)
     shutil.rmtree(dk, ignore_errors=True)
+    if inj0 == 'notally': os.environ['EXAM_INJECT'] = 'notally'   # зуб переживає внутрішні EXAM_INJECT selftest
+    st_ = '\n'.join(json.dumps({'type': 'assistant', 'message': {'content': c}}) for c in (
+        [{'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/QR/CLAUDE.md'}}], [{'type': 'tool_use', 'name': 'Grep', 'input': {'pattern': 'x'}}],
+        [{'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/QR/CLAUDE.md'}}, {'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/lg/CLAUDE.md'}}],
+        [{'type': 'text', 'text': 'ok'}]))
+    case('двері: лічба — 2 різні файли (повтор не рахується), 1 пошук, шлях від кореня знімка (зуб EXAM_INJECT=notally)', tool_tally(st_, '/s') == {'reads': ['QR/CLAUDE.md', 'lg/CLAUDE.md'], 'searches': 1})
     if duo0 is None: os.environ.pop('LENS_EXAM_DUO', None)
     else: os.environ['LENS_EXAM_DUO'] = duo0
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
@@ -1137,7 +1164,7 @@ def selftest():
 #   ядра, ім'я сховане), шукає вхід у ядро сама (Sol №4). Вирок — машинний (Sol №5): `ціль` ∈ прийнятних (файли того самого рядка дверей, Sol №6),
 #   `двері` — `Репо:шлях:рядок` існує в знімку й називає ціль. Зуб: EXAM_INJECT=doorfree — вирок приймає будь-що.
 #   Практика (20.12.2026): холодний старт від точки входу, завдання — словами користувача, «не знайшов» чесніше за здогадку (gitbook.com/blog/test-docs-with-ai-agents;
-#   mintlify.com/blog/agent-score). Не беремо: лічбу відвіданих сторінок — пізніше, коли буде база.
+#   mintlify.com/blog/agent-score). Лічба відкритих файлів (💡 Konst 20.12) — довідка поруч з ✓, без порогу: поріг — коли буде база з ≥ 3 продуктів.
 DOOR_FILES = ('CLAUDE.md', 'tools/claude-code/CLAUDE_CODE.md', 'kernel/cookbook/Lens_cookbook_INDEX.md', 'kernel/Lens_INDEX.md')
 DOOR_SKIP = re.compile(r'(^|/)(archive|journal|hooks|templates|skills)/|_brief\.md$|selftest|\.(json|png|webp|svg)$')
 PATH_TOK = re.compile(r'(?:[\w.-]+/)*[\w.-]+\.(?:py|js|mjs|sh|md|json|html)')
@@ -1152,7 +1179,8 @@ def door_caps(kr, days=14, cap=3):
             t = re.sub(r'^\s*(#!.*|#|//|/\*+|\*|"""|\'\'\'|<!--)\s?', '', ln).strip(' */-')
             if t and not t.startswith(('import ', 'use strict', '(function', 'from ')): head.append(t)
         txt = ' '.join(head); m = re.search(r'живе доки:\s*(.+?)(?:\.\s|\s—\s|;|$)', txt)   # навіщо файл — словами людини (GitBook: завдання — як каже користувач)
-        c = m.group(1) if m and len(m.group(1)) >= 30 else re.sub(r'.*?живе доки:[^.]*\.\s*', '', txt)[:200]
+        rest = txt[m.end():].strip() if m else re.sub(r'.*?живе доки:[^.]*\.\s*', '', txt)   # «живе доки» — чому файл є; наступне речення — що він робить (doors 20.12: AE сплутав brief_sources з review_store)
+        c = (m.group(1) + '. ' + rest[:160]) if m and len(m.group(1)) >= 30 else rest[:200]
         c = PATH_TOK.sub('…', c); c = re.sub(re.escape(os.path.splitext(os.path.basename(f))[0]), '…', c)
         if len(c) >= 30: out.append((f, c[:260]))
         if len(out) >= cap: break
@@ -1197,25 +1225,37 @@ def door_verdict(ans, caps, kr, rs, mark):
         out.append((i, '✓', f'`{tgt}` ← `{canon}`')); ok += 1
     return out, ok
 
-def doors(root='/home/user', model='haiku', effort='medium', days=14):
+def doors(root='/home/user', model='haiku', effort='medium', days=14, prods=None):
+    """Кожен продукт — окремий холодний старт (💡 Konst 20.12: «щоб іспит працював у всіх продуктах»). prods — теки продуктів (клон лише
+    для читання, напр. /tmp/<Продукт>, теж годиться); без них — усі продукти сесії. Рядок продукту — ✓ і ціна знахідки: файлів відкрито · пошуків."""
     rs = hc.session_repos(root)
     kr = next((r for r in rs if os.path.basename(r) in hc.KERNEL_NAMES), None)
-    prods = [r for r in rs if r != kr]
+    if not kr:
+        k2 = os.path.join(root, 'lens-governance'); kr = k2 if os.path.isdir(os.path.join(k2, '.git')) else None
     if not kr: return 'двері: ядра в сесії нема — іспит дверей не про що', 0
+    prods = [os.path.abspath(p) for p in prods] if prods else [r for r in rs if r != kr]
+    if not prods: return 'двері: продукту в сесії нема — назви теку `--prod <тека>` (клон для читання годиться)', 2
+    bad = [p for p in prods if not os.path.isfile(os.path.join(p, 'CLAUDE.md'))]
+    if bad: return 'двері: у продукту нема `CLAUDE.md` — входу нема, іспит не про що: ' + ', '.join(os.path.basename(p) for p in bad), 1
     caps = door_caps(kr, days)
     if not caps: return f'двері: нових файлів ядра за {days} дн. нема — нічого перевіряти', 0
-    prod = os.path.basename(prods[0]) if prods else 'QR-Lens'
-    d, srs, sline = snapshot([kr] + prods)
-    try:
-        mark = ' '.join(hc.git(r, 'rev-parse', 'HEAD') for r in srs)
-        ans, meta = run_model(d, door_prompt(prod, os.path.basename(kr), caps), model, effort)
-        rows, ok = door_verdict(ans, caps, srs[0], srs, mark)
-    finally:
-        snap_drop(d, [kr] + prods)
-    lines = [f'## D{i} · {caps[i - 1][0]}\n{v} {why}' for i, v, why in rows]
-    head = f'двері: {ok} з {len(caps)} ✓ · агент продукту {prod} · модель {model} · ' + (f"≈${meta.get('total_cost_usd', 0):.3f}" if meta.get('total_cost_usd') else '?')
-    return sline + '\n' + '\n'.join(lines) + '\n' + head, 0 if ok == len(caps) else 1
-
+    out, code = [], 0
+    for pr in prods:
+        prod = os.path.basename(pr)
+        d, srs, sline = snapshot([kr, pr])
+        try:
+            mark = ' '.join(hc.git(r, 'rev-parse', 'HEAD') for r in srs)
+            ans, meta = run_model(d, door_prompt(prod, os.path.basename(kr), caps), model, effort)
+            rows, ok = door_verdict(ans, caps, srs[0], srs, mark)
+        finally:
+            snap_drop(d, [kr, pr])
+        t = meta.get('tally') or {}; rd = t.get('reads')
+        cost = (f"файлів відкрито {len(rd)} · пошуків {t.get('searches', 0)}" if rd is not None else 'файлів: ? (не stream-json)')
+        out += [sline] + [f'## {prod} D{i} · {caps[i - 1][0]}\n{v} {why}' for i, v, why in rows]
+        if rd: out.append('шлях: ' + ' → '.join(rd[:8]) + (' → …' if len(rd) > 8 else ''))
+        out.append(f'двері: {ok} з {len(caps)} ✓ · агент продукту {prod} · {cost} · модель {model} · ' + (f"≈${meta.get('total_cost_usd', 0):.3f}" if meta.get('total_cost_usd') else '?'))
+        if ok != len(caps): code = 1
+    return '\n'.join(out), code
 
 if __name__ == '__main__':
     a = sys.argv[1:]
@@ -1225,7 +1265,8 @@ if __name__ == '__main__':
         out, code = verdict(a[1], a[2] if len(a) > 2 else '/home/user'); print(out); sys.exit(code)
     if a[:1] == ['doors']:   # FIND-1 (б)
         m_ = a[a.index('--model') + 1] if '--model' in a else 'haiku'
-        out, code = doors(next((x for x in a[1:] if not x.startswith('--') and x != m_), '/home/user'), m_); print(out); sys.exit(code)
+        pp = [a[i + 1] for i, x in enumerate(a) if x == '--prod' and i + 1 < len(a)]
+        out, code = doors(next((x for x in a[1:] if not x.startswith('--') and x != m_ and x not in pp), '/home/user'), m_, prods=pp or None); print(out); sys.exit(code)
     if a[:1] == ['state']:
         print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2] + ('\n' + cost_line() if rounds() else '')); sys.exit(0)
     if a[:1] == ['run']:
@@ -1240,4 +1281,4 @@ if __name__ == '__main__':
             add, code = duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
         if rounds(): out += '\n' + cost_line()
         print(out); sys.exit(code)
-    print('handoff_exam.py doors [<корінь>] [--model haiku] — агент іншого продукту: де знайде нове ядра (FIND-1) | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
