@@ -3,6 +3,7 @@
 # Перевірка теки shots/ продукту за життєвим циклом SHOTS.md §5–6. Рядок для env_check; exit 1 лише на ✗.
 #   python3 shots_check.py <тека репо>            — рядок «примірка: …» (теки нема — тиша, exit 0)
 #   python3 shots_check.py <тека репо> --inject   — підкидає знімок без рядка → мусить дати ✗ (зуби)
+#   python3 shots_check.py <тека репо> --max-mb N — своя стеля ваги теки продукту (слово Konst з датою — коментарем у env_check продукту; QR 20.12.2026)
 #   python3 shots_check.py selftest               — випадки в тимчасових теках
 # ✗ знімок без рядка README (зведено по теці) · рядок таблиці не з 7 клітинок (AE S152: рядок з 3 клітинками мовчки випадав → 23 знімки «без рядка»;
 #   `|` у коді без `\|` давав 8–9 клітинок → дата з чужої колонки, вік не судився, а GitHub зайві клітинки відкидає — GFM «Tables», github.github.com/gfm, 17.11.2026) · жива примірка без знімків · файли після «прийнято / відкинуто» · тека shots/ у ядрі (публічне репо)
@@ -164,6 +165,8 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a and a[0] == 'selftest':
         sys.exit(0 if selftest() else 1)
+    if '--max-mb' in a:   # своя стеля продукту: довга примірка з напрацюваннями (QR QRL-27, Konst 20.12.2026 — «не можна втрачати»)
+        i = a.index('--max-mb'); MAX_MB = float(a[i + 1]); del a[i:i + 2]
     code, msg = line(a[0] if a else '.', inject='--inject' in a)
     print(msg)
     sys.exit(code)
