@@ -8,7 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
-     tree     {form: branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips (кульки на кінчиках лап), trunk: wood} — замість гліфа (render → .tree)
+     tree     {form: branch|branch-fluffy|branch-frost (v4 — жива крона з кривих, QR — натяк)|qr|qr-slim|qr-wide (QR-фактура, візерунок від seed шару)|fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow; branch*: orn: tips|hang (кульки на краях ярусів · на нитках з кінчиків лап), trunk: wood, sym (рівні яруси), qr: center|none} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -285,29 +285,33 @@
           var hh7 = hash(l.seed == null ? seed : l.seed, 'tree7', li), rn7 = function (i) { return ((Math.imul(hh7 ^ Math.imul(i + 1, 2654435761), 1597334677) >>> 0) % 1000) / 1000; };
           var busy7 = (o.layers || []).some(function (q) { var at = q.at == null ? -90 : q.at;
             return (q.kind === 'hat' && Math.abs(((at + 450) % 360) - 270) < 50) || (q.kind === 'snowcap' && (q.from == null ? 200 : q.from) < 270 && (q.to == null ? 340 : q.to) > 270); });
-          var st7 = !busy7 && (l.star || 'star') === 'star', W7 = gl * 2.25 * vb7.slim, Htot = gl * 2.55, starH = st7 ? 0.16 * Htot : 0, trH = 0.09 * Htot;
+          var st7 = !busy7 && (l.star || 'star') === 'star', W7 = gl * 2.25 * vb7.slim * (l.sym ? 0.88 : 1), Htot = gl * 2.55, starH = st7 ? 0.16 * Htot : 0, trH = 0.09 * Htot;
           var top7 = cy - Htot / 2 + starH, bot7 = cy + Htot / 2 - trH, span = bot7 - top7, T7 = vb7.T, th = span / (T7 * 0.78 + 0.22);   // ярус — th, перекриття 22 %
-          var tiers = [], t7;
+          var tiers = [], t7, sym7 = !!l.sym;   // v4.2 (Konst v12: «яруси косі криві, немає балансу; по краях соплі, наче пензлем промазав»): sym — без випадку, кінці лап круглі, не тягнуться
           for (t7 = 0; t7 < T7; t7++) { var f7 = T7 === 1 ? 1 : t7 / (T7 - 1);
-            tiers.push({ ty: top7 + t7 * th * 0.78 - (t7 ? th * 0.1 : 0), by: top7 + t7 * th * 0.78 + th, w: W7 * (vb7.w0 + (vb7.w1 - vb7.w0) * f7) * (l.form === 'branch' ? 1 + (rn7(t7) - 0.5) * 0.1 : 1),
-              sk: (rn7(t7 + 9) - 0.5) * 0.06 * W7, k: vb7.paws[t7] || 3, i: t7 }); }
-          var tierD = function (tr) { var w2 = tr.w / 2, hT = tr.by - tr.ty, dr = vb7.droop * hT, dl = dr * (0.85 + 0.3 * rn7(tr.i + 3)), drr = dr * (0.85 + 0.3 * rn7(tr.i + 5));
+            tiers.push({ ty: top7 + t7 * th * 0.78 - (t7 ? th * 0.1 : 0), by: top7 + t7 * th * 0.78 + th, w: W7 * (vb7.w0 + (vb7.w1 * (sym7 ? 0.86 : 1) - vb7.w0) * f7) * (l.form === 'branch' && !sym7 ? 1 + (rn7(t7) - 0.5) * 0.1 : 1),
+              sk: sym7 ? 0 : (rn7(t7 + 9) - 0.5) * 0.06 * W7, k: vb7.paws[t7] || 3, i: t7 }); }
+          var tierD = function (tr) { var w2 = tr.w / 2, hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1), dl = sym7 ? dr : dr * (0.85 + 0.3 * rn7(tr.i + 3)), drr = sym7 ? dr : dr * (0.85 + 0.3 * rn7(tr.i + 5));
             var Lx = cx - w2 + tr.sk, Rx = cx + w2 + tr.sk, Ly = tr.by + dl, Ry = tr.by + drr, tx = cx + tr.sk * 0.3;
-            var d7 = 'M' + n(tx) + ' ' + n(tr.ty) + 'C' + n(tx - w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(Lx + w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(Lx) + ' ' + n(Ly);
+            var d7 = 'M' + n(tx) + ' ' + n(tr.ty) + (sym7 ? 'C' + n(tx - w2 * 0.3) + ' ' + n(tr.ty + hT * 0.45) + ' ' + n(Lx + w2 * 0.02) + ' ' + n(tr.by - hT * 0.42) + ' ' + n(Lx) + ' ' + n(Ly)   // sym: опуклий бік, кінець лапи — без хвоста
+              : 'C' + n(tx - w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(Lx + w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(Lx) + ' ' + n(Ly));
             var K7 = tr.k, a7, xs = [], px7 = Lx;
-            for (a7 = 1; a7 < K7; a7++) xs.push(Lx + (Rx - Lx) * a7 / K7 + (rn7(tr.i * 7 + a7) - 0.5) * 0.08 * tr.w);
+            for (a7 = 1; a7 < K7; a7++) xs.push(Lx + (Rx - Lx) * a7 / K7 + (sym7 ? 0 : (rn7(tr.i * 7 + a7) - 0.5) * 0.08 * tr.w));
             xs.push(Rx);
             xs.forEach(function (x8, j8) { var y8 = j8 === xs.length - 1 ? Ry : tr.by + dr * 0.55, vy = tr.by - Math.max(1.5 * 1.67, 0.11 * hT), mx = (px7 + x8) / 2;   // виїмка між лапами ≥ 1,5 px
               d7 += 'Q' + n(px7 + (x8 - px7) * 0.2) + ' ' + n(vy) + ' ' + n(mx) + ' ' + n(vy + 0.4) + 'Q' + n(x8 - (x8 - px7) * 0.12) + ' ' + n(y8 + 0.6) + ' ' + n(x8) + ' ' + n(y8); px7 = x8; });
-            return d7 + 'C' + n(Rx - w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(tx + w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3) + ' ' + n(tx) + ' ' + n(tr.ty) + 'Z'; };
+            return d7 + (sym7 ? 'C' + n(Rx - w2 * 0.02) + ' ' + n(tr.by - hT * 0.42) + ' ' + n(tx + w2 * 0.3) + ' ' + n(tr.ty + hT * 0.45) : 'C' + n(Rx - w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(tx + w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3)) + ' ' + n(tx) + ' ' + n(tr.ty) + 'Z'; };
           extra += '<linearGradient id="tv7" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(top7) + '" x2="0" y2="' + n(bot7) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
           var dk7 = l.trunk === 'wood' ? mix('#7A5236', col.ring[2], 0.22) : mix(col.ring[2], '#0B2A26', 0.55), trW = Math.max(2 * 1.67, W7 * 0.11), t7s = '';
           t7s += '<rect x="' + n(cx - trW / 2) + '" y="' + n(bot7 - th * 0.15) + '" width="' + n(trW) + '" height="' + n(trH + th * 0.15) + '" rx="' + n(trW * 0.3) + '" fill="' + dk7 + '"/>';
           for (t7 = T7 - 1; t7 >= 0; t7--) { var dd = tierD(tiers[t7]);
             if (t7 < T7 - 1) t7s += '<path d="' + dd + '" fill="#06201C" opacity=".22" transform="translate(0 ' + n(0.7 * 1.67) + ')" filter="url(#sblur)"/>';   // тінь ярусу на нижній — пухнастість без дірок
             t7s += '<path d="' + dd + '" fill="url(#tv7)"/>'; }
-          var t3 = tiers[Math.min(2, T7 - 1)], qx = cx + (rn7(41) < 0.5 ? -1 : 1) * t3.w * 0.16, qy = t3.ty + (t3.by - t3.ty) * 0.58, qs = 4 * 1.67 / 2, sw7 = 1.25 * 1.67;   // QR-натяк 4×4 px
-          [[0, 0], [0, 1], [1, 1], [2, -0.2]].forEach(function (mq) { var u7 = sw7 * 1.15; t7s += '<rect x="' + n(qx - qs + mq[0] * u7 * 1.25) + '" y="' + n(qy - qs + mq[1] * u7 * 1.25) + '" width="' + n(u7) + '" height="' + n(u7) + '" rx="' + n(u7 * 0.28) + '" fill="' + col.dot + '" opacity=".9"/>'; });   // QR-натяк: три модулі кутом + один осторонь (не буква)
+          var t3 = tiers[Math.min(l.qr === 'center' ? T7 - 2 : 2, T7 - 1)], qx = l.qr === 'center' ? cx - 1.6 : cx + (rn7(41) < 0.5 ? -1 : 1) * t3.w * 0.16, qy = t3.ty + (t3.by - t3.ty) * 0.58, qs = 4 * 1.67 / 2, sw7 = 1.25 * 1.67;   // QR-натяк 4×4 px
+          if (l.qr === 'center') { var ew9 = 3.4 * 1.67, ey9 = t3.ty + (t3.by - t3.ty) * 0.62;   // v4.2 (Konst v12: «QR розщеплений, несиметричний тілу»): одне око QR рівно по осі ярусу
+            t7s += '<rect x="' + n(cx - ew9 / 2) + '" y="' + n(ey9 - ew9 / 2) + '" width="' + n(ew9) + '" height="' + n(ew9) + '" rx="' + n(ew9 * 0.24) + '" fill="none" stroke="' + col.dot + '" stroke-width="' + n(0.62 * 1.67) + '" opacity=".92"/>' +
+              '<rect x="' + n(cx - ew9 * 0.2) + '" y="' + n(ey9 - ew9 * 0.2) + '" width="' + n(ew9 * 0.4) + '" height="' + n(ew9 * 0.4) + '" rx="' + n(ew9 * 0.08) + '" fill="' + col.dot + '" opacity=".92"/>'; }
+          (l.qr === 'none' || l.qr === 'center' ? [] : [[0, 0], [0, 1], [1, 1], [2, -0.2]]).forEach(function (mq) { var u7 = sw7 * 1.15; t7s += '<rect x="' + n(qx - qs + mq[0] * u7 * 1.25) + '" y="' + n(qy - qs + mq[1] * u7 * 1.25) + '" width="' + n(u7) + '" height="' + n(u7) + '" rx="' + n(u7 * 0.28) + '" fill="' + col.dot + '" opacity=".9"/>'; });   // QR-натяк: три модулі кутом + один осторонь (не буква)
           if (l.form === 'branch-frost') { var lt = tiers[T7 - 1]; t7s += '<path d="M' + n(cx - lt.w * 0.42) + ' ' + n(lt.by - 0.6) + 'Q' + n(cx - lt.w * 0.3) + ' ' + n(lt.by - 2.6) + ' ' + n(cx - lt.w * 0.12) + ' ' + n(lt.by - 1.8) + '" fill="none" stroke="' + col.dot + '" stroke-width="' + n(1.25 * 1.67 * 0.7) + '" stroke-linecap="round" opacity=".55"/>'; }
           var kt7 = KITS[l.kit || ((o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0] || {}).kit || 'own'] || KITS.own;
           var bc = l.form === 'branch-frost' ? ['#FFCF80', '#FFCF80'] : l.form === 'branch-fluffy' ? ['#FFCF80', kt7.col[0], '#FFCF80'] : ['#FFCF80', kt7.col[0]];
@@ -318,7 +322,19 @@
             bc = ['#FFCF80', kt7.col[0], '#FFCF80'];
             bp = [[cx + tl.sk - 0.27 * tl.w, tl.by - 0.4], [cx + tl.sk + 0.27 * tl.w, tl.by - 0.4], [cx + tu.sk + sgq * 0.36 * tu.w, tu.by + vb7.droop * hTu * 0.55 + 1.5]]
               .map(function (b9) { var dx9 = b9[0] - cx, dy9 = b9[1] - cy, d9 = Math.hypot(dx9, dy9), lim = r - 4.5; return d9 > lim ? [cx + dx9 * lim / d9, cy + dy9 * lim / d9] : b9; }); }   // кулька — лише в лінзі
-          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
+          var thr = [];   // нитки підвісу (orn: hang)
+          if (l.orn === 'hang') {   // v4.2 (Konst v12: «прикраси звисають на краях ярусів, не торкаються нижнього, пропорційно — як ялинка тримає в руках»): кулька на нитці
+            // з кінчика лапи; яруси — нижній і через один вище, по парі симетрично; кулька висить перед нижчим ярусом; поза лінзою — не малюється
+            bc = []; bp = [];
+            [T7 - 1, T7 - 3].forEach(function (ti, k9) { if (ti < 0) return; var tr = tiers[ti], hT = tr.by - tr.ty, dr = vb7.droop * hT * (sym7 ? 0.5 : 1);
+              [-1, 1].forEach(function (sg) { var tx9 = cx + tr.sk + sg * (tr.w / 2 - 1.8), ty9 = tr.by - 0.9, by9 = tr.by + dr + 1.7 + 2.25 * 1.67 / 2, lo = tiers[ti + 1], free = true;
+                if (lo) { var hl = (lo.w / 2) * Math.max(0, Math.min(1, (by9 - lo.ty) / (lo.by - lo.ty))); free = Math.abs(tx9 - cx - lo.sk) > hl + 2.25 * 1.67 / 2 + 0.4; }
+                var lim9 = r - 4.5;   // перед нижчим ярусом — можна; поза лінзою — кулька сунеться вздовж краю ярусу всередину
+                if (Math.hypot(tx9 - cx, by9 - cy) > lim9) { if (Math.abs(by9 - cy) >= lim9) return; tx9 = cx + sg * Math.sqrt(lim9 * lim9 - (by9 - cy) * (by9 - cy)); ty9 = tr.by - 0.9; }
+                if (Math.abs(tx9 - cx) < tr.w * 0.18) return;
+                thr.push([tx9, ty9, by9]); bp.push([tx9, by9]); bc.push(k9 ? kt7.col[0] : '#FFCF80'); }); }); }
+          thr.forEach(function (t9) { t7s += '<path d="M' + n(t9[0]) + ' ' + n(t9[1]) + 'L' + n(t9[0]) + ' ' + n(t9[2] - 1.4) + '" stroke="' + col.star + '" stroke-width=".45" opacity=".85"/>'; });
+          bc.forEach(function (c8, i8) { var q8 = bp[i8], tr = tiers[Math.max(0, q8[0])], bx = l.orn === 'tips' || l.orn === 'hang' ? q8[0] : cx + tr.sk + q8[1] * tr.w, byy = l.orn === 'tips' || l.orn === 'hang' ? q8[1] : tr.ty + (tr.by - tr.ty) * (0.66 + 0.1 * rn7(60 + i8)), br = 2.25 * 1.67 / 2;
             t7s += '<circle cx="' + n(bx) + '" cy="' + n(byy) + '" r="' + n(br) + '" fill="' + c8 + '"/><circle cx="' + n(bx - br * 0.35) + '" cy="' + n(byy - br * 0.35) + '" r="' + n(br * 0.32) + '" fill="#fff" opacity=".7"/>'; });
           if (st7) { var sy7 = top7 - starH * 0.42, R17 = 4.5 * 1.67 / 2, R27 = R17 * 0.45, sp7 = '', a9;
             for (a9 = 0; a9 < 10; a9++) { var an9 = -Math.PI / 2 + a9 * Math.PI / 5, rq9 = a9 % 2 ? R27 : R17; sp7 += (a9 ? 'L' : 'M') + n(cx + rq9 * Math.cos(an9)) + ' ' + n(sy7 + rq9 * Math.sin(an9)); }
