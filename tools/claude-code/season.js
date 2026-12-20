@@ -24,7 +24,7 @@
   var COL = {
     hatStyles: {   // v5.2: палітри стилів шапки — спокійніші за лампи (зірка > лампи > прикраси); santa бере col.hat
       beanie: { body: ['#A9B8EC', '#7C8DCB', '#54639B'], cuff: ['#F3F6FF', '#D3DCF4', '#A3B1D6'], pom: ['#FFFFFF', '#EDF7F6', '#B2D2D7'] },
-      elf: { body: ['#9ED3A8', '#62AC7B', '#3D7B5A'], cuff: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], pom: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], bell: '#E9C86E' },
+      elf: { body: ['#B4E2BA', '#78BF8E', '#4C8E6A'], cuff: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], pom: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], bell: '#E9C86E' },
       'knit-stripe': { body: ['#FFF8EC', '#F1E3CB', '#D2BE98'], stripe: '#D9788A', cuff: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], pom: ['#FFFFFF', '#EDF7F6', '#B2D2D7'] } },
     hat: ['#E27B8E', '#C2445E', '#952B47'], fur: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], snow: ['#FFFFFF', '#E5F5F7', '#A7CCD5'],
     drift: [['#C9E3EC', '#9CC6D6'], ['#E3F2F7', '#B4D5E1'], ['#FBFEFF', '#A9C9D4']], ice: ['#FFFFFF', '#CFEFF6', '#8FC6D6'],
@@ -118,12 +118,12 @@
           'A' + n(hri) + ' ' + n(hri) + ' 0 0 0 ' + pt(P(ha0, hri)) + 'A' + n(hh2) + ' ' + n(hh2) + ' 0 0 1 ' + pt(P(ha0, hro)) + 'Z';
         var hbody, hpom = null, hbell = null, hhi = '', hextra = '', B0 = Q(-10, -1.6), B1 = Q(10, -1.6), hc = function (a) { return 'C' + a.map(function (p) { return pt(p); }).join(' '); };
         if (hst === 'elf') {   // довга вузька шапка, кінець перегнуто вбік і донизу, дзвіночок на кінці
-          var e0 = Q(-8.6, -1.8), e1 = Q(8.6, -1.8), ex = 1 + 0.35 * (hlean - 1), tip = Q(15.2 * ex, 6.0);
+          var hm = hhh / 12, Q = function (x, y) { return [cx + x * hz, cy - hro - y * hm * hz]; }, e0 = Q(-8.6, -1.8), e1 = Q(8.6, -1.8), ex = 1 + 0.35 * (hlean - 1), tip = Q(15.2 * ex, 6.0);
           hbody = 'M' + pt(e0) + hc([Q(-8.4, 5), Q(-4.6, 12.2), Q(4.4, 13.6)]) + hc([Q(10.6, 14.6), Q(15, 12.4), tip]) + hc([Q(13.2 * ex, 9), Q(10.4, 8.8), Q(9.2, 7)]) + hc([Q(8.7, 5), Q(8.5, 2), e1]) + 'Z';
           hhi = '<path d="M' + pt(Q(-6.2, 3)) + hc([Q(-6, 7.2), Q(-2.6, 11), Q(3.4, 11.9)]) + '" fill="none" stroke="#fff" stroke-opacity=".36" stroke-width="' + n(1.1 * hz) + '" stroke-linecap="round"/>';
           hbell = [tip[0] + 0.2 * hz, tip[1] + 1.6 * hz, 2.5 * hz];
         } else {   // beanie / knit-stripe: купол — кругліший (beanie) чи трохи «сповзає» вбік (knit-stripe)
-          var Hh = hst === 'beanie' ? 10.6 : 12.4, sh = (hst === 'beanie' ? 1.6 : 3.4) * hlean, tp = Q(sh, Hh);   // Hh — висота купола (в z), sh — зсув верха вбік (lean)
+          var Hh = (hst === 'beanie' ? 10.6 : 12.4) * hhh / 12, sh = (hst === 'beanie' ? 1.6 : 3.4) * hlean, tp = Q(sh, Hh);   // Hh — висота купола (в z), sh — зсув верха вбік (lean)
           hbody = 'M' + pt(B0) + hc([Q(-10.8, Hh * 0.7), Q(sh - 8, Hh), tp]) + hc([Q(sh + 8, Hh), Q(10.8, Hh * 0.7), B1]) + 'Z';
           hhi = '<path d="M' + pt(Q(-8.2, 3.6)) + hc([Q(-8.2, Hh * 0.62), Q(sh - 5.4, Hh - 1.5), Q(sh - 1.8, Hh - 1.7)]) + '" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width="' + n(1.1 * hz) + '" stroke-linecap="round"/>';
           hpom = [tp[0] + 0.8 * hz, tp[1] + 1.2 * hz, (hst === 'beanie' ? 3.6 : 3.9) * hz];
@@ -347,7 +347,7 @@
             return d7 + (sym7 ? 'C' + n(Rx - w2 * 0.02) + ' ' + n(tr.by - hT * 0.42) + ' ' + n(tx + w2 * 0.3) + ' ' + n(tr.ty + hT * 0.45) : 'C' + n(Rx - w2 * 0.28) + ' ' + n(tr.by - hT * 0.12) + ' ' + n(tx + w2 * 0.18) + ' ' + n(tr.ty + hT * 0.3)) + ' ' + n(tx) + ' ' + n(tr.ty) + 'Z'; };
           extra += '<linearGradient id="tv7" gradientUnits="userSpaceOnUse" x1="0" y1="' + n(top7) + '" x2="0" y2="' + n(bot7) + '"><stop offset="0" stop-color="' + col.ring[0] + '"/><stop offset=".55" stop-color="' + col.ring[1] + '"/><stop offset="1" stop-color="' + col.ring[2] + '"/></linearGradient>';
           var sheenD = function (tr) {   // sheen: 0..1 (1 — типова сила) — верхній край ярусу від верхівки донизу, світло зліва-згори (як відблиск лупи); зліва яскравіше, праворуч слабше; без дрібниці: два штрихи (м'який + тонкий)
-            var w2 = tr.w / 2, hT = tr.by - tr.ty, tx = cx + tr.sk * 0.3, dr = vb7.droop * hT * (sym7 ? 0.5 : 1), sg, out = '', sh = Math.min(1, +l.sheen || 1);
+            var w2 = tr.w / 2, hT = tr.by - tr.ty, tx = cx + tr.sk * 0.3, dr = vb7.droop * hT * (sym7 ? 0.5 : 1), sg, out = '', sh = 0.6 * Math.min(1, +l.sheen || 1);   // sheen: 1 = «м'яко» (за Sol: повна сила читалась окантовкою)
             [[-1, 0.8, 0.5], [1, 0.55, 0.22]].forEach(function (sd) {
               sg = sd[0]; var X = function (v) { return tx + sg * (w2 * v); },
                 c = sym7 ? [[tx, tr.ty], [X(0.3), tr.ty + hT * 0.45], [X(0.98), tr.by - hT * 0.42], [X(1), tr.by + dr]] : [[tx, tr.ty], [X(0.18), tr.ty + hT * 0.3], [X(0.72), tr.by - hT * 0.12], [X(1), tr.by + dr]],
