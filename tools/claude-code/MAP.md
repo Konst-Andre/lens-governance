@@ -13,7 +13,7 @@ flowchart TD
   S3 --> K([Твоє повідомлення])
   K --> K1[handoff-remind · env-remind: пам'ять / аркуш середовища<br/>konst-miss: «не побачив» — вада?<br/>promise-guard: відкриті «НЕ ЗРОБЛЕНО»<br/>route-remind: маршрут · ctx_watch: контекст і ліміти]
   K1 --> A([Крок агента: запис чи команда])
-  A --> A1[по черзі, перший, що відповів, зупиняє решту:<br/>secret-guard → run-guard → brief-guard<br/>→ ui-guard: пошук в інтернеті перед кроком форми<br/>→ rules-guard]
+  A --> A1[по черзі, перший, що відповів, зупиняє решту:<br/>secret-guard → run-guard → brief-guard<br/>→ ui-guard: пошук в інтернеті перед кроком форми<br/>→ (гейти коміту, див. нижче) → rules-guard останнім]
   A1 --> C([Коміт])
   C --> C1[commit-gate: гейт Lens_validate ✗ 0<br/>selftest приладів · храповик розмірів<br/>ui-review-gate · git pre-commit по індексу]
   C1 --> P([Після коміту])
@@ -45,11 +45,19 @@ flowchart TD
 | кінець ходу (за порядком, перший зупиняє решту) | `memory-guard` → `handoff-remind` → `promise-guard` → `konst-miss` → `rejected-guard` → `plan-web` | пам'ять не записано · «сказав — перевір» · прийняте 💡 без «Підсилення» · відхилена ідея вдруге · план без пошуку чи без Sol — агент доробляє | `tools/claude-code/hooks/` |
 | поріг контексту | `handoff_check revision` | рядок печатки «ревізія ✓ · HEAD … · ✗ 0» — як є, не словами агента | `tools/claude-code/handoff_check.py` |
 | ревізія, фоном | `doc_drift` · `konst_words` (Haiku, копійки) | ⓘ / ⚠: опис відстав від коду; твоє слово без сліду в комітах | `tools/claude-code/doc_drift.py` · `tools/claude-code/konst_words.py` |
-| перед стисненням | `handoff_exam` (Haiku + Terra) · `doors` | «незрозуміло K» — що новий агент не зрозуміє; «двері: K з N» — чи знайде агент іншого продукту нове в ядрі | `tools/claude-code/handoff_exam.py` |
+| перед стисненням | `handoff_exam` (Haiku + Terra); `handoff_exam.py doors` — окремою командою, не частиною звичайного іспиту | «незрозуміло K» — що новий агент не зрозуміє; «двері: K з N» — чи знайде агент іншого продукту нове в ядрі (фонова звірка нових файлів — `doc_drift doors` з ревізії) | `tools/claude-code/handoff_exam.py` |
 | стиснення | `precompact_guard` · `postcompact_check` | стиснення відкладено, доки ревізія не ✓; після — факти з репо, не з переказу | `tools/claude-code/hooks/` |
 | вилка, кадр, новий прилад | `xreview` (Sol) | звіт у `reviews/` з вироками агента; `--image` — Sol бачить кадри | `tools/claude-code/xreview.py` |
 | новий файл ядра | `doc_health` M23 · `handoff_check` (8в) | ⚠ «файл ядра без дверей»; «кандидат у бриф», коли рішення розсипане й по репо продукту | `tools/claude-code/doc_health.py` · `tools/claude-code/handoff_check.py` |
 
 **Як це зареєстровано.** Один диспетчер `tools/claude-code/hooks/lens-hooks.sh` на дев'ять подій у `~/.claude/settings.json` сесії (SessionStart · UserPromptSubmit · PreToolUse · PostToolUse · PostToolUseFailure · Stop · SubagentStop · PreCompact · SessionEnd): порядок машин і «перший, що відповів, зупиняє решту» — у ньому, не в налаштуваннях. Звірено 20.12.2026: PostToolUseFailure · SubagentStop · SessionEnd диспетчер приймає й нічого не робить; `postcompact_check` працює на SessionStart з `source=compact`. `.claude/settings.json` самого репо тримає лише хук старту репо.
+
+**Нюанси порядку (звірка Sol 20.12.2026, перевірено в диспетчері).**
+- Перед інструментом: `Read` · `Grep` · `Glob` — працює лише `rules-guard`; `Write` · `Edit` · `Bash` — ланцюг `secret-guard` → `run-guard` → `brief-guard` → `ui-guard` → `commit-gate` → `ui-review-gate gate` (на коміт і на `git push` у sandbox) → `review-remind stand` → `rules-guard`; перша відповідь зупиняє решту, тож `rules-guard` на коміті часто не доходить.
+- Крім гачків Claude Code, на самому `git commit` стоять git-гачки `pre-commit` (файли за індексом) і `commit-msg` (трейлер `Claude-Session:`) — ставить `commit_files.py install` на старті.
+- Після будь-якого інструмента (не лише коміту) диспетчер додає `held` — повідомлення, що автостиснення відкладено; `brief-guard post` може відповісти сам, без `review-remind`.
+- На твоє повідомлення основний текст дає перший з `handoff-remind` → `env-remind` → `konst-miss`; `konst-miss yes` / `word`, `held`, відкриті «НЕ ЗРОБЛЕНО», маршрут і `ctx_watch` додаються поруч.
+- `SessionStart` з `source=resume` / `fork`: `kpull`, хуки репо, фоновий selftest і WebKit встигають, а `start_facts`, `env_check` і профіль — ні.
+- Ревізію запускає не лише поріг контексту: ще й твоє «ревізія» (`handoff-remind`) і `ctx_watch` після коміту; ручний `/compact` без ✓ зупиняє `precompact_guard`, автостиснення — лише відкладає (за порогом і числом спроб).
 
 **Твої руки в цій карті** — лише рішення: «так» на крок, вирок на пристрої, Merge. Решту машини або роблять, або зупиняють агента.
