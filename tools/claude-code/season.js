@@ -83,7 +83,7 @@
       return { front: front, back: back }; }
     var twist = false;   // вид дроту шару гірлянди: smooth — одна нитка · twist — кручений, як «Оформлення» (світла нитка рисками поверх; Konst v7)
     function wire(dp, op) { return '<path d="' + dp + '" fill="none" stroke="' + col.wire + '" stroke-width="' + (twist ? 1.5 : 1.35) + '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (op || 1) + '"/>' +
-      (twist ? '<path d="' + dp + '" fill="none" stroke="' + mix(col.wire, '#FFFFFF', 0.38) + '" stroke-width=".7" stroke-dasharray=".8 .9" stroke-linecap="round" opacity="' + (op || 1) + '"/>' : ''); }
+      (twist ? '<path d="' + dp + '" fill="none" stroke="' + mix(col.wire, '#FFFFFF', 0.26) + '" stroke-width=".75" stroke-dasharray="1.5 1.3" stroke-linecap="round" opacity="' + (op || 1) + '"/>' : ''); }
     function wireTop(ps, free) { var dp = path(ps); return '<path d="' + dp + '" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.6" filter="url(#sblur)" transform="translate(0 1.1)"/>' +
       wire(dp) +   // світлу підкладку вільного дроту (Sol v6 №6) знято: Konst v7 — «поряд ще товстий провод, нафіга»
       '<path d="' + dp + '" fill="none" stroke="#fff" stroke-opacity=".33" stroke-width=".3" transform="translate(-.2 -.25)"/>'; }
@@ -210,7 +210,9 @@
           hung = { ps: dp, ld: ld }; g += wireTop(dp, 1) + clamp(A); }
         if (mode === 'wrap') {   // v5: одна обмотка, лампи висять з нижнього (вільного) краю витків на коротких підвісах (Konst v7: «нафіга ще товстий провод — обмотка одна»)
           var lows = sp2.front.map(function (gg) { var o2 = function (q) { return -(q[0] - cx) * uy + (q[1] - cy) * ux; }; return gg.pts.reduce(function (b2, p3) { return o2(p3) > o2(b2) ? p3 : b2; }, gg.pts[0]); }).filter(function (q) { return capD(q) > hw - 0.5; });
-          lows.forEach(function (q, ii) { var dr = 0.7 * m, e = [q[0], q[1] + dr]; if (e[1] + 6 * m > 95) return;
+          lows.forEach(function (q, ii) { var dr = 0.7 * m, e = [q[0], q[1] + dr];   // підвіс росте, доки лампа (центр ≈ e + 3m, радіус ≈ 2,6m) не зійде з тіла ручки (Konst 20.12, v9: «лампи wrap на тілі ручки»)
+            while (dr < 7 * m && onHandle(q[0], q[1] + dr + 3 * m, 2.6 * m)) { dr += 0.5 * m; e = [q[0], q[1] + dr]; }
+            if (e[1] + 6 * m > 95) return;
             g += wire('M' + pt(q) + 'L' + pt(e)); cand.push(e); });
           g += band(s0 + span); }
         if (mode === 'weave' || mode === 'ring') sp2.front.forEach(function (gg) { var q = gg.pts.reduce(function (b2, p3) { return Math.hypot(p3[0] - cx, p3[1] - cy) > Math.hypot(b2[0] - cx, b2[1] - cy) ? p3 : b2; }, gg.pts[0]), an2 = Math.atan2(q[1] - cy, q[0] - cx);
