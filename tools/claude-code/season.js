@@ -8,6 +8,7 @@
      hat      {at, size, lean, h}
      snowcap  {style: icicles|crust|fern, from, to, icicles: 0..2 (густота)}            — іній
      garland  {mode: rim|wrap|weave|ring, kit: own|village|ice, kit2, mix 0..1 (частка kit2), n (усього ламп), lamp, turns, rturns, span, sag (% запасу дроту), arc, at, wire: smooth|twist}
+//     tree     {form: fir|fir4|spruce|pine, cell: square|soft|dot, eye: heart|top|none, star, deco: balls|swag|none, snow} — замість гліфа (render → .tree)
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
@@ -23,7 +24,7 @@
   var COL = {
     hat: ['#E27B8E', '#C2445E', '#952B47'], fur: ['#FFFFFF', '#EDF7F6', '#B2D2D7'], snow: ['#FFFFFF', '#E5F5F7', '#A7CCD5'],
     drift: [['#C9E3EC', '#9CC6D6'], ['#E3F2F7', '#B4D5E1'], ['#FBFEFF', '#A9C9D4']], ice: ['#FFFFFF', '#CFEFF6', '#8FC6D6'],
-    wire: '#1E4A40', socket: '#8FA3A1', star: '#F6E3A6', moon: ['#FFF6D8', '#F6E3A6', '#D9B865'], flake: '#FFFFFF'
+    wire: '#1E4A40', socket: '#8FA3A1', star: '#F6E3A6', ring: ['#D6F7EE', '#9BE6D2', '#4DBFA6'], dot: '#F7FFFD', moon: ['#FFF6D8', '#F6E3A6', '#D9B865'], flake: '#FFFFFF'
   };
   var KITS = {   // форми й кольори наборів ламп; форма — цикл довжини форм, колір — цикл 4 зі зсувом (пара не повторюється поруч)
     own: { forms: ['drop', 'ball', 'crystal', 'icicle'], col: ['#FF8A7A', '#FFCF80', '#8FF0DC', '#9FD4FF'] },
@@ -31,8 +32,8 @@
     ice: { forms: ['ball', 'ss-flake', 'ss-tstar'], col: ['#7FC4F0', '#B9E3FA', '#5FA8E0', '#EFDCAD'], fixed: { 'ss-flake': '#FFFFFF' } }   // сніжинка — біла завжди (Konst v3: «фіолетова — має бути біла»); кулі — насичені блакитні, не «сніжки»
   };
   var SYMBOLS = '<symbol id="ss-bulb" viewBox="0 0 32 32"><g transform="rotate(180 16 16)"><path d="M17.6512 22.27H13.7612C12.9712 22.27 12.3212 22.91 12.3312 23.7V27.59C12.3312 28.38 12.9712 29.02 13.7612 29.02H14.0093C14.3418 29.6109 14.9749 30.01 15.7012 30.01C16.4275 30.01 17.0605 29.6109 17.393 29.02H17.6512C18.4412 29.02 19.0812 28.38 19.0812 27.59V23.7C19.0812 22.91 18.4412 22.27 17.6512 22.27Z" fill="__SOCKET__"/> <path d="M18.1611 23.13C18.4011 23.13 18.5911 22.95 18.6111 22.72C18.6811 21.86 19.0511 19.77 21.0711 17.53C22.9611 16.04 24.2111 13.78 24.3611 11.22C24.3811 10.98 24.3911 10.82 24.3911 10.72V10.71V10.7C24.3911 10.65 24.3911 10.62 24.3911 10.62C24.3311 5.84 20.4611 2 15.6911 2C10.9211 2 7.05111 5.84 7.00111 10.6C7.00111 10.6 6.99111 10.84 7.03111 11.24C7.19111 13.78 8.43111 16.03 10.3211 17.52C12.3411 19.77 12.7411 21.86 12.8111 22.72C12.8311 22.95 13.0211 23.13 13.2611 23.13H18.1611Z" fill="currentColor"/> <path d="M15.7011 10.7C17.3211 10.7 18.6411 12.01 18.6611 13.63V13.71C18.6611 13.74 18.6611 13.78 18.6511 13.84C18.6011 14.68 18.1911 15.47 17.5311 15.99L17.4611 16.04L17.4011 16.1C16.3011 17.32 16.0711 20.42 16.0311 22.12H15.3811C15.3311 20.42 15.0911 17.32 13.9911 16.1L13.9311 16.04L13.8611 15.99C13.2011 15.47 12.7911 14.69 12.7411 13.82C12.7411 13.78 12.7311 13.75 12.7311 13.73V13.64C12.7611 12.02 14.0911 10.7 15.7011 10.7ZM15.7011 9.69995C13.5311 9.69995 11.7611 11.45 11.7411 13.62C11.7411 13.62 11.7411 13.73 11.7511 13.91C11.8211 15.07 12.3911 16.09 13.2511 16.77C14.4511 18.11 14.3911 23.13 14.3911 23.13H17.0311C17.0311 23.13 16.9511 18.11 18.1611 16.78C19.0211 16.1 19.5911 15.07 19.6611 13.9C19.6711 13.79 19.6711 13.72 19.6711 13.67C19.6711 13.65 19.6711 13.63 19.6711 13.63C19.6411 11.45 17.8811 9.69995 15.7011 9.69995Z" fill="currentColor"/> <path d="M19.1674 25.0525C19.4394 25.0049 19.6213 24.7458 19.5737 24.4738C19.526 24.2018 19.2669 24.0199 18.9949 24.0675L12.2549 25.2475C11.9829 25.2951 11.801 25.5542 11.8486 25.8262C11.8963 26.0983 12.1554 26.2801 12.4274 26.2325L19.1674 25.0525ZM19.1178 27.2025C19.3897 27.1546 19.5714 26.8954 19.5236 26.6234C19.4757 26.3514 19.2165 26.1698 18.9445 26.2176L12.2945 27.3876C12.0225 27.4355 11.8408 27.6947 11.8887 27.9667C11.9365 28.2386 12.1958 28.4203 12.4678 28.3725L19.1178 27.2025Z" fill="__SOCKET__"/> <path d="M13.7912 5.43997C12.6812 7.35997 13.2412 9.75997 15.0412 10.79C16.8412 11.82 19.1912 11.11 20.3012 9.18997C21.4112 7.26997 20.8512 4.86997 19.0512 3.83997C17.2512 2.80997 14.9012 3.51997 13.7912 5.43997Z" fill="#fff" fill-opacity=".6"/></g></symbol><symbol id="ss-bell" viewBox="0 0 32 32"><path d="M12.5 27.5C12.9484 28.9419 14.3375 30 16 30C17.6625 30 19.0516 28.9419 19.5 27.5H12.5Z" fill="__SOCKET__"/> <path d="M16 6.55C15.31 6.55 14.75 5.99 14.75 5.3V3.25C14.75 2.56 15.31 2 16 2C16.69 2 17.25 2.56 17.25 3.25V5.3C17.25 5.99 16.69 6.55 16 6.55Z" fill="__SOCKET__"/> <path d="M27.6 22.8428C26.64 22.0702 26.06 20.9164 25.82 19.6923L24.09 10.7926C23.32 6.8495 19.94 4.01003 16 4C12.06 4.01003 8.68 6.8495 7.91 10.7926L6.18 19.6923C5.94 20.9164 5.36 22.0702 4.4 22.8428C3.55 23.5351 3 24.5886 3 25.7926V27.0268C3 27.5686 3.43 28 3.95 28H16H28.05C28.58 28 29 27.5686 29 27.0268V25.7926C29 24.5886 28.45 23.5351 27.6 22.8428Z" fill="currentColor"/></symbol><symbol id="ss-star" viewBox="0 0 32 32"><path d="M18.6992 4.62713L20.9469 8.93616C21.288 9.57602 21.9102 10.0259 22.6326 10.1259L27.3788 10.7758C29.9175 11.1257 30.9008 14.255 29.0244 15.9946L25.7733 18.9939C25.2114 19.5138 24.9505 20.2836 25.091 21.0334L25.8837 25.4324C26.3252 27.8819 23.7765 29.7915 21.5389 28.6717L17.0034 26.4222C16.3713 26.1123 15.6287 26.1123 14.9966 26.4222L10.4611 28.6717C8.22347 29.7815 5.67477 27.8819 6.11628 25.4324L6.90898 21.0334C7.04946 20.2836 6.78857 19.5138 6.22665 18.9939L2.97556 15.9946C1.09916 14.265 2.08251 11.1257 4.62118 10.7758L9.36737 10.1259C10.0898 10.0259 10.722 9.58601 11.0531 8.93616L13.3008 4.62713C14.4447 2.45762 17.5653 2.45762 18.6992 4.62713Z" fill="currentColor"/></symbol><symbol id="ss-flake" viewBox="0 0 36 36"><path fill="currentColor" d="M19 27.586V8.415l4.828-4.829s.707-.707 0-1.415c-.707-.707-1.414 0-1.414 0L19 5.586V1s0-1-1-1-1 1-1 1v4.586l-3.414-3.415s-.707-.707-1.414 0c-.707.708 0 1.415 0 1.415L17 8.415v19.171l-4.828 4.828s-.707.707 0 1.414 1.414 0 1.414 0L17 30.414V35s0 1 1 1 1-1 1-1v-4.586l3.414 3.414s.707.707 1.414 0 0-1.414 0-1.414L19 27.586z"/><path fill="currentColor" d="M34.622 20.866c-.259-.966-1.225-.707-1.225-.707l-6.595 1.767-16.603-9.586-1.767-6.595s-.259-.966-1.225-.707C6.24 5.297 6.5 6.263 6.5 6.263l1.25 4.664-3.972-2.294s-.866-.5-1.366.366c-.5.866.366 1.366.366 1.366l3.971 2.293-4.664 1.249s-.967.259-.707 1.225c.259.967 1.225.708 1.225.708l6.596-1.767 16.603 9.586 1.767 6.596s.259.966 1.225.707c.966-.26.707-1.225.707-1.225l-1.25-4.664 3.972 2.293s.867.5 1.367-.365c.5-.867-.367-1.367-.367-1.367l-3.971-2.293 4.663-1.249c0-.001.966-.26.707-1.226z"/><path fill="currentColor" d="M33.915 13.907l-4.664-1.25 3.972-2.293s.867-.501.367-1.367c-.501-.867-1.367-.366-1.367-.366l-3.971 2.292 1.249-4.663s.259-.966-.707-1.225c-.966-.259-1.225.707-1.225.707l-1.767 6.595-16.604 9.589-6.594-1.768s-.966-.259-1.225.707c-.26.967.707 1.225.707 1.225l4.663 1.249-3.971 2.293s-.865.501-.365 1.367c.5.865 1.365.365 1.365.365l3.972-2.293-1.25 4.663s-.259.967.707 1.225c.967.26 1.226-.706 1.226-.706l1.768-6.597 16.604-9.585 6.595 1.768s.966.259 1.225-.707c.255-.967-.71-1.225-.71-1.225z"/></symbol><symbol id="ss-tstar" viewBox="0 0 36 36"><path fill="currentColor" d="M27.287 34.627c-.404 0-.806-.124-1.152-.371L18 28.422l-8.135 5.834c-.693.496-1.623.496-2.312-.008-.689-.499-.979-1.385-.721-2.194l3.034-9.792-8.062-5.681c-.685-.505-.97-1.393-.708-2.203.264-.808 1.016-1.357 1.866-1.363L12.947 13l3.179-9.549c.268-.809 1.023-1.353 1.874-1.353.851 0 1.606.545 1.875 1.353L23 13l10.036.015c.853.006 1.606.556 1.867 1.363.263.81-.022 1.698-.708 2.203l-8.062 5.681 3.034 9.792c.26.809-.033 1.695-.72 2.194-.347.254-.753.379-1.16.379z"/></symbol>';
-  var KINDS = ['hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars'];
-  var LENS = { hat: 1, snowcap: 1, garland: 1, globe: 1 };   // шари, що рахуються від лупи — без deco не малюються
+  var KINDS = ['hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree'];
+  var LENS = { hat: 1, snowcap: 1, garland: 1, globe: 1, tree: 1 };   // шари, що рахуються від лупи — без deco не малюються
 
   function n(x) { return Math.round(x * 100) / 100; }
   function pt(p) { return n(p[0]) + ' ' + n(p[1]); }
@@ -54,7 +55,7 @@
     var adeg = d.deg == null ? 45 : d.deg, ah = adeg * Math.PI / 180, ux = Math.cos(ah), uy = Math.sin(ah), hw = (d.w || 10) / 2;
     function H(s, off) { return [cx + s * ux - uy * off, cy + s * uy + ux * off]; }   // точка на ручці: s — від центру лупи вздовж осі, off — поперек
     function onHandle(x, y, pad) { var s = (x - cx) * ux + (y - cy) * uy, off = -(x - cx) * uy + (y - cy) * ux; return s > r - 2 && Math.abs(off) < hw + pad; }
-    var lampGrad = {}, gid = 0, under = [], glass = [], top = [], extra = '';
+    var lampGrad = {}, gid = 0, under = [], glass = [], top = [], tree = [], extra = '';
     function grad(c) { if (!lampGrad[c]) { lampGrad[c] = 'sl' + (gid++);
       extra += '<radialGradient id="' + lampGrad[c] + '" cx=".35" cy=".3" r=".75"><stop stop-color="#FFFFFF"/><stop offset=".35" stop-color="' + c +
         '"/><stop offset="1" stop-color="' + mix(c, '#000000', 0.35) + '"/></radialGradient>'; } return lampGrad[c]; }
@@ -259,6 +260,55 @@
             n(cy + r) + 'Z" fill="url(#ssnow)" opacity=".92"/>' +
             (sh ? '<path d="M' + pt(P(198, r - 5.5)) + 'A' + n(r - 5.5) + ' ' + n(r - 5.5) + ' 0 0 1 ' + pt(P(246, r - 5.5)) + '" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity="' +
               n(0.45 * sh) + '"/><circle cx="' + n(hp[0]) + '" cy="' + n(hp[1]) + '" r=".9" fill="#fff" opacity="' + n(0.5 * sh) + '"/>' : '') + '</g>'); }   // відблиск скла кулі
+      } else if (kd === 'tree') {   // ялинка-гліф v2 (Konst 20.12 про v1: «космічний корабель, очка по кутах — двигуни, прикраси — рандомна каша»): яруси-гілки, без випадку
+        // form — яруси (ширини рядів згори вниз); кінці нижнього ряду ярусу звисають на модуль униз-назовні (лапа ялини), наступний ярус — вужчий («спідниці», не корпус);
+        // cell: square · soft · dot; eye: none · heart (одне око в серці середнього ярусу) · top (верхівка — QR-око замість зірки); star: star · none (з шапкою чи інеєм на
+        // верхівці ховається — Sol №4); deco: balls (кульки рівно по нижньому ряду ярусу через модуль) · swag (нитка-провис через ярус, вогники на рівних кроках) · none;
+        // snow 0|1 — сніг на верхніх гранях. Глибина — темніший тон усередині, край світлий (не дірки). Кульки беруть набір гірлянди, якщо вона є (Sol №5)
+        var FORMS = { fir: [[1, 3], [3, 5, 7], [5, 7, 9]], fir4: [[1, 3], [3, 5], [5, 7], [7, 9]], spruce: [[1], [1, 3], [3], [3, 5], [5], [5, 7]], pine: [[1, 3, 5], [5, 7, 9], [7, 9, 11]] };
+        var TI = FORMS[l.form || 'fir'] || FORMS.fir, ce = l.cell || 'soft', rows = [], tierEnd = [], i2, c2;
+        TI.forEach(function (tr) { tr.forEach(function (w) { rows.push((w - 1) / 2); }); tierEnd.push(rows.length - 1); });
+        var nr = rows.length, maxw = Math.max.apply(null, rows) + 1, topBusy = (o.layers || []).some(function (q) { var at = q.at == null ? -90 : q.at;
+          return (q.kind === 'hat' && Math.abs(((at + 450) % 360) - 270) < 50) || (q.kind === 'snowcap' && (q.from == null ? 200 : q.from) < 270 && (q.to == null ? 340 : q.to) > 270); });
+        var eyeM = l.eye || 'heart', stt = topBusy ? 'none' : eyeM === 'top' ? 'eye' : (l.star || 'star'), sr = stt === 'none' ? 0 : stt === 'eye' ? 3.3 : 1.7;
+        var u = Math.min(gl * 2.5 / (nr + 2 + sr), gl * 2.5 / (2 * maxw + 1)), yT = cy - (nr + 2 + sr) * u / 2 + sr * u;
+        var cells = {}, key = function (a, b) { return a + ':' + b; }, eyeAt = null;
+        if (eyeM === 'heart') for (var mt = Math.floor(TI.length / 2); mt < TI.length && !eyeAt; mt++) { var r0 = tierEnd[mt] - 2; if (r0 >= 0 && rows[r0] >= 2) eyeAt = [r0, -1]; }   // середній ярус, що вміщає око; ні — нижчий
+        var inEye = function (r3, c3, pad) { return eyeAt && r3 >= eyeAt[0] - pad && r3 <= eyeAt[0] + 2 + pad && c3 >= eyeAt[1] - pad && c3 <= eyeAt[1] + 2 + pad; };
+        for (i2 = 0; i2 < nr; i2++) for (c2 = -rows[i2]; c2 <= rows[i2]; c2++) { if (inEye(i2, c2, 0) || (inEye(i2, c2, 1) && Math.abs(c2) < rows[i2])) continue; cells[key(i2, c2)] = Math.abs(c2) === rows[i2] ? 2 : 1; }
+        tierEnd.forEach(function (te) { var hb = rows[te] + 1; if (!cells[key(te + 1, hb)]) { cells[key(te + 1, hb)] = 2; cells[key(te + 1, -hb)] = 2; } });   // лапи: кінці ярусу звисають
+        cells[key(nr + 1, 0)] = 3;   // стовбур — вузький, під нижньою спідницею (рядок nr — лапи останнього ярусу)
+        var X0 = function (c3) { return cx + (c3 - 0.5) * u; }, Y0 = function (r3) { return yT + r3 * u; }, sz = 0.88 * u, rx = ce === 'square' ? 0.12 * u : 0.34 * u, mods = [];
+        Object.keys(cells).forEach(function (k3) { var pr = k3.split(':').map(Number); mods.push([pr[0], pr[1], cells[k3]]); });
+        if (!cells[key(nr, 0)]) mods.push([nr, 0, 3]);
+        var gar = (o.layers || []).filter(function (q) { return q.kind === 'garland'; })[0], kt2 = KITS[(gar && gar.kit) || l.kit || 'village'] || KITS.village, orn = [], dm = l.deco || 'balls';
+        if (dm === 'balls') tierEnd.forEach(function (te, ti) { if (ti === 0) return; var hb = rows[te], k4 = 0;   // кульки: нижній ряд ярусу, через модуль від краю до серця, симетрично
+          for (c2 = hb - 1; c2 >= 1; c2 -= 2) [c2, -c2].forEach(function (cc2) { if (!inEye(te, cc2, 1)) orn.push([te, cc2, kt2.col[(ti + k4++) % kt2.col.length]]); }); });
+        var isO = {}; orn.forEach(function (q) { isO[key(q[0], q[1])] = 1; });
+        function cell(q, fl3) { var x3 = X0(q[1]) + (u - sz) / 2, y3 = Y0(q[0]) + (u - sz) / 2;
+          return ce === 'dot' ? '<circle cx="' + n(x3 + sz / 2) + '" cy="' + n(y3 + sz / 2) + '" r="' + n(sz * 0.5) + '"' + fl3 + '/>' : '<rect x="' + n(x3) + '" y="' + n(y3) + '" width="' + n(sz) + '" height="' + n(sz) + '" rx="' + n(rx) + '"' + fl3 + '/>'; }
+        function eye(x3, y3, w3, fl3) { return '<rect x="' + n(x3) + '" y="' + n(y3) + '" width="' + n(w3) + '" height="' + n(w3) + '" rx="' + n(0.26 * w3) + '" fill="none" stroke-width="' + n(0.25 * w3) + '"' + fl3 + '/>'; }
+        extra += lin('tacc', col.ring, '1', '1') + lin('tdeep', col.ring.map(function (h) { return mix(h, '#0B2A26', 0.34); }), '1', '1');
+        var eyes = []; if (eyeAt) eyes.push([X0(eyeAt[1]) + 0.3 * u, Y0(eyeAt[0]) + 0.3 * u, 2.4 * u]);
+        if (stt === 'eye') eyes.push([cx - 1.2 * u, yT - 2.9 * u, 2.4 * u]);
+        var tg = '<g transform="translate(0 1.1)" filter="url(#sblur)" opacity=".32">' + mods.map(function (q) { return cell(q, ' fill="#000"'); }).join('') + eyes.map(function (e3) { return eye(e3[0], e3[1], e3[2], ' stroke="#000"'); }).join('') + '</g>';
+        tg += mods.map(function (q) { return isO[key(q[0], q[1])] ? cell(q, ' fill="url(#tdeep)"') : cell(q, ' fill="url(#' + (q[2] === 1 ? 'tdeep' : 'tacc') + ')"'); }).join('');
+        tg += eyes.map(function (e3) { return eye(e3[0], e3[1], e3[2], ' stroke="url(#tacc)"') + '<rect x="' + n(e3[0] + e3[2] * 0.33) + '" y="' + n(e3[1] + e3[2] * 0.33) + '" width="' + n(e3[2] * 0.34) + '" height="' + n(e3[2] * 0.34) + '" rx="' + n(e3[2] * 0.08) + '" fill="' + col.dot + '"/>'; }).join('');
+        if (ce !== 'dot') tg += '<g fill="none" stroke="#fff" stroke-opacity=".42" stroke-width=".3">' + mods.filter(function (q) { return q[2] === 2; }).map(function (q) { var x3 = X0(q[1]) + (u - sz) / 2, y3 = Y0(q[0]) + (u - sz) / 2;   // блиск — лише світлий край силуету
+          return '<path d="M' + n(x3 + 0.15 * u) + ' ' + n(y3 + sz * 0.6) + 'L' + n(x3 + 0.15 * u) + ' ' + n(y3 + 0.15 * u) + 'L' + n(x3 + sz * 0.6) + ' ' + n(y3 + 0.15 * u) + '"/>'; }).join('') + '</g>';
+        orn.forEach(function (q) { var x3 = X0(q[1]) + u / 2, y3 = Y0(q[0]) + u / 2; tg += '<circle cx="' + n(x3) + '" cy="' + n(y3) + '" r="' + n(0.9 * u) + '" fill="' + q[2] + '" opacity=".28" filter="url(#sglow)"/>' +
+          '<circle cx="' + n(x3) + '" cy="' + n(y3) + '" r="' + n(0.46 * u) + '" fill="url(#' + grad(q[2]) + ')"/>'; });
+        if (dm === 'swag' && !gar) tierEnd.forEach(function (te, ti) { if (ti === 0) return; var ra = te - 1, Aa = [X0(-rows[ra]) + 0.4 * u, Y0(ra) + 0.45 * u], Bb = [X0(rows[te] + 1) - 0.4 * u, Y0(te) + 0.55 * u], j3, st5 = Math.max(3, Math.round(rows[te] * 1.2));
+          var dpp = ''; for (j3 = 0; j3 <= 16; j3++) { var t3 = j3 / 16; dpp += (j3 ? 'L' : 'M') + n(Aa[0] + (Bb[0] - Aa[0]) * t3) + ' ' + n(Aa[1] + (Bb[1] - Aa[1]) * t3 + Math.sin(Math.PI * t3) * 0.9 * u); }
+          tg += '<path d="' + dpp + '" fill="none" stroke="' + col.wire + '" stroke-width=".5" opacity=".9"/>';
+          for (j3 = 1; j3 < st5; j3++) { var t4 = j3 / st5, lx = Aa[0] + (Bb[0] - Aa[0]) * t4, ly = Aa[1] + (Bb[1] - Aa[1]) * t4 + Math.sin(Math.PI * t4) * 0.9 * u, lc = ['#FFCF80', '#FF8A7A', '#FFF3C4'][(j3 + ti) % 3];
+            tg += '<circle cx="' + n(lx) + '" cy="' + n(ly) + '" r="' + n(0.7 * u) + '" fill="' + lc + '" opacity=".35" filter="url(#sglow)"/><circle cx="' + n(lx) + '" cy="' + n(ly) + '" r="' + n(0.3 * u) + '" fill="' + lc + '"/>'; } });
+        if (l.snow) mods.forEach(function (q) { if (q[2] === 3 || cells[key(q[0] - 1, q[1])] || isO[key(q[0], q[1])]) return; var x3 = X0(q[1]) + (u - sz) / 2, y3 = Y0(q[0]) + (u - sz) / 2;
+          tg += '<rect x="' + n(x3 - 0.05 * u) + '" y="' + n(y3 - 0.1 * u) + '" width="' + n(sz + 0.1 * u) + '" height="' + n(0.36 * u) + '" rx="' + n(0.18 * u) + '" fill="#fff" opacity=".95"/>'; });
+        if (stt === 'star') { var sx2 = cx, sy2 = yT - 1.0 * u, R1 = 1.05 * u, R2 = 0.45 * u, sp = '', a4;
+          for (a4 = 0; a4 < 10; a4++) { var an4 = -Math.PI / 2 + a4 * Math.PI / 5, rr4 = a4 % 2 ? R2 : R1; sp += (a4 ? 'L' : 'M') + n(sx2 + rr4 * Math.cos(an4)) + ' ' + n(sy2 + rr4 * Math.sin(an4)); }
+          tg += '<circle cx="' + n(sx2) + '" cy="' + n(sy2) + '" r="' + n(1.6 * u) + '" fill="' + col.star + '" opacity=".3" filter="url(#sglow)"/><path d="' + sp + 'Z" fill="' + col.star + '" stroke="' + mix(col.star, '#000000', 0.25) + '" stroke-width=".25" stroke-linejoin="round"/>'; }
+        tree.push(tg);
       } else if (kd === 'stars') {   // зимова ніч: зірки, іскри, місяць-серп у вільному куті (aurora — виключено з концепції)
         var gs = '', ii;
         for (ii = 0; ii < (l.n == null ? 16 : l.n); ii++) { var sx = 4 + 92 * rand(), sy = 3 + 35 * rand(), sr = [0.4, 0.55, 0.7][Math.floor(rand() * 3)];
@@ -284,7 +334,7 @@
       '<clipPath id="sout"><path clip-rule="evenodd" d="M-60 -60H160V160H-60Z M' + n(cx - r - 4) + ' ' + n(cy) + 'a' + n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(2 * (r + 4)) + ' 0a' +
       n(r + 4) + ' ' + n(r + 4) + ' 0 1 0 ' + n(-2 * (r + 4)) + ' 0Z"/></clipPath></defs>';
     function svg(parts) { parts = parts.filter(Boolean); return parts.length ? '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="' + vb + '">' + defs + parts.join('') + '</svg>' : ''; }
-    return { under: svg(under), glass: svg(glass), top: svg(top) };
+    return { under: svg(under), glass: svg(glass), top: svg(top), tree: svg(tree) };   // tree — замість гліфа (pwa_icon кладе його на місце SVG гліфа)
   }
   root.LensSeason = { render: render, COL: COL, KINDS: KINDS, KITS: KITS };
 })(typeof window !== 'undefined' ? window : globalThis);

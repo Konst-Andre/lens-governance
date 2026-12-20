@@ -304,7 +304,7 @@ def deco_svg(c, L, st, kind):
            ' stroke-opacity=".35" stroke-width="1.1" stroke-linecap="round"/></svg>')
     return under, top
 
-SEASON = ('hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars')   # сезонні шари (QRL-27, Konst 19.12.2026: «кожну іконку
+SEASON = ('hat', 'snowcap', 'garland', 'drift', 'snow', 'globe', 'stars', 'tree')   # сезонні шари (QRL-27, Konst 19.12.2026: «кожну іконку
 # доопрацювати… шапка скошена, гірлянда відчепилась від лупи» → прикраси НЕ малюються на око: кожна рахується від геометрії лупи deco
 # (cx · cy · r · deg): шапка сідає кантом по дузі обідка, гірлянда кріпиться на обідку й на муфті, бурульки висять з дуги інію).
 # Шар: {"kind", …параметри}; порядок малювання — під лупою (drift) · у склі під гліфом (globe) · над усім (решта). Кольори — SEASON_COL,
@@ -324,25 +324,25 @@ def season_check(c):
     for l in se.get('layers', []):
         if l.get('kind') not in SEASON:
             raise SystemExit(f'конфіг season: шар «{l.get("kind")}» не з {list(SEASON)}')
-        if l['kind'] in ('hat', 'snowcap', 'garland', 'globe') and not c.get('deco'):
+        if l['kind'] in ('hat', 'snowcap', 'garland', 'globe', 'tree') and not c.get('deco'):
             raise SystemExit(f'конфіг season: шар «{l["kind"]}» рахується від лупи — потрібен deco')
 
 
-def season_svg(c, kind):
+def season_svg(c, kind, gcol=None):
     """→ (під лупою, у склі під гліфом, над усім): рушій season.js (один для Lab-конструктора й PNG — прев'ю ≡ файлу за будовою,
     Konst 19.12.2026) у Chromium; mask — стиснуто до центру тим самим множником, що й deco."""
     se, d = c['season'], c.get('deco')
     o = {'deco': dict({'deg': 45, 'w': 10}, **{k: d[k] for k in ('cx', 'cy', 'r', 'deg', 'w') if k in d}) if d else None,
          'glyphHalf': frac(c, 'any') * 100 / 2 + 2.5, 'layers': se.get('layers', []), 'seed': se.get('seed', 7),
-         'colors': se.get('colors', {}), 'k': frac(c, 'mask') / frac(c, 'any') if (kind == 'mask' and d) else 1}
-    key = json.dumps(o, sort_keys=True)
+         'colors': dict(gcol or {}, **se.get('colors', {})), 'k': frac(c, 'mask') / frac(c, 'any') if (kind == 'mask' and d) else 1}
+    key = json.dumps(o, sort_keys=True)   # gcol — кольори гліфа (ring · dot): ялинка-гліф тим самим склом
     if key not in _SEASON:
         from playwright.sync_api import sync_playwright
         js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'season.js'), encoding='utf-8').read()
         with sync_playwright() as p:
             b = p.chromium.launch(); pg = b.new_page(); pg.route('**/*', lambda r: r.abort())
             pg.set_content('<!doctype html><script>' + js + '</script>')
-            _SEASON[key] = pg.evaluate('o => { const r = LensSeason.render(o); return [r.under, r.glass, r.top]; }', o)
+            _SEASON[key] = pg.evaluate('o => { const r = LensSeason.render(o); return [r.under, r.glass, r.top, r.tree]; }', o)
             b.close()
     return tuple(_SEASON[key])
 
@@ -406,7 +406,9 @@ def icon_html(c, pr, kind, style):
     bg = f'background:linear-gradient(150deg,{g1},{g2})' if style == 'accent' else f'background-color:{L["bgc"]};background-image:{L["aur"]}'
     if c.get('bg'): bg = f'background:{c["bg"]}'   # свій фон продукту літералом CSS (ICON-2: у сторінки нема аврори — QR Lens)
     du, dt = deco_svg(c, L, st, kind) if c.get('deco') else ('', '')
-    su, sg, stp = season_svg(c, kind) if c.get('season') else ('', '', '')   # сезон (QRL-27): замет під лупою · сніг у склі · прикраси над усім
+    gcol = {'ring': ring, 'dot': dot} if dk else None
+    su, sg, stp, stree = season_svg(c, kind, gcol) if c.get('season') else ('', '', '', '')   # сезон (QRL-27): замет під лупою · сніг у склі · прикраси над усім
+    if stree: svg = stree   # шар tree — ялинка з модулів замість гліфа (тим самим склом: ring · dot · тінь групою · блиск)
     if c.get('season', {}).get('bg'): bg = f'background:{c["season"]["bg"]}'
     return (f'<!-- іконка «{kind}» · стиль {style} · згенеровано {SELF} icons зі сторінки {os.path.basename(c["stand"])} (A75); руками не правити -->\n'
             f'<!doctype html><style>html,body{{margin:0}}.i{{position:relative;width:{ICON_CSS}px;height:{ICON_CSS}px;overflow:hidden;{bg}}}'
