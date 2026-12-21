@@ -86,7 +86,7 @@ def verdict(d):
     if not idx: return None
     # REV-7 Г5 (EquipLens S46 26.11, хибне): хід, що почався зі сповіщення системи (<task-notification> фонового завдання), — не відповідь Konst;
     #   слова-рішення в ньому — зі старого повідомлення, вже судженого своїм ходом → тиша
-    if turn_opener(L).startswith('<task-notification'): return None
+    if turn_opener(L).startswith(('<task-notification', '[SYSTEM NOTIFICATION')): return None
     u = real_user(L[idx[-1]])
     # AE S106 (25.10.2026, хибне втретє на стартовому — S103 · S105 · S106, щоразу інший зворот: «рішення Konst», «| ні — чому»):
     #   перше повідомлення сесії з рядком «СТАРТ:» — копія стартового з самері §6, тобто вже записане в репо → не судимо цілком

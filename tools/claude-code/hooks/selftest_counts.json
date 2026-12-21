@@ -25,7 +25,7 @@
  "handoff_check.py selftest": 154,
  "handoff_exam.py selftest": 86,
  "journal_rotate.py selftest": 8,
- "konst-miss.sh selftest": 60,
+ "konst-miss.sh selftest": 61,
  "konst_words.py selftest": 12,
  "lens-hooks.sh profile-test": 12,
  "lens-hooks.sh start-test": 24,

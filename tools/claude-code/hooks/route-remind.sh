@@ -110,7 +110,7 @@ def route_text(cwd, text=''):
 PASTE = re.compile(r'(?s)<pasted_content id="[^"]*">.*?</pasted_content id="[^"]*">')   # вставлене Konst — не його питання (аудит S156 №4; code.claude.com/docs/en/hooks, 19.11.2026)
 
 def run(d, rep=None, src=None):
-    if (d.get('prompt') or '').lstrip().startswith('<task-notification'): return None   # REV-7 Г2 (EquipLens S61): сповіщення фонового завдання — не хід Konst
+    if (d.get('prompt') or '').lstrip().startswith(('<task-notification', '[SYSTEM NOTIFICATION')): return None   # REV-7 Г2 (EquipLens S61): сповіщення фонового завдання — не хід Konst
     asked = bool(ASK.search(PASTE.sub(' ', d.get('prompt') or '')))
     if rep is None:
         tp = d.get('transcript_path')

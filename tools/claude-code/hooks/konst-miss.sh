@@ -30,7 +30,7 @@ YES = re.compile(r"(?<![\w'’])(приймаю|прийнято|беремо|з
 ASIS = re.compile(r"(?<![\w'’])(як є|дослівно|без підсилення)(?![\w'’])", re.I)
 NOIDEA = re.compile(r"(?<![\w'’])(не треба|не потрібн\w*|не варто|хай (?:за)?лиш\w*|відкида\w*|не приймаю|не беремо)(?![\w'’])", re.I)   # SYN-1 звірка 09.12: голе «Так» + відмова / питання про 💡 — не прийняття (хибні 06.12 S63 · 07.12 PRO15-1 ×4)
 QNOIDEA = re.compile(r"(?<![\w'’])(?:за)?питання(?![\w'’])[^\n]*\?|(?<![\w'’])чи\s[^?\n]{0,80}(?:пропозиц\w*|💡|записан\w*)[^?\n]*\?", re.I)   # питання — лише з «?» (аудит sonnet 09.12: «Питання по Д3 — потім» — не відмова)
-SERVICE = re.compile(r"\s*(Stop hook feedback|<system-reminder>|<command-|<local-command|<task-notification>)")   # EquipLens S68 (09.12.2026, хибне): сповіщення фонової задачі — не слово Konst («ICON-1» з виводу env_check дав нагадування про іконку)
+SERVICE = re.compile(r"\s*(Stop hook feedback|<system-reminder>|<command-|<local-command|<task-notification>|\[SYSTEM NOTIFICATION)")   # EquipLens S68 (09.12.2026, хибне): сповіщення фонової задачі — не слово Konst («ICON-1» з виводу env_check дав нагадування про іконку)
 
 def last_report(path, tail=4_000_000):
     """Текст останньої відповіді агента (між двома повідомленнями людини) — з хвоста розмови: журнал може мати 10+ МБ."""
@@ -221,7 +221,8 @@ def selftest():
           ('слово: без слова → тиша', {'session_id': 'w3', 'prompt': 'зроби капсулу теми'}, False),
           ('слово: «значки табів після політу двоять» → тиша (елемент UI, хибне S63)', {'session_id': 'w4', 'prompt': 'значки табів після політу починають двоїти'}, False),
           ('слово: «значок застосунку з табами» → нагадування (є слово застосунку)', {'session_id': 'w5', 'prompt': 'значок застосунку як у табів'}, True),
-          ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False)]
+          ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False),
+          ('слово: сповіщення з шапкою «[SYSTEM NOTIFICATION» і «незрозуміло» в команді → тиша (хибне QR CC-28)', {'session_id': 'w6b', 'prompt': '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event\n<task-notification>\n<summary>grep незрозуміло</summary>'}, False)]
     wc += [('прогрів: «прогрій на 6» → нагадування про правило', {'session_id': 'w7', 'prompt': 'прогрій на 6'}, True),
            ('прогрів: «розігрій вікно на ранок» → нагадування', {'session_id': 'w8', 'prompt': 'розігрій вікно на ранок'}, True),
            ('прогрів: «прогрів скла на iOS» (A130) → тиша', {'session_id': 'w9', 'prompt': 'прогрів скла на iOS досі блимає'}, False),
