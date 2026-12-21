@@ -14,6 +14,7 @@
 #          HC_INJECT=kept … selftest → ✗ (зуб (17) REV-6: мертвий якір «Свідомо лишено» не бачить)
 #          HC_INJECT=branch … selftest → ✗ (зуб (18) BR-1: влитих гілок на origin не бачить) · HC_BRANCH=0 — вимкнути (18)
 #          HC_INJECT=startptr … selftest → ✗ (зуб (13г) START-2: стартове-зріз §0 не бачить)
+#          HC_INJECT=rotated … selftest → ✗ (зуб QR CC-28: вердикти сесії, ротовані в journal/<місяць>.md, не бачить)
 #          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
 import glob, json, os, re, subprocess, sys, tempfile, time
@@ -714,7 +715,9 @@ def hooks_journal(repos):
     # AE S144: раніше один рядок сесії давав ✓ усім гачкам — handoff-remind ×2 після першого запису пройшов без вердикту.
     # Тепер кожен гачок, що спрацював, має бути названий у рядку цієї сесії; INFO_HOOKS — лічильники, не рішення.
     key = 'session_' + tail[:16] if tail else None   # 8 знаків не унікальні: сесії одного акаунта мають спільний початок — рядки S60 давали S61 «вердикти є» (EquipLens S61, 05.12)
-    mine = [l for l in open(k, encoding='utf-8').read().splitlines() if key and key in l]
+    # QR CC-28: паралельна сесія ротує журнал — рядок живої сесії їде в journal/<місяць>.md, і вердикти «зникали» (хибне ✗) → читати й місячні файли
+    arch = [] if os.environ.get('HC_INJECT') == 'rotated' else sorted(glob.glob(os.path.join(os.path.dirname(k), 'journal', '*.md')))
+    mine = [l for f in [k] + arch for l in open(f, encoding='utf-8').read().splitlines() if key and key in l]
     VERD = re.compile(r'справжн|хибн|дубл|пропуск', re.I)   # REV-8 Р8 (Sol 9): згадка назви — не вирок; рядок сесії мусить мати слово вироку
     judged = mine if os.environ.get('HC_INJECT') == 'verdword' else [l for l in mine if VERD.search(l)]
     miss = [h for h in sorted(by) if h not in INFO_HOOKS and not any(h in l for l in judged)]
@@ -1298,6 +1301,13 @@ def selftest():
                              ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` хибне | x |\n', '✓')]:
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    os.makedirs(os.path.join(jd, 'journal')); rot = os.path.join(jd, 'journal', 'HOOK_JOURNAL_2026-10.md')
+    open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write('| 10.10 | `session_Z` | x |\n')
+    for name, body, want in [('рядок сесії ротовано в journal/<місяць>.md → ✓ (зуб HC_INJECT=rotated, QR CC-28)', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` справжнє | x |\n', '✓'),
+                             ('у місячному файлі — лише чужа сесія → ✗', '| 10.10 | `session_AAAAAAAACCCCCCCC` | `handoff-remind` справжнє | x |\n', '✗')]:
+        open(rot, 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
+        print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    os.remove(rot)
     # 💡 tally тіні (09.12): tsv тіні є, рядка «тінь promise-guard» у рядках сесії нема → ✗ з готовим рядком; є — тиша; зуб HC_INJECT=shadow
     shp = f"/tmp/lens-shadow-{os.environ['CLAUDE_CODE_SESSION_ID']}.tsv"; open(shp, 'w').write('t\tclaim\tтиша\t\nt\tclaim\tclaim-no-hash\tx\n')
     for name, body, want in [('тінь є, рядка tally нема → ✗ з готовим рядком', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', True),

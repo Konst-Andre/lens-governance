@@ -22,7 +22,7 @@
  "gate_stamp.py selftest": 45,
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 31,
- "handoff_check.py selftest": 154,
+ "handoff_check.py selftest": 156,
  "handoff_exam.py selftest": 86,
  "journal_rotate.py selftest": 8,
  "konst-miss.sh selftest": 61,
