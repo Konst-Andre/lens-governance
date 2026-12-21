@@ -815,10 +815,13 @@ def foreign(repos):
     return {os.path.basename(os.path.abspath(r)) for r in repos if r not in own} if own else set()
 
 
-def foreign_env(ev, fr):
+def foreign_env(ev, fr, own=()):
     """Рядки env_check: сам чужий репо або рядок ядра про чужий репо («⚠ <репо> не адаптоване»); підсумок «власники ⚠» — чужий, коли інших без власника нема."""
     if not fr: return ev
-    out = [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and (t.split(':', 1)[0] in fr or any(re.search(r'⚠ ' + re.escape(n) + r'\b', t) for n in fr)) else (g, t) for g, t in ev]
+    def alien(t):   # «⚠ <репо> не адаптоване»: репо поза переліком сесії (без env_check — svitlo-uz) — теж чуже
+        m = re.search(r'⚠ (\S+) не адаптоване', t)
+        return t.split(':', 1)[0] in fr or bool(m and m.group(1) not in own)
+    out = [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and alien(t) else (g, t) for g, t in ev]
     rest = any(g == '✗' and 'без власника' in t for g, t in out)
     return [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and 'власники ⚠' in t and not rest else (g, t) for g, t in out]
 
@@ -1091,7 +1094,7 @@ def revision(root='/home/user', once=None):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf): bad = report(rs)
     txt = buf.getvalue().strip()
-    ev = foreign_env(env_lines(rs), foreign(rs))   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
+    ev = foreign_env(env_lines(rs), foreign(rs), {os.path.basename(r_) for r_ in rs} - foreign(rs))   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
     if ev: txt += '\n— env_check (свіжий прогін)\n' + '\n'.join(f'  {g} {t}' for g, t in ev); bad = bad or any(g == '✗' for g, _ in ev)
     br = branch_lines(rs)   # (18) BR-1: влиті гілки — агент видаляє сам
     try:   # S83 (Konst ≈ 23:00: «агент нагадав змінити токен до дати»): вхід Codex оновився в цій сесії — змінна CODEX_AUTH_JSON_B64 стара → ⚠ export
@@ -1434,8 +1437,8 @@ def selftest():
     f1, f2 = os.path.join(tf, 'MineR'), os.path.join(tf, 'OtherR')
     for q in (f1, f2): os.makedirs(q); sh(q, 'git', 'init', '-q'); sh(q, 'git', 'commit', '-q', '--allow-empty', '-m', 'x')
     f0 = foreign([f1, f2]); sh(f1, 'git', 'commit', '-q', '--allow-empty', '-m', 'y\n\nClaude-Session: https://claude.ai/code/session_FRN'); f3 = foreign([f1, f2])
-    fe = foreign_env([('✗', 'OtherR: env_check — exit 1'), ('✗', 'MineR: env_check — ✗ ⚠ OtherR не адаптоване — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'})
-    fm = foreign_env([('✗', 'MineR: env_check — ✗ ⚠ своє — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'})
+    fe = foreign_env([('✗', 'OtherR: env_check — exit 1'), ('✗', 'MineR: env_check — ✗ ⚠ OtherR не адаптоване — без власника'), ('✗', 'MineR: env_check — ✗ ⚠ svitlo-uz не адаптоване: нема CLAUDE.md — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'}, {'MineR'})
+    fm = foreign_env([('✗', 'MineR: env_check — ✗ ⚠ MineR не адаптоване — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'}, {'MineR'})
     rcases += [('чужі ✗: комітів сесії нема ніде → нічого не чуже', f0 == set()), ('чужі ✗: коміт сесії лише в MineR → чуже OtherR (зуб HC_INJECT=foreign)', f3 == {'OtherR'}),
                ('чужі ✗: env_check чужого, рядок ядра про чужого й підсумок власників → ⓘ', all(g == 'ⓘ' and t.startswith('чуже ✗') for g, t in fe)),
                ('чужі ✗: своє ⚠ без власника лишається ✗ разом із підсумком', all(g == '✗' for g, t in fm))]
