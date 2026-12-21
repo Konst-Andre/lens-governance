@@ -14,6 +14,7 @@
 #          HC_INJECT=kept … selftest → ✗ (зуб (17) REV-6: мертвий якір «Свідомо лишено» не бачить)
 #          HC_INJECT=branch … selftest → ✗ (зуб (18) BR-1: влитих гілок на origin не бачить) · HC_BRANCH=0 — вимкнути (18)
 #          HC_INJECT=startptr … selftest → ✗ (зуб (13г) START-2: стартове-зріз §0 не бачить)
+#          HC_INJECT=foreign … selftest → ✗ (зуб QR CC-28: ✗ чужого репо знову тримає ревізію)
 #          HC_INJECT=rotated … selftest → ✗ (зуб QR CC-28: вердикти сесії, ротовані в journal/<місяць>.md, не бачить)
 #          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
@@ -803,11 +804,31 @@ def warn_own(repo, t, rows=None, ids=None, today=None):
     if st == 'info': return 'ⓘ', f'{t} — прийнято: {note}'
     return '⚠', t + (' · без власника (`tools/claude-code/WARN_OWNERS.md`)' if note.startswith('без власника') else f' · {note}')
 
+# 💡 Konst QR CC-28, 22.12.2026 («оціни з підсиленням… не втрачати якість»): ✗ репо, якого ця сесія не торкалась, — не її борг, а тримали її стиснення
+#   (21.12: 9 відкладень; після правки лишились самі чужі ✗). Чуже = у репо нема комітів сесії й нема незакоміченого → ✗ стає «ⓘ чуже ✗», лічильник —
+#   окремим предметом печатки (борг видно, він не зникає). Жодне репо не «своє» (сесія без комітів, локально) → усе як було. Світ: «clean as you code» —
+#   ворота судять зміну, старе — окремим числом (docs.sonarsource.com, 22.12.2026). Зуб: HC_INJECT=foreign.
+def foreign(repos):
+    tail = session_tail()
+    if not tail or os.environ.get('HC_INJECT') == 'foreign': return set()
+    own = {r for r in repos if git(r, 'log', '-1', '--format=%h', f'--grep=session_{tail}') or git(r, 'status', '--porcelain')}
+    return {os.path.basename(os.path.abspath(r)) for r in repos if r not in own} if own else set()
+
+
+def foreign_env(ev, fr):
+    """Рядки env_check: сам чужий репо або рядок ядра про чужий репо («⚠ <репо> не адаптоване»); підсумок «власники ⚠» — чужий, коли інших без власника нема."""
+    if not fr: return ev
+    out = [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and (t.split(':', 1)[0] in fr or any(re.search(r'⚠ ' + re.escape(n) + r'\b', t) for n in fr)) else (g, t) for g, t in ev]
+    rest = any(g == '✗' and 'без власника' in t for g, t in out)
+    return [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and 'власники ⚠' in t and not rest else (g, t) for g, t in out]
+
+
 def report(repos):
-    bad = False
+    bad = False; fr = foreign(repos)
     for r in repos:
         name, L = check_repo(r)
         print(f'— {name}')
+        if os.path.basename(os.path.abspath(r)) in fr: L = [('ⓘ', 'чуже ✗ ' + t) if g == '✗' else ('ⓘ', 'чуже: ' + t) if g == 'ⓘ' else (g, t) for g, t in L]
         for s, t in L:
             if s == '⚠': s, t = warn_own(os.path.abspath(r), t)   # REV-7 Д5б
             print(f'  {s} {t}'); bad |= s == '✗'
@@ -1070,7 +1091,7 @@ def revision(root='/home/user', once=None):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf): bad = report(rs)
     txt = buf.getvalue().strip()
-    ev = env_lines(rs)   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
+    ev = foreign_env(env_lines(rs), foreign(rs))   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
     if ev: txt += '\n— env_check (свіжий прогін)\n' + '\n'.join(f'  {g} {t}' for g, t in ev); bad = bad or any(g == '✗' for g, _ in ev)
     br = branch_lines(rs)   # (18) BR-1: влиті гілки — агент видаляє сам
     try:   # S83 (Konst ≈ 23:00: «агент нагадав змінити токен до дати»): вхід Codex оновився в цій сесії — змінна CODEX_AUTH_JSON_B64 стара → ⚠ export
@@ -1089,8 +1110,8 @@ def revision(root='/home/user', once=None):
     if miss: txt += (f'\n  ✗ коміти сесії без запису в самері — {len(miss)}: ' + ' · '.join(miss[:10]) + (' …' if len(miss) > 10 else '')
                      + ' → рядком §1 самері (що · дім · коміт)')
     ls_ = [l.strip() for l in txt.splitlines()]
-    mc = {'bad': sum(1 for l in ls_ if l.startswith('✗')), 'checks': sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), 'unver': sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l),
-          'warns': list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠')))}
+    mc = {'bad': sum(1 for l in ls_ if l.startswith('✗')), 'checks': sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), 'unver': sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l and not l.startswith('ⓘ чуже')),
+          'warns': [f'чужих ✗ {n_}' for n_ in [sum(l.startswith('ⓘ чуже ✗') for l in ls_)] if n_] + list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠')))}
     s = seal(rs, mc['bad'], mc['checks'], mc['unver'], mc['warns'])
     open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}\n' + json.dumps(mc, ensure_ascii=False))   # другий рядок — печатка: її судить done() (PreCompact · REV-2 · promise-guard ④), не наявність мітки (REV-8 Р1); третій — машинна частина (кеш за HEAD, крок 7 EXAM-2)
     if once: open(once, 'w').write(h)
@@ -1408,6 +1429,17 @@ def selftest():
                ('(12) «не зберігаємо» в самері → ✓', a2 and a2[0] == '✓'),
                ('(12) зображень нема → тиша', attachments([ra], os.path.join(tf, 'tr0.jsonl')) is None),
                ('(12) журналу нема → ⓘ «не перевірено», не ✓', (attachments([ra], os.path.join(tf, 'none.jsonl')) or ('',))[0] == 'ⓘ')]
+    # чужі ✗ (QR CC-28): репо без комітів сесії — ⓘ, своє — ✗; нема жодного свого — як було
+    _k = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_FRN'
+    f1, f2 = os.path.join(tf, 'MineR'), os.path.join(tf, 'OtherR')
+    for q in (f1, f2): os.makedirs(q); sh(q, 'git', 'init', '-q'); sh(q, 'git', 'commit', '-q', '--allow-empty', '-m', 'x')
+    f0 = foreign([f1, f2]); sh(f1, 'git', 'commit', '-q', '--allow-empty', '-m', 'y\n\nClaude-Session: https://claude.ai/code/session_FRN'); f3 = foreign([f1, f2])
+    fe = foreign_env([('✗', 'OtherR: env_check — exit 1'), ('✗', 'MineR: env_check — ✗ ⚠ OtherR не адаптоване — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'})
+    fm = foreign_env([('✗', 'MineR: env_check — ✗ ⚠ своє — без власника'), ('✗', 'MineR: env_check — ✗ власники ⚠: на старті 2')], {'OtherR'})
+    rcases += [('чужі ✗: комітів сесії нема ніде → нічого не чуже', f0 == set()), ('чужі ✗: коміт сесії лише в MineR → чуже OtherR (зуб HC_INJECT=foreign)', f3 == {'OtherR'}),
+               ('чужі ✗: env_check чужого, рядок ядра про чужого й підсумок власників → ⓘ', all(g == 'ⓘ' and t.startswith('чуже ✗') for g, t in fe)),
+               ('чужі ✗: своє ⚠ без власника лишається ✗ разом із підсумком', all(g == '✗' for g, t in fm))]
+    os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); _k and os.environ.__setitem__('CLAUDE_CODE_REMOTE_SESSION_ID', _k)
     # (19) REV-7 Д3: межі стиснення в журналі ⇒ рядки «стиснення N» у самері
     cb = json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto'}}) + '\n'
     trc = os.path.join(tf, 'trc.jsonl'); open(trc, 'w').write(cb + cb)

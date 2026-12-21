@@ -59,6 +59,12 @@
      сесії (ключ — `CLAUDE_CODE_REMOTE_SESSION_ID` без `cse_` ≡ трейлер без `session_`; нема ключа — тиша). Подія: стартове «Продовження S44» —
      нова сесія 4 коміти дописувала в чуже самері (S44 почала `…DxDy`, писала `…E29`). Не контейнер: VM перезапускається й посеред розмови
      (замір 25.11: старт VM 22:22 при тій самій сесії). Свідомо — `<!-- sess-ok: причина -->` у найновішому самері.
+  17. «дроби, не стискай» (Konst QR CC-28, 22.12.2026: «якщо так кожен агент буде щось намагатися в ньому стискати, щоб помістити свій коментар, то ми
+     втратимо взагалі сутність цього розділу») — суд у `commitmsg` (бачить і індекс, і причину): (а) розділ ≥ 85 % стелі M3 (чи щосесійний файл
+     ≥ 85 % M1), у ньому наявні рядки вкорочено на ≥ 60 знаків І дописано нове → ✗; (б) з ПРАВЛЕНОГО рядка зникла цитата «…» зі словом Konst,
+     якої нема ніде в репо → ✗ (рядок прибрано цілком — закрите, тиша). Свідомо — рядок «стиснено: <що пішло й чому>» у повідомленні коміту.
+     Замір 22.12 (з 15.11): під стелею так зрізали 23 рази, ≈ 11 тис. знаків — і п. 13 сам радив «спершу стисни». Світ: «context collapse» —
+     переписування контексту моделлю стирає деталі, ліки — додавати й уточнювати шматками (ACE, arxiv.org/abs/2510.04618, ICLR 2026, 22.12.2026).
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -272,7 +278,8 @@ def check(top, cmd):
                 o = was.get((h, _), 0)
                 if b / 1024 > dh.M3_KB and b > o:
                     bad.append(f'розділ «{h[:60].strip()}» у {f}: {b / 1024:.1f} КБ > {dh.M3_KB}' + (f' і виріс на {(b - o) / 1024:.1f} КБ' if o else ' — новий') +
-                               ' (храповик): спершу стисни розділ «як є» (закрите — в archive/ з вказівником), тоді дописуй; свідомо — <!-- ratchet-ok: причина -->')
+                               ' (храповик): поділи розділ на ### за змістом (або новий файл + рядок-вказівник), закрите — в archive/ з вказівником; '
+                               'живі рядки не вкорочуй заради місця (п. 17); свідомо — <!-- ratchet-ok: причина -->')
     except Exception: pass   # прилад ядра недоступний — сторож мовчить, M3 скаже на старті
     # 14. храповик старту (EquipLens S41): файли, що читаються цілком, не ростуть понад стелю
     for f in sorted(x for x in changed if x.endswith('.md') and not re.search(r'(^|/)archive/', x)):
@@ -562,6 +569,22 @@ def selftest():
         open(mf, 'w').write('правка\n\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 0, 'Д8: трейлер є → тиша')
         os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша')
         if old is not None: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = old
+        # п. 17 «дроби, не стискай» (QR CC-28)
+        rows = ['| `t%02d` | %s |' % (i, ('слово%d опис приладу довгий ' % i) * 9) for i in range(60)]; sec = lambda rr: '# D\n\n## Прилади\n\n' + '\n'.join(rr) + '\n'
+        a17 = sec(rows); short = [rows[0][:90] + ' |'] + rows[1:]
+        say(len(a17.encode()) > .85 * 16384 and any('вкорочено' in x for x in squeeze('lens/T.md', a17, sec(short + ['| `new` | новий прилад |']))), 'п. 17: під стелею рядок вкорочено + дописано новий → ✗')
+        say(squeeze('lens/T.md', a17, sec(short)) == [], 'п. 17: лише вкорочено, нового нема (прополка) → тиша')
+        say(squeeze('lens/T.md', a17, sec(rows[1:] + ['| `new` | новий прилад |'])) == [], 'п. 17: закритий рядок прибрано цілком → тиша')
+        say(squeeze('lens/T.md', sec(rows[:20]), sec(short[:20] + ['| `new` | новий прилад |'])) == [], 'п. 17: розділ далеко від стелі → тиша')
+        say(squeeze('sessions/T.md', a17, sec(short + ['| `new` | x |'])) == [], 'п. 17: самері — не тут (п. 14б)')
+        q17 = '| `A-1` | пункт (Konst 14.12: «довгострокова система сезонної персоналізації»; далі опис кроку) |\n'
+        say(any('зникла цитата' in x for x in squeeze('lens/Q.md', q17, q17.replace('«довгострокова система сезонної персоналізації»; ', ''))), 'п. 17: з правленого рядка зникла цитата Konst → ✗ (QR 071be40)')
+        say(squeeze('lens/Q.md', q17, q17.replace('«довгострокова система сезонної персоналізації»; ', ''), lambda z: True) == [], 'п. 17: цитата жива деінде в репо → тиша')
+        open(d + '/lens/Q.md', 'w').write(q17); g('add', 'lens/Q.md'); g('-c', 'core.hooksPath=/dev/null', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'q')
+        open(d + '/lens/Q.md', 'w').write(q17.replace('«довгострокова система сезонної персоналізації»; ', '')); g('add', 'lens/Q.md')
+        cm17 = lambda m: subprocess.run(['git', '-C', d, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', m + '\n\nClaude-Session: https://claude.ai/code/session_X'], capture_output=True, text=True)
+        r = cm17('правка'); say(r.returncode != 0 and 'п. 17' in r.stderr, 'п. 17: справжній git commit без «стиснено:» → зупинено')
+        r = cm17('правка\n\nстиснено: цитата переїхала в бриф пункту'); say(r.returncode == 0, 'п. 17: рядок «стиснено: …» → пройшов')
         # REV-7 Г3: ⚠ doc_health без власника (CLAUDE.md > 200 рядків, M1) → ✗ сторожа; повернув як було → тиша (окреме чисте репо)
         os.environ.pop('LENS_DOCH_OFF', None); d3 = tempfile.mkdtemp()
         try:
@@ -596,13 +619,86 @@ def precommit(top):
 MSG_HOOK = ('#!/bin/sh\n# поставив lens-governance:tools/claude-code/hooks/commit_files.py install — REV-7 Д8: коміт хмарної сесії — з трейлером Claude-Session\n'
             'python3 "{me}" commitmsg "$1" || exit 1\n')
 
+SQ_NEAR, SQ_CUT = .85, 60
+SQ_SKIP = re.compile(r'(^|/)(archive|sessions|summary|journal|reviews)/|HOOK_JOURNAL|_AUDIT|_HISTORY')   # історія й журнали; самері — п. 14б
+
+
+def squeeze(f, prev, new, alive=None):
+    """П. 17: → [текст ✗]. alive(шматок цитати) → bool: чи є він деінде в репо (None — лише новий файл)."""
+    import difflib
+    if not prev or prev == new or SQ_SKIP.search(f): return []
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import doc_health as dh
+    m1 = f == 'CLAUDE.md' or f.endswith('claude-code/PROFILE.md')
+    def secs(t):
+        out = {}
+        for x in ([t] if m1 else re.split(r'(?m)^(?=#{1,3} )', re.sub(r'(?ms)^```.*?^```', '', t))):
+            h = 'файл цілком' if m1 else x.splitlines()[0] if x.startswith('#') else 'початок файла'
+            out[h] = out.get(h, '') + x
+        return out
+    norm = lambda t: ' '.join(re.findall(r'\w+', t.lower()))
+    def sim(x, y):   # спершу дешеві верхні межі — точна мірка лише кандидатам
+        m = difflib.SequenceMatcher(None, x[:400], y[:400], autojunk=False)
+        return m.ratio() if m.real_quick_ratio() > .5 and m.quick_ratio() > .5 else 0
+    was, now, bad, alln = secs(prev), secs(new), [], None
+    for h, o in was.items():
+        w = now.get(h)
+        if w is None or w == o: continue
+        ol, wl = o.splitlines(), w.splitlines()
+        so, sw = set(ol), set(wl)
+        rem = [x for x in ol if x not in sw and len(x) >= 40]; add = [x for x in wl if x not in so and x.strip()]
+        size, cap = (len(o), 20000) if m1 else (len(o.encode()), dh.M3_KB * 1024)
+        near = size >= SQ_NEAR * cap
+        if not near: rem = [x for x in rem if 'Konst' in x and '«' in x]   # далеко від стелі судимо лише цитати
+        cut, grown, ex, used = 0, 0, '', set()
+        for x in rem:
+            q, i = max(((sim(x, y), i) for i, y in enumerate(add) if i not in used), default=(0, -1))
+            if q < .5: continue   # рядок прибрано чи переписано заново — не «вкорочено»
+            used.add(i); y = add[i]; d = len(x) - len(y)
+            if d > 20: cut += d; ex = ex or x.strip()[:60]
+            elif d < 0: grown -= d
+            if 'Konst' in x:   # (б) цитата з правленого рядка
+                for c in re.findall(r'«([^«»]{20,})»', x):
+                    ps = [z for z in map(norm, re.split(r'…|\.\.\.', c)) if len(z.split()) >= 4]
+                    if not ps: continue
+                    if alln is None: alln = norm(new)
+                    if not any(z in alln or (alive and alive(z)) for z in ps):
+                        bad.append(f'{f}: з рядка зникла цитата Konst «{c[:70]}» — поверни (рядок «{x.strip()[:40]}…») або дай їй дім')
+        grown += sum(len(y) for i, y in enumerate(add) if i not in used)
+        if cut >= SQ_CUT and grown and near:
+            bad.append(f'{f} «{h.strip("# ")[:50]}»: під стелею вкорочено {cut} знаків («{ex}…»), щоб уліз новий текст — не стискай: ' +
+                       ('перенеси тему в rules/ з paths: чи окремий документ + вказівник' if m1 else 'поділи розділ на ### за змістом або винеси тему в свій файл + вказівник'))
+    return bad
+
+
+def squeezed(top):
+    """П. 17 по індексу: усі змінені .md проти HEAD."""
+    cache = {}
+    def alive(z):
+        if 't' not in cache:
+            t = subprocess.run(['git', '-C', top, 'grep', '--cached', '-h', '-I', '«', '--', '*.md', '*.py', '*.sh', '*.js', '*.mjs', '*.html', '*.css'], capture_output=True).stdout.decode('utf-8', 'replace')
+            cache['t'] = ' '.join(re.findall(r'\w+', t.lower()))
+        return z in cache['t']
+    out = []
+    for f in zlist(top, 'diff', '--cached', '--name-only', '--diff-filter=M', '--', '*.md'):
+        out += squeeze(f, git(top, 'show', 'HEAD:' + f), git(top, 'show', ':' + f), alive)
+    return out
+
+
 def commitmsg(path):
     """REV-7 Д8 (EquipLens S62): хмарна сесія (є CLAUDE_CODE_REMOTE_SESSION_ID) — повідомлення коміту мусить мати трейлер `Claude-Session:`
     (інакше коміт невидимий для `--grep` гачків і ревізії: у ядрі таких 14 з 602). Локально (змінної нема) — тиша."""
-    if os.environ.get('HOOK_INJECT') == '1' or not os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'): return 0
+    if os.environ.get('HOOK_INJECT') == '1': return 0
     try: msg = open(path, encoding='utf-8', errors='replace').read()
     except OSError: return 0
     body = '\n'.join(l for l in msg.splitlines() if not l.startswith('#'))
+    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^стиснено:\s*\S.{14,}', body):   # п. 17
+        try: sq = squeezed(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
+        except Exception: sq = []   # збій приладу коміту не валить; зуби — selftest
+        if sq:
+            print('✗ коміт зупинено (п. 17 «дроби, не стискай»; свідомо — рядок «стиснено: що пішло й чому» у повідомленні коміту):', file=sys.stderr)
+            for b in sq[:6]: print('  · ' + b, file=sys.stderr)
+            return 1
+    if not os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'): return 0
     if re.search(r'(?m)^Claude-Session:\s*\S', body) or re.match(r'\s*(Merge|Revert) ', body): return 0
     print('✗ коміт зупинено (git commit-msg, REV-7 Д8): нема трейлера «Claude-Session: https://claude.ai/code/session_…» — додай рядки атрибуції в кінець повідомлення', file=sys.stderr)
     return 1
