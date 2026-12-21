@@ -27,7 +27,7 @@
   лінзи; тон ручки — від теми стилю, "tone" перекриває; "colors" {ring, dot, handle, ferrule} — точні кольори замість виведених з акценту;
   "shadow" — тінь гліфа) · season (сезонні прикраси від геометрії deco: {"layers": [{"kind": "hat"|"snowcap"|"garland"|"drift"|
   "snow"|"globe"|"stars", …важелі}], "seed"} — малює рушій `tools/claude-code/season.js` (шапка файла — шари й важелі; той самий
-  файл бере Lab-конструктор продукту), рецепти — черга ядра `SEASON-1`) · stroke · out {brand, icons, manifest, shell, css} · seal (ключ tEXt) · template (regex мітки
+  файл бере Lab-конструктор продукту), рецепт — кукбук A134) · stroke · out {brand, icons, manifest, shell, css} · seal (ключ tEXt) · template (regex мітки
   збірки в маніфесті, група 1 = шлях) · glyph_name (для шапки mark.svg) · icons (список [файл, розмір, any|mask]; нема — ICONS).
 Нова роль шару (гліф інакшої будови) — правка тут разом із selftest, не обхід у продукті.
 Генерація — Chromium (Playwright), Pillow; --check — stdlib + Chromium (лише для сторінки).
