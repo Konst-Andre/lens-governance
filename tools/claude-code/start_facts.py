@@ -411,7 +411,9 @@ def selftest():
                 out = start(Path(td, 'root'), launch=False)
                 t('S82 вхід: код не прийшов — ⚠ «не видано» з причиною, іспит лише Haiku', out[0].startswith('⚠ вхід Codex не видано') and 'мережа' in out[0]
                   and not any('+ terra (' in l for l in out) and any('запущено машиною' in l for l in out))
+                _ab = os.environ.pop('CODEX_AUTH_JSON_B64', None)   # EquipLens S88: справжня змінна за ≤ 2 дн. до оновлення дає свій ⚠ — тест вимикача червонів від дати, не від коду
                 os.environ['LENS_CODEX_LOGIN'] = '0'; out = start(Path(td, 'root'), launch=False); os.environ.pop('LENS_CODEX_LOGIN')
+                if _ab is not None: os.environ['CODEX_AUTH_JSON_B64'] = _ab
                 t('S82 вхід: вимикач LENS_CODEX_LOGIN=0 — без рядка входу', not any('Codex' in l and l.startswith('⚠') for l in out))
             finally:
                 codex_ok = _ck; os.environ.pop('LENS_CODEX_LOGIN_CMD', None)
