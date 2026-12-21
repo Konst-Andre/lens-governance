@@ -12,7 +12,7 @@
      drift    {style: waves|soft|hill, y, amp}                                          — замет
      snow     {n, flakes, big, size}                                                    — дрібний сніг · кристали · великі
      globe    {n, flakes, shine}                                                        — снігова куля в склі
-     stars    {n, moon, halo}                                                           — зимова ніч
+     stars    {n, moon, halo}  — зимова ніч; шапка на місці місяця → місяць сам стає під неї, праворуч від лупи (v18, Konst 21.12.2026: «місяць справа, і там шапка»)
      sheen    {a: 0..1, col, x: 0..1}  — відблиск скла: світла пляма згори поверх БУДЬ-ЯКОГО фону, найнижче (v17.1, Konst 20.12: «ніч без відблиску — повернути»);
               x — центр плями: .25 типово (≡ фон сайту), .5 — світло рівно згори, як Icon Composer Apple (WWDC25 220 «vertical light angle from above», 20.12.2026)
    Результат має info.lamps — [{layer, mode, n (стало ламп), want (просили), max (вміщається)}] на кожну гірлянду: щит показує лише досяжні числа (v17.1).
@@ -280,16 +280,17 @@
         pick.forEach(function (q, ii) { var sq = stem[n(q[0]) + ',' + n(q[1])]; if (sq) g += wire('M' + pt(sq) + 'L' + pt(q)); g += lamp(q[0], q[1], ii, m, spec); });
         top.push(g);
       } else if (kd === 'drift') {   // замет: waves — три хвилі · soft — дві пологі · hill — горб під ручкою (лупа «встромлена» в сніг); низ холодний — видно на білих шпалерах
-        var st2 = l.style || 'waves', y = l.y == null ? 88 : l.y, am = l.amp == null ? 1 : l.amp, w2 = '', wv;
+        var st2 = l.style || 'waves', y = l.y == null ? 88 : l.y, am = l.amp == null ? 1 : l.amp, w2 = '', wv,
+          ext = kk < 1, XL = ext ? n(44 - 50 / kk) : -6, XR = ext ? n(56 + 50 / kk) : 106, YB = ext ? n(58 + 50 / kk) : 108;   // maskable (k < 1): кадр ширший за 0..100 — замет тягнеться до його країв (Android; v18, 21.12.2026: обривався прямокутником)
         if (st2 === 'soft') wv = [[y - 1, -2, 4, 0], [y + 4, 2, -3, 2]];
         else if (st2 === 'hill') wv = [[y + 2, 3, -3, 0], [y + 5, -2, 3, 2]];
         else wv = [[y - 3, -5, 8, 0], [y + 1, 4, -6, 1], [y + 5, -3, 5, 2]];
         wv.forEach(function (q, ii) {
-          var a = q[1] * am, b = q[2] * am, e = 'M-6 ' + n(q[0] + a * 0.3) + 'C14 ' + n(q[0] + a) + ' 30 ' + n(q[0] - b * 0.4) + ' 48 ' + n(q[0]) + 'S80 ' + n(q[0] + b) + ' 106 ' + n(q[0] - 1), last = ii === wv.length - 1;
-          w2 += '<path d="' + e + 'L106 108L-6 108Z" fill="#0A2830" opacity=".28" filter="url(#sblur)" transform="translate(0 -1.2)"/><path d="' + e + 'L106 108L-6 108Z" fill="url(#sdr' + q[3] + ')"/>' +
+          var a = q[1] * am, b = q[2] * am, y0 = n(q[0] + a * 0.3), y1 = n(q[0] - 1), e = 'M' + XL + ' ' + y0 + (ext ? 'L-6 ' + y0 : '') + 'C14 ' + n(q[0] + a) + ' 30 ' + n(q[0] - b * 0.4) + ' 48 ' + n(q[0]) + 'S80 ' + n(q[0] + b) + ' 106 ' + y1 + (ext ? 'L' + XR + ' ' + y1 : ''), last = ii === wv.length - 1;
+          w2 += '<path d="' + e + 'L' + XR + ' ' + YB + 'L' + XL + ' ' + YB + 'Z" fill="#0A2830" opacity=".28" filter="url(#sblur)" transform="translate(0 -1.2)"/><path d="' + e + 'L' + XR + ' ' + YB + 'L' + XL + ' ' + YB + 'Z" fill="url(#sdr' + q[3] + ')"/>' +
             '<path d="' + e + '" fill="none" stroke="#fff" stroke-width="' + (last ? 1.1 : 0.7) + '" opacity="' + (last ? 0.95 : 0.7) + '"/>'; });
-        if (st2 === 'hill') { var hx = H(r + 18, 0), hb = 'M' + n(hx[0] - 26) + ' 108C' + n(hx[0] - 18) + ' ' + n(hx[1] + 3) + ' ' + n(hx[0] - 6) + ' ' + n(hx[1] - 4) + ' ' + n(hx[0] + 4) + ' ' + n(hx[1] - 3) +
-            'S' + n(hx[0] + 20) + ' ' + n(hx[1] + 4) + ' 108 ' + n(hx[1] + 2) + 'L108 108Z';
+        if (st2 === 'hill') { var hx = H(r + 18, 0), hb = 'M' + n(hx[0] - 26) + ' ' + YB + 'C' + n(hx[0] - 18) + ' ' + n(hx[1] + 3) + ' ' + n(hx[0] - 6) + ' ' + n(hx[1] - 4) + ' ' + n(hx[0] + 4) + ' ' + n(hx[1] - 3) +
+            'S' + n(hx[0] + 20) + ' ' + n(hx[1] + 4) + ' 108 ' + n(hx[1] + 2) + (ext ? 'L' + XR + ' ' + n(hx[1] + 2) : '') + 'L' + (ext ? XR : 108) + ' ' + YB + 'Z';
           w2 += '<path d="' + hb + '" fill="#0A2830" opacity=".28" filter="url(#sblur)" transform="translate(0 -1.2)"/><path d="' + hb + '" fill="url(#sdr1)"/>';
           var lump = [], jj; for (jj = 0; jj <= 12; jj++) { var sl = r + 13 + 12 * jj / 12; lump.push(H(sl, -hw - 0.2 - 2.4 * Math.sin(Math.PI * jj / 12) * (0.8 + 0.2 * Math.sin(jj * 1.9)))); }
           for (jj = 12; jj >= 0; jj--) lump.push(H(r + 13 + 12 * jj / 12, -hw + 1.4));
@@ -521,8 +522,10 @@
         (l.sparks || [[88, 32, 2.4], [14, 86, 1.8], [92, 60, 1.4]]).forEach(function (q) { var x = q[0], y2 = q[1], s = q[2];
           gs += '<path d="M' + n(x) + ' ' + n(y2 - s) + 'Q' + n(x + s * 0.18) + ' ' + n(y2 - s * 0.18) + ' ' + n(x + s) + ' ' + n(y2) + 'Q' + n(x + s * 0.18) + ' ' + n(y2 + s * 0.18) + ' ' + n(x) + ' ' +
             n(y2 + s) + 'Q' + n(x - s * 0.18) + ' ' + n(y2 + s * 0.18) + ' ' + n(x - s) + ' ' + n(y2) + 'Q' + n(x - s * 0.18) + ' ' + n(y2 - s * 0.18) + ' ' + n(x) + ' ' + n(y2 - s) + 'Z" fill="' + col.star + '"/>'; });
-        if (l.moon !== false) {   // серп = диск мінус зміщене коло, точки перетину рахуються (v2: дуга r < половини хорди — SVG розтягує радіус, w3.org SVG2 implnote)
-          var mx = 81, my = 20, mr = 6.5, dx = 2.6, dy = -1.6, r2 = 5.4, dm = Math.hypot(dx, dy), aa = (mr * mr - r2 * r2 + dm * dm) / (2 * dm), hh = Math.sqrt(mr * mr - aa * aa),
+        var hatUp = (o.layers || []).some(function (q) { var da = n360((q.at == null ? -48 : q.at) - Math.atan2(20 - cy, 81 - cx) * 180 / Math.PI); return q.kind === 'hat' && Math.min(da, 360 - da) < 50; });
+        var hid = hatUp && 87 - 5.5 < cx + r + 4;   // під шапкою нема місця (більша лупа) → місяця нема, ніж серп на обідку
+        if (l.moon !== false && !hid) {   // серп = диск мінус зміщене коло, точки перетину рахуються (v2: дуга r < половини хорди — SVG розтягує радіус, w3.org SVG2 implnote)
+          var mx = hatUp ? 87 : 81, my = hatUp ? 47 : 20, mr = hatUp ? 5.5 : 6.5, mk = mr / 6.5, dx = 2.6 * mk, dy = -1.6 * mk, r2 = 5.4 * mk, dm = Math.hypot(dx, dy), aa = (mr * mr - r2 * r2 + dm * dm) / (2 * dm), hh = Math.sqrt(mr * mr - aa * aa),
             px = mx + aa * dx / dm, py = my + aa * dy / dm, I1 = [px - hh * dy / dm, py + hh * dx / dm], I2 = [px + hh * dy / dm, py - hh * dx / dm], ha = l.halo == null ? 1 : l.halo;
           // гало менше й слабше (Konst v2: «надто сильне, засвічує обідок») і обрізане колом лупи + 4 — на обідок не лягає
           if (ha) gs += '<g clip-path="url(#sout)"><circle cx="' + mx + '" cy="' + my + '" r="' + n(mr * 1.45) + '" fill="' + col.moon[0] + '" opacity="' + n(0.13 * ha) + '" filter="url(#sglow)"/></g>';
