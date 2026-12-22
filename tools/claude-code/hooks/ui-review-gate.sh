@@ -55,7 +55,7 @@ def git(top, *a, raw=False):
 # з двома й більше словами кирилицею (текст людині: повідомлення, підказка, порада). Коментарі зрізано; код без людського тексту — тиша.
 HUMAN = re.compile("['\"`][^'\"`\\n]*[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[\\s,.:;—–-]+[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[^'\"`\\n]*['\"`]")
 SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/")   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
-NODE_TOOL = re.compile(r"require\(\s*['\"]playwright|from\s+['\"]playwright")   # Node-прилад (суддя, знімальник): код сторінки playwright не тягне
+NODE_TOOL = re.compile(r"(?:require\(\s*|from\s+)['\"](?:playwright|node:(?:fs|test|child_process)\b)")   # Node-прилад (суддя, знімальник, тест, скрипт термінала): код сторінки ні playwright, ні node:fs / node:test не тягне (хибне svitlo-uz S1, 22.12.2026)
 def human_js(top):
     out = []
     for f in sorted(set(git(top, "diff", "HEAD", "--name-only", "--", "*.js", "*.mjs").splitlines()) | set(git(top, "ls-files", "--others", "--exclude-standard", "--", "*.js", "*.mjs").splitlines())):
@@ -426,6 +426,8 @@ if mode == "selftest":
         say(gate(ev("git add -A && git commit -m x")) is None, "Г6: суддя примірки (тягне playwright) з кирилицею в консолі → тиша")
         open(f"{tmp}/site/shots/x_head.js", "w").write("const m = 'плита розходиться з коробкою';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: той самий файл без playwright (код сторінки) → огляд")
+        open(f"{tmp}/site/shots/x_head.js", "w").write("import test from 'node:test';\ntest('дві адреси однієї черги', () => {});\n")
+        say(gate(ev("git add -A && git commit -m x")) is None, "svitlo-uz S1: тест на node:test з кириличною назвою → тиша")
         open(f"{tmp}/site/shots/x_head.js", "w").write("lp.className = 'ph-lzp';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: код сторінки примірки shots/*.js без тексту людині → огляд (S62: плита Кс2)")
         subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", "site/shots/x_head.js"], capture_output=True); os.remove(f"{tmp}/site/shots/x_head.js")
