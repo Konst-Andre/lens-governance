@@ -80,8 +80,19 @@
  "svitlo-uz": {
   "auto": true,
   "date": "22.12.2026",
-  "frame": false,
-  "seal": false,
-  "tools": []
+  "frame": true,
+  "seal": true,
+  "tools": [
+   "audit_class.py",
+   "cf_budget.sh",
+   "core_sync.py",
+   "deadlines.py",
+   "doc_health.py",
+   "doc_prune.py",
+   "profile_check.sh",
+   "route_check.py",
+   "shots_check.py",
+   "warn_owner.py"
+  ]
  }
 }
