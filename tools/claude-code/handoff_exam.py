@@ -511,7 +511,8 @@ def round_join(rs, model, new=False, why=''):
             if n >= budget() and os.environ.get('EXAM_INJECT') != 'budget':
                 if len((why or '').strip()) < 10:
                     return None, None, (f'⚠ іспит: раунд {n + 1} понад бюджет {budget()} (Р2: повний удвох → пакет правок → повний на фінальному знімку) — '
-                                        'моделі не кличу; потрібен — `--why «чому ще раунд»` (≥ 10 знаків; напр. «стан іспиту зламано: …»)')
+                                        'без причини моделі не кличу. Бюджет — не стеля: правило — повторювати до «справжніх 0» (Konst 23.11.2026); були справжні й '
+                                        'виправлено → `--why «у раунді N справжніх K, виправлено»` (≥ 10 знаків)')
                 warn = f'⚠ раунд {n + 1} понад бюджет {budget()} (Р2): {why.strip()[:160]}'
             import hashlib
             last = dict(id=f"R{len(rd) + 1}-{hashlib.sha1((json.dumps(cur, sort_keys=True) + qh).encode()).hexdigest()[:7]}",
@@ -739,21 +740,27 @@ JOURNAL_MAX = 3   # рядків §1 після іспиту: запис рез�
 #   завжди «застарів»: S82 «поверну рядок 20 → новий іспит») — дозволена, якщо механічна: рядки рівні після заміни SHA (7–40 hex) і
 #   заглушок «—» · «цей» у клітинці на одне й те саме (дописав коміт у рядок). Інша зміна слова — зміст. EXAM_INJECT=s1 — як до кроку 9.
 DECISION = re.compile(r"\bKonst\b|«так\b|\bскасов|\bвідклад|\bзаморож|\bдозв[іо]л|\bпорядок\b|\bпорядку\b|\bстрок|\bдедлайн|\bмаршрут|\bдо \d{1,2}\.\d{1,2}\b", re.I)
-def _mech(row):
-    """Рядок §1 без посилань на коміт: SHA і заглушки «—» · «цей» → «#», бектики й пробіли — геть."""
-    cells = [re.sub(r'(?<![\w-])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w-])', '#', c.replace('`', '')).strip() for c in row.strip().strip('|').split('|')]
-    return '|'.join('#' if c in ('', '—', '-', 'цей', '#') else re.sub(r'\s+', ' ', c) for c in cells)
+SHA = r'(?<![\w-])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w-])'
+def _mech(row, col=None):
+    """Рядок §1 без посилань на коміт: клітинка, де лише SHA чи заглушка («—» · «цей» · «(цей)»), → «#»; решта — дослівно, хоч би й число
+    (Sol S89 №6: «межа 1200000» → «2300000» проходило за SHA). col — стовпець «коміт» із шапки §1; нема шапки — будь-яка така клітинка."""
+    old = os.environ.get('EXAM_INJECT') == 'cells'; out = []   # зуб cells: як до S89 — SHA будь-де в рядку
+    for i, c in enumerate(re.split(r'(?<!\\)\|', row.strip().strip('|'))):
+        c = re.sub(r'\s+', ' ', c.replace('`', '')).strip(); z = re.sub(SHA, '#', c)
+        if old: out.append('#' if z in ('', '—', '-', 'цей', '(цей)', '#') else z); continue
+        out.append('#' if col in (None, i) and re.fullmatch(r'|—|-|цей|\(цей\)|#(\s*[·,]\s*#)*', z) else c)
+    return '|'.join(out)
 
 def journal_only(rs, old):
     """Від HEAD мітки (old — рядок hc.heads) до HEAD кожного репо — лише додані рядки таблиці §1 найновішого самері і/або записи JOURNAL_FREE?
-    → (так/ні, N рядків §1 + файлів-записів)."""
+    → (так/ні, N рядків §1 + файлів-записів, що саме старить: «файл — чому» | '')."""
     olds = old.split(' ')
-    if len(olds) != len(rs): return False, 0
+    if len(olds) != len(rs): return False, 0, 'набір репо інший'
     n = nf = 0
     for r, h0 in zip(rs, olds):
         h = hc.git(r, 'rev-parse', 'HEAD')
         if h == h0: continue
-        if subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', h0, h], capture_output=True).returncode: return False, 0
+        if subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', h0, h], capture_output=True).returncode: return False, 0, f'{os.path.basename(r)}: HEAD мітки — не предок'
         full = summ(r)
         rel = os.path.relpath(full, r) if full else ''
         if os.environ.get('EXAM_INJECT') == 'journal': n += 1; continue   # зуб: без розбору diff
@@ -761,22 +768,30 @@ def journal_only(rs, old):
         rest = names if os.environ.get('EXAM_INJECT') == 'free' else [x for x in names if not JOURNAL_FREE.match(x)]
         nf += len(names) - len(rest)
         if not rest: continue   # лише записи, яких старт не читає
-        if not rel or rest != [rel]: return False, 0
+        if not rel or rest != [rel]:
+            oth = [x for x in rest if x != rel]; return False, 0, f'{os.path.basename(r)}: ' + ', '.join(oth[:3]) + (f' і ще {len(oth) - 3}' if len(oth) > 3 else '')
         L = hc.git(r, 'show', f'{h}:{rel}').split('\n')
         i1 = next((i for i, x in enumerate(L) if re.match(r'## §1\b', x)), None)
-        if i1 is None: return False, 0
+        if i1 is None: return False, 0, f'{rel} — нема «## §1»'
         i2 = next((i for i in range(i1 + 1, len(L)) if L[i].startswith('## ')), len(L))
         old9 = os.environ.get('EXAM_INJECT') == 's1'; O = hc.git(r, 'show', f'{h0}:{rel}').split('\n')
         for m in re.finditer(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', hc.git(r, 'diff', '-U0', h0, h, '--', rel), re.M):
             a, dele, c, d = int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)
             for ln in range(c - 1, c - 1 + d):
-                if not (i1 < ln < i2 and L[ln].startswith('| ')): return False, 0
-            if dele:   # крок 9 (б): правка наявного рядка — лише механічна, рядок на рядок
-                if old9 or dele != d: return False, 0
-                if any(not O[a - 1 + k].startswith('| ') or _mech(O[a - 1 + k]) != _mech(L[c - 1 + k]) for k in range(d)): return False, 0
-            elif not old9 and any(DECISION.search(L[ln]) for ln in range(c - 1, c - 1 + d)): return False, 0   # крок 9 (а): рядок з рішенням
+                if not (i1 < ln < i2 and L[ln].startswith('| ')): return False, 0, f'{rel}:{ln + 1} — не рядок §1'
+            # крок 9 (б) + S89: git зливає сусідні правку й додане в один шматок («(цей)» → SHA у р.13 і новий р.14 під ним) — тож кожен старий
+            #   рядок шукає свого механічного двійника в тому ж порядку; решта нових рядків — додані, їх судить крок 9 (а).
+            if dele and (old9 or os.environ.get('EXAM_INJECT') == 'hunk' and dele != d): return False, 0, f'{rel}:{c} — змінено рядок §1'
+            new = list(range(c - 1, c - 1 + d)); low = c - 1
+            hd = next((x for x in L[i1:i2] if x.startswith('| ')), ''); col = next((i for i, x in enumerate(hd.strip().strip('|').split('|')) if 'коміт' in x.lower()), None)
+            for k in range(dele):
+                o = O[a - 1 + k]; j = next((x for x in new if x >= low and o.startswith('| ') and _mech(o, col) == _mech(L[x], col)), None)
+                if j is None: return False, 0, f'{rel}:{c} — рядок §1 змінено чи видалено: {o[:60]}'
+                new.remove(j); low = j + 1
+            bad = next((x for x in new if not old9 and DECISION.search(L[x])), None)
+            if bad is not None: return False, 0, f'{rel}:{bad + 1} — доданий рядок §1 несе рішення («{DECISION.search(L[bad])[0]}»)'   # крок 9 (а)
             n += d
-    return n <= JOURNAL_MAX, n + nf
+    return n <= JOURNAL_MAX, n + nf, '' if n <= JOURNAL_MAX else f'рядків §1 після іспиту {n} > {JOURNAL_MAX}'
 
 def state(rs):
     """→ (на_HEAD, K або None, рядок). Для печатки ревізії (Л3). Удвох (S82): основна мітка (Claude) обов'язкова; мітка Codex на цьому HEAD
@@ -821,8 +836,8 @@ def _state1(rs):
     jn = 0
     if os.environ.get('EXAM_INJECT') == 'stale': return False, k, 'іспит застарів (HEAD змінився після нього)'
     if ls[0] != hc.heads(rs):
-        ok, jn = journal_only(rs, ls[0])
-        if not ok or not jn: return False, k, 'іспит застарів (HEAD змінився після нього; не лише рядки §1 самері й записи журналів — JOURNAL_FREE)'
+        ok, jn, why = journal_only(rs, ls[0])
+        if not ok or not jn: return False, k, f"іспит застарів (HEAD змінився після нього: {why or 'той самий зміст, інша історія'})"
     tail = f' · після іспиту — лише рядки §1 ({jn})' if jn else ''
     mm = _meta(ls)
     if mm.get('live') and os.environ.get('EXAM_INJECT') != 'wcopy': return False, k, 'іспит --live — діагностичний (робоче дерево), поза печаткою: печатка — лише зі знімка'
@@ -942,6 +957,23 @@ def selftest():
     fresh(); edit('| 11 | іспит Haiku 0 | `abc1234` |\n', '| 11 | іспит Haiku 2 | `abc1234` |\n')
     case('EXAM-2 крок 9 (б): правка наявного рядка §1 — дописано коміт («—» → SHA) → іспит живий; змінено слово → «застарів»', mech_ok and not state(rs)[0])
     os.environ.pop('EXAM_INJECT', None)
+    # S89: хеш у «(цей)» і новий рядок під ним — git дає один шматок; зміст у тому ж шматку й далі старить
+    def sync(row):   # наявний рядок 11 → row, коміт, свіжий іспит
+        global_t = open(SP).read(); open(SP, 'w').write(re.sub(r'(?m)^\| 11 \|.*\n(\| 13 \|.*\n)?', row, global_t)); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'j', '--allow-empty'); fresh()
+    sync('| 11 | (цей) | іспит 1 |\n'); edit('| 11 | (цей) | іспит 1 |\n', '| 11 | `abc1234` | іспит 1 |\n| 13 | (цей) | іспит 2 |\n')
+    hk = state(rs)[0]; os.environ['EXAM_INJECT'] = 'hunk'; hk_inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
+    case('S89: «(цей)» → SHA і новий рядок під ним (один шматок git) → іспит живий; зуб EXAM_INJECT=hunk → «застарів»', hk and not hk_inj)
+    sync('| 11 | (цей) | іспит 1 |\n'); edit('| 11 | (цей) | іспит 1 |\n', '| 11 | `abc1234` | іспит 7 |\n| 13 | (цей) | іспит 2 |\n')
+    case('S89: у тому ж шматку змінено слово наявного рядка → «застарів», печатка називає файл і рядок', not state(rs)[0] and 'P_SUMMARY_2026-11-18.md:' in state(rs)[2] and 'іспит 1' in state(rs)[2])
+    sync('| 11 | (цей) | іспит 1 |\n'); edit('| 11 | (цей) | іспит 1 |\n', '| 11 | `abc1234` | іспит 1 |\n| 13 | (цей) | Konst: порт скасовано |\n')
+    case('S89: у тому ж шматку доданий рядок з рішенням → «застарів», печатка каже чому', not state(rs)[0] and 'несе рішення' in state(rs)[2])
+    sync('| 11 | (цей) | межа 1200000 |\n'); edit('| 11 | (цей) | межа 1200000 |\n', '| 11 | `abc1234` | межа 2300000 |\n| 13 | (цей) | іспит 2 |\n')
+    sol6 = state(rs)[0]; os.environ['EXAM_INJECT'] = 'cells'; sol6i = state(rs)[0]; os.environ.pop('EXAM_INJECT')
+    case('S89 (Sol №6): число, схоже на SHA, в описі змінено → «застарів»; зуб EXAM_INJECT=cells → пройшло б', not sol6 and sol6i)
+    sync('| 11 | (цей) | іспит 1 |\n'); edit('| 11 | (цей) | іспит 1 |\n', '| 13 | (цей) | іспит 2 |\n')
+    case('S89: рядок §1 видалено, інший додано на його місці → «застарів»', not state(rs)[0])
+    fresh(); edit('- AE-Q далі', '- AE-Q далі,', extra='z0')
+    case('S89: змінено інший файл → печатка називає його', not state(rs)[0] and 'z0' in state(rs)[2])
     fresh(); edit('| 1 | А |\n', '| 1 | А |\n| 9 | d |\n', extra='z')
     os.environ['EXAM_INJECT'] = 'journal'; inj = state(rs)[0]; os.environ.pop('EXAM_INJECT')
     case('зуб: EXAM_INJECT=journal (без розбору diff) → інший файл пройшов би; без зуба — «застарів»', inj and not state(rs)[0])

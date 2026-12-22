@@ -50,7 +50,7 @@ def work_tree(repo):
     gd = os.path.join(repo, git(repo, 'rev-parse', '--git-dir').stdout.strip())
     fd, tmp = tempfile.mkstemp(); os.close(fd)
     try:
-        if os.path.exists(os.path.join(gd, 'index')): shutil.copy(os.path.join(gd, 'index'), tmp)
+        if os.path.exists(os.path.join(gd, 'index')): shutil.copy2(os.path.join(gd, 'index'), tmp)   # copy2: час індексу — інакше git не звіряє зміст щойно записаного файла (git-scm.com/docs/racy-git; S89: 19 правок зі 150 губилось)
         else: os.remove(tmp)
         env = dict(os.environ, GIT_INDEX_FILE=tmp)
         git(repo, 'add', '-A', env=env)
@@ -117,13 +117,29 @@ def changed(repo, a, b):
     r = git(repo, 'diff', '--name-only', '--no-renames', '-z', a, b)
     return None if r.returncode else [n for n in r.stdout.split('\0') if n]
 
+PROSE_L = re.compile(r'[А-ЯҐЄІЇа-яґєії][.,:;)»]*\s+$')
+PROSE_R = re.compile(r'^\s+[«§—–]')
+JSON_NOTE = re.compile(r'"_[^"]*"\s*:\s*"(?:[^"\\]|\\.)*"')
+def reads(line, b, ext='.js'):
+    """Чи рядок коду ЧИТАЄ файл b, а не лише називає його в реченні (S89: `note: '… досвід у review_v3.md «S62 …»'` давав повний прогін ≈ 17 хв).
+    Згадка — наш запис вказівника: слово кирилицею · шлях · «розділ» / § / тире; у .js/.mjs/.py. У .json — значення ключа «_…» (шапка), не весь
+    рядок. Решта, і .sh, — читання: пропущене читання гірше за зайвий прогін (Sol S89 №7, №8)."""
+    if os.environ.get('GS_INJECT') == 'prose': return b in line
+    if ext == '.json': return b in JSON_NOTE.sub('', line)
+    if ext not in ('.js', '.mjs', '.py'): return b in line
+    for m in re.finditer(re.escape(b), line):
+        i = m.start()
+        while i and re.match(r'[\w./$-]', line[i - 1]): i -= 1   # початок шляху
+        if not (PROSE_L.search(line[:i]) and PROSE_R.match(line[m.end():])): return True
+    return False
+
 def readers_hit(repo, names, readers):
     """Перший .md із names, чиє ім'я є в коді читачів (без коментарів), — рядок причини; нема — None."""
     for n in names:
         b = os.path.basename(n)
         for f in git(repo, 'grep', '-l', '-F', '-e', b, '--', *readers).stdout.splitlines():
             for i, l in enumerate(uncommented(open(os.path.join(repo, f), errors='replace').read(), os.path.splitext(f)[1]).split('\n'), 1):
-                if b in l: return f'{n} читає гейт ({f}:{i})'
+                if reads(l, b, os.path.splitext(f)[1]): return f'{n} читає гейт ({f}:{i})'
     return None
 
 # ENVBG-1 крок 2 (Sol-Е №3 · №5 · №6, EquipLens S84 16.12.2026): одна черга env_check — «отримати або запустити». Старт (hooks/lens-hooks.sh env_all)
@@ -337,6 +353,12 @@ def selftest():
         os.environ['GS_GATES'] = '1'; write(r, 1); case('S85: гейти червоні (gates 1) → швидкий ✗', quick(r, ['*.js'])[0] is None)
         os.environ.pop('GS_GATES'); write(r, 1); case('S85: стара печатка без gates → швидкий ✗ (як було)', quick(r, ['*.js'])[0] is None)
         os.environ['GS_GATES'] = 'x'; w = write(r, 1); os.environ.pop('GS_GATES'); case('S85 (аудит №3): нечисловий GS_GATES → печатка без gates, не падіння', w is not None and 'gates' not in w)
+        T = "note: 'геть з ряду — досвід у review.md «S62 · вирок»; код живий'"
+        case('S89: назва .md у реченні рядка → не читання (зуб GS_INJECT=prose)', not reads(T, 'review.md'))
+        case('S89: шапка JSON «_» → не читання; той самий .json, ключ даних → читач', not reads(' "_": "живе доки: порт (lens/review.md §4) — x",', 'review.md', '.json') and reads(' "words": "lens/review.md",', 'review.md', '.json'))
+        case('S89: справжнє читання лишається читанням — шлях, шаблон, команда, grep по-українськи, .sh, обидва разом',
+             all(reads(x, 'review.md', e) for x, e in (("read('lens/review.md')", '.js'), ("`${d}/review.md`", '.js'), ("execSync('cat lens/review.md | wc')", '.js'), ("sh(\"grep слово lens/review.md\")", '.py'),
+                 ("grep слово review.md файл", '.sh'), ("execSync('grep слово review.md інший.md')", '.js'), ('"_c": "опис", "words": "lens/review.md"', '.json'), ("open('тека з/review.md')", '.py'), (T + "; read('review.md')", '.js'))))
         case('рядок JS з "a # b" і читанням далі → читач видно (зуб Sol п.3)', 'v.md' in uncommented("t = 'a # b'; read('v.md')", '.js'))
         case('база зникла (diff не вдався) → None, не порожній список (зуб Sol п.5)', changed(r, '1' * 40, 'HEAD') is None)
         open(os.path.join(r, 'нотатка.md'), 'w').write('к'); git(r, 'add', '-A'); git(r, 'commit', '-qm', 'k')
@@ -392,6 +414,12 @@ def selftest():
             case('REV-8 Р9 · ENVBG-1: незакомічена правка коду ядра → повний; лише .md → тиша (зуб GS_INJECT=kfit)', md_only is None and kd is not None and 'j.js' in kd)
             git(k, 'checkout', '-q', '--', 'j.js'); os.remove(os.path.join(k, 'N.md'))
             # ENVBG-1 крок 1: печатка на дерево ДО прогону (Sol-Е №1) і prepush звіряє ядро (Sol-Е №2)
+            tr = os.path.join(d, 'tr'); git(d, 'init', '-q', '-b', 'main', tr); lost = 0
+            for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(tr, 'config', kk, v)
+            for i in range(40):   # правка того самого розміру з тим самим mtime, що в індексі
+                fr = os.path.join(tr, 'r.js'); open(fr, 'w').write('A%02d' % i); git(tr, 'add', '-A'); wt = work_tree(tr); sr = os.stat(fr)
+                open(fr, 'w').write('B%02d' % i); os.utime(fr, ns=(sr.st_atime_ns, sr.st_mtime_ns)); lost += work_tree(tr) == wt
+            case(f'S89: правку в ту саму мить, що й запис індексу, видно (racy git) — загублено {lost} з 40', lost == 0)
             t3 = os.path.join(d, 't3'); git(d, 'init', '-q', '-b', 'main', t3)
             for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(t3, 'config', kk, v)
             open(os.path.join(t3, 'a.js'), 'w').write('A'); git(t3, 'add', '-A'); git(t3, 'commit', '-qm', 'A')
