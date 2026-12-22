@@ -59,7 +59,6 @@
   "seal": true,
   "tools": [
    "Lens_validate.py",
-   "audit_prompts.sh",
    "cf_budget.sh",
    "core_sync.py",
    "doc_health.py",
