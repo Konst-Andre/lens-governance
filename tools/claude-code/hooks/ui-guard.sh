@@ -2,7 +2,7 @@
 # живе доки: UI-кроки (HTML/CSS) робить агент Claude Code. Дім — lens-governance:tools/claude-code/hooks/ (HOOK-1); копій у репо продуктів не тримати — гачки діють з ядра через setup script v3 (стара копія QR дублювала ядро старою логікою, прибрано CC-9).
 # Гачок «UI без кукбука — не пиши»: правило «перед UI — індекс кукбука» тримає програма, не пам'ять моделі
 # (урок QR-Lens CC-2, 08.10.2026: сторінку звіту зробили без кукбука → «дешево»).
-#   mark  — PostToolUse (Read|Bash|Grep|WebSearch|WebFetch): згадано Lens_cookbook_INDEX або сам том кукбуку (AE S95) → позначка «кукбук»; WebSearch/WebFetch → позначка «пошук ззовні»
+#   mark  — PostToolUse (Read|Bash|Grep|WebSearch|WebFetch): відкрито том кукбуку (AE S95; сам індекс — ні, RECIPE-1) → позначка «кукбук»; WebSearch/WebFetch → позначка «пошук ззовні»
 #   check — PreToolUse (Write|Edit|Bash), по черзі: (1) крок — код без пошуку ззовні з останнього коміту → deny (нижче «Крок»);
 #     (2) теми — код теми без пошуку саме про неї → deny (нижче «Теми»); (3) UI — запис .html/.css (Write/Edit або Bash із записом) без обох позначок сесії → deny з причиною, що саме бракує;
 #     (4) примірка — обидві позначки є, але в shots/README.md репо (lens/shots чи docs/shots) рядок «обрано» / «у роботі», якого не відкривали в сесії → deny
@@ -87,6 +87,8 @@ EOF" "копія сайту в /tmp через змінну теки → тиш�
   tb 0 "cp site/index.html /tmp/x/old.html" "cp .html з репо в /tmp (база для порівняння) → тиша (S103)"
   touch "/tmp/lens-ui-$S-web" "/tmp/lens-ui-$S-step"
   tb 1 "echo '<b>x</b>' > site/index.html" "пошук є, кукбука нема → стоп"
+  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"grep -n щит kernel/cookbook/Lens_cookbook_INDEX.md\"}}" | bash "$0" mark
+  tb 1 "echo '<b>x</b>' > site/index.html" "лише індекс, рецепта не відкрито → стоп (RECIPE-1 крок 2)"
   echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"sed -n 864,889p kernel/cookbook/Lens_iOS_cookbook_3_material.md\"}}" | bash "$0" mark
   tb 0 "echo '<b>x</b>' > site/index.html" "прочитано том кукбуку (не індекс) → тиша (дубль AE S95)"
   rm -f "/tmp/lens-ui-$S" "/tmp/lens-ui-$S-web" "/tmp/lens-ui-$S-step"
@@ -153,7 +155,8 @@ def absp(x, cur): x = os.path.expanduser(x); return os.path.normpath(x if os.pat
 def tmp(x, cur): return absp(x, cur).startswith("/tmp/")   # робочі файли (scratchpad теж під /tmp) — не код репо
 if mode == "mark":
     # «кукбук» — індекс АБО сам том (AE S95: том A117 прочитано цілком, а гачок бачив лише індекс → дубль-стоп; рецепт — у томі, індекс — лише маршрут)
-    if "Lens_cookbook_INDEX" in raw or re.search(r"cookbook/Lens_\w*cookbook\w*\.md", raw):
+    # RECIPE-1 крок 2 (Konst 22.12.2026: нагадування «раз на сесію… дуже дивно»): індекс — маршрут, не рецепт; рахується лише ТОМ. Позначку знімає стиснення контексту (postcompact_check.py): рецепта в контексті вже нема.
+    if re.search(r"cookbook/Lens_(?!cookbook_INDEX)\w*cookbook\w*\.md", raw):
         open(mark, "w").close()
     if "shots/README.md" in raw:
         open(mark + "-shots", "w").close()   # примірки репо переглянуто (SHOTS.md §5 «у роботі»)
@@ -244,7 +247,7 @@ if hit and not need and not os.path.exists(mark + "-shots"):
 if hit and need:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": "UI-крок (HTML/CSS) — бракує: " + " і ".join(need) + ". "
-        + ("Кукбук: kernel/cookbook/Lens_cookbook_INDEX.md ядра (../lens-governance/ або /tmp/lens-governance/), §2 «задача → запис» → потрібні рецепти точково. " if "кукбук" in need else "")
+        + ("Кукбук: kernel/cookbook/Lens_cookbook_INDEX.md ядра (../lens-governance/ або /tmp/lens-governance/), §2 «задача → запис» → потрібний рецепт у ТОМІ точково (сам індекс не рахується; після стиснення — знову). Рецепта нема — skip \"рецепта нема: шукав …\". " if "кукбук" in need else "")
         + ("Пошук ззовні (WebSearch / WebFetch): як цю задачу розв\u2019язують сьогодні — патерн, кращий за наш рецепт, чи вада, яку ми не бачимо. " if "пошук ззовні" in need else "")
         + "Рецепт — наш найкращий результат на свою дату, фундамент, а не стеля: знайшов краще — зроби краще й онови рецепт. "
         "Без цього кроку правка UI повторює вже розв\u2019язане сімейством або йде проти рецепта (HOOK-1)."}}, ensure_ascii=False))

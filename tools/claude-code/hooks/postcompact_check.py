@@ -110,6 +110,10 @@ def report(text, fs, stale=None):
     return '\n'.join(L)[:CAP]
 
 def hook(inp, root, sid):
+    if inp.get('source') == 'compact' and os.environ.get('LENS_PC_INJECT') != 'mark':   # RECIPE-1 крок 2 (Konst 22.12.2026): стиснення викинуло рецепт із контексту — позначка «кукбук» ui-guard.sh знімається, перед інтерфейсом рецепт читається знову
+        import re
+        m = '/tmp/lens-ui-' + re.sub(r'[^A-Za-z0-9_-]', '', str(inp.get('session_id') or 'nosession'))
+        if os.path.exists(m): os.remove(m)
     if inp.get('source') != 'compact': return ''
     text, stale = from_transcript(inp.get('transcript_path', ''), wait=float(os.environ.get('LENS_PC_WAIT', WAIT_S)))
     if os.environ.get('PC_INJECT') == 'race': text, stale = read_summary(inp.get('transcript_path', ''))[0], None   # зуб Л0: стара поведінка
@@ -172,6 +176,10 @@ def selftest():
     open(tr2, 'a').write(old_row('щось робили', fresh))
     o3 = json.loads(hook({'source': 'compact', 'transcript_path': tr2}, w, 'TESTSID'))['hookSpecificOutput']['additionalContext']
     case('Л0: свіжий переказ без HEAD → «БРАКУЄ», як і раніше (свіжість не глушить справжню тривогу)', 'БРАКУЄ' in o3 and 'НЕ перевірено' not in o3)
+    mk = '/tmp/lens-ui-pcself%d' % os.getpid(); open(mk, 'w').close(); hook({'source': 'startup', 'session_id': os.path.basename(mk)[8:]}, w, 'TESTSID'); stays = os.path.exists(mk)
+    hook({'source': 'compact', 'transcript_path': tr, 'session_id': os.path.basename(mk)[8:]}, w, 'TESTSID'); gone = not os.path.exists(mk)
+    if not gone: os.remove(mk)
+    case('RECIPE-1: стиснення знімає позначку «кукбук», звичайний старт — ні', stays and gone)
     case('SessionStart не після стиснення (startup · resume) → тиша', hook({'source': 'startup'}, w, 'TESTSID') == '' == hook({'source': 'resume'}, w, 'TESTSID'))
     case('репо нема → «ⓘ репо не знайдено», не мовчазне ✓', 'не знайдено' in report(good, facts(t + '/none', 'TESTSID')))
     print(f'─── postcompact_check selftest: {n - bad}/{n} ───'); return 1 if bad else 0

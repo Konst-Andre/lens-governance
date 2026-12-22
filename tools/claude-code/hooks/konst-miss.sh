@@ -70,7 +70,7 @@ DONE = re.compile(r"Підсилення|konst-yes[^\n]{0,40}хибне", re.I)
 
 def stop(d, tr=None):
     p, prev = turn(d.get('transcript_path') or '') if tr is None else tr
-    if not p or not yes({'prompt': p}, prev) or DONE.search(d.get('last_assistant_message') or ''): return None
+    if not p or not accept({'prompt': p}, prev) or DONE.search(d.get('last_assistant_message') or ''): return None
     import hashlib   # раз на повідомлення Konst: stop_hook_active не годиться — першим міг блокувати інший гачок Stop (memory-guard), і тоді суд мовчав би
     mk = os.path.join(os.environ.get('LENS_MARK_DIR') or '/tmp', f"lens-kmstop-{d.get('session_id') or 'nosession'}")
     h = hashlib.sha1(p.encode()).hexdigest()[:12]
@@ -82,7 +82,22 @@ def stop(d, tr=None):
     return ("Konst прийняв 💡, а у звіті нема блоку «Підсилення: було → стало» (чек-лист ①–⑦, tools/claude-code/CLAUDE_CODE.md «Практики» · «Прийнята 💡»). "
             "Пройди чек-лист і допиши блок; дрібний оборотний крок — одним рядком «Підсилення: …»; це не прийняття 💡 — рядок «konst-yes … хибне» в журналі гачків.")
 
+RCP = ("рецепт (RECIPE-1, Konst 22.12.2026): чи стане це в пригоді ще десь — назви другий продукт і екран, умови, доказ. Спершу звір, чи нема схожого: "
+       "`grep` по kernel/cookbook/Lens_cookbook_INDEX.md §2 словами задачі й екрана; є — пропонуй доповнити його, не новий. У «💡» — рядок «Рецепт: … · схожі: … · доповнюю / окремий, бо …», "
+       "не більше одного за крок; без вироку пристрою — в kernel/cookbook/Lens_cookbook_delta_running.md. Другого місця не назвав — не рецепт, мовчи.")
+LIKE = re.compile(r"(?<![\w'’])(подобається|кайф\w*|супер|чудов\w*|круто|крут[аеий]|виглядає (?:добре|гарно|класно))(?![\w'’])", re.I)
+UIW = re.compile(r"(?<![\w'’])(щит\w*|шіт\w*|екран\w*|кнопк\w*|картк\w*|плитк\w*|анімац\w*|іконк\w*|вигляд\w*)(?![\w'’])", re.I)
+def like(p, r):
+    """Konst хвалить крок з інтерфейсом (не 💡) → одне питання про рецепт. «не подобається» і похвала процесу («мерч зробив») — тиша."""
+    if os.environ.get('KM_INJECT') == 'nolike' or SERVICE.match(p) or CUE.search(p): return None
+    m = LIKE.search(p)
+    if not m or re.search(r"(?<![\w'’])не\s+$", p[:m.start()], re.I) or not UIW.search(p) or not UIW.search(r or ''): return None
+    return "Konst прийняв вигляд — " + RCP
 def yes(d, rep=None):
+    p = d.get('prompt') or ''
+    a = accept(d, rep)
+    return a or like(p, (last_report(d.get('transcript_path') or '') if rep is None else rep) if LIKE.search(p) else '')
+def accept(d, rep=None):
     p = d.get('prompt') or ''
     if not YES.search(p) or ASIS.search(p): return None
     if os.environ.get('KM_INJECT') != 'noidea' and not any(m.group(1) and not re.search(r"(?<![\w'’])не\s+$", p[:m.start()], re.I) for m in YES.finditer(p)) and (NOIDEA.search(p) or QNOIDEA.search(p)): return None   # лише голе «так» + відмова / питання; «не приймаю» — відмова, не явне прийняття (аудит sonnet 09.12)
@@ -94,6 +109,7 @@ def yes(d, rep=None):
             "дірка → латка або прийнятий ризик ⑤ ціна — ліміти заміром, ручні дії Konst, зворотність ⑥ вирок — роблю / звужую / відкидаю з причиною "
             "⑦ у звіті блок «Підсилення: було → стало» + дірки й латки (нічого — що перевірив) ⑧ сторож, гейт чи прилад-суддя — до коміту: програти на справжніх "
             "минулих випадках · підкинути помилку (зуб) · друга думка (xreview.py run). Другий погляд (профіль ЦИКЛ п. 3) — не дублювати. "
+            "⑨ " + RCP + " "
             "Дрібний оборотний крок — одним рядком. Хибне (це не прийняття 💡) — рядком «konst-yes … хибне» в журналі гачків.")
 
 NAME = re.compile(r"«[A-ZА-ЯІЇЄҐ][^«»\n]{0,38}»")   # назва кнопки / екрана в лапках: «Увійти знову», «Оновити сайт»
@@ -204,6 +220,13 @@ def selftest():
     for name, p, r, want in yc:
         ok = (yes({'prompt': p}, r) is not None) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
     cases = cases + yc
+    lc = [('RECIPE-1: «щит виглядає круто» після кроку з інтерфейсом → питання про рецепт', 'Щит виглядає круто, кайф', 'Щит готовий, плитки 4 × 2.', True),
+          ('RECIPE-1: похвала процесу «мерч зробив, супер» → тиша', 'Мерч зробив, супер', 'Щит готовий, плитки.', False),
+          ('RECIPE-1: «картка мені не подобається» → тиша (це вада)', 'Картка мені не подобається', 'Картка готова.', False),
+          ('RECIPE-1: похвала, а крок був не про інтерфейс → тиша', 'Картка подобається', 'Гейт полагоджено.', False)]
+    for name, p, r, want in lc:
+        o = yes({'prompt': p}, r); ok = (o is not None and 'рецепт' in o) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
+    cases = cases + lc
     R = 'Звіт.\n\n💡 Пропоную: гачок.'
     sc = [('Stop: прийняв 💡, у звіті нема «Підсилення» → block', {'last_assistant_message': 'Зробив.'}, ('приймаю з підсиленням', R), True),
           ('Stop: блок «Підсилення: було → стало» є → тиша', {'last_assistant_message': 'Зробив.\n\n**Підсилення: було → стало** — …'}, ('приймаю', R), False),

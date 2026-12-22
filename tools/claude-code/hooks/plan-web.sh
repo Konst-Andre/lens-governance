@@ -25,7 +25,7 @@
 #   усі причини одним блоком — наш вибір: на продовженні гачок мовчить.
 # Четверте правило (XMODEL-1 §5 крок 4, «так» Konst 14.12, EquipLens S79; tools/claude-code/MODELS.md П10): план, а в ході нема ні `xreview.py run`,
 #   ні навички external-review, ні рядка «П10: …» → нагадування; «крок не вирішує форму» глушить і його.
-# Зуби: bash plan-web.sh selftest — 40 випадків (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
+# Зуби: bash plan-web.sh selftest — 42 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -83,7 +83,7 @@ def unclassed(d, msg):
     idx = [i for i, x in enumerate(L) if real_user(x)]
     if not idx: return []
     return [u for u in dict.fromkeys(ukey(u) for u in URL.findall(utext(L[idx[-1]]))) if u and not OWN.search(u)]
-SYNTH = re.compile(r"рецепт(\s+[AАBВ]?[\d.]+)?\s*[⟂+·]\s*світ|рецепт не стосується", re.I)
+SYNTH = re.compile(r"рецепт(\s+[`*]*[AАBВTТ]?[\d.]+[`*]*)?(\s*\([^)\n]*\))?\s*[⟂+·]\s*світ|рецепт не стосується", re.I)
 
 def real_user(x):
     if x.get('type') != 'user' or x.get('isMeta') or x.get('isCompactSummary'): return False
@@ -176,6 +176,8 @@ def selftest():
              ('повтор через гачок (stop_hook_active) → тиша', D(plan, [U], True), False),
              ('план на рецепті A66 з пошуком, без синтезу → block', D(plan + '\nЗа A66 — тінь знизу.', [U, T('WebSearch')]), True),
              ('план на рецепті з рядком «рецепт ⟂ світ ⟂ замір» → тиша', D(plan + '\nрецепт A66 ⟂ світ (Material) ⟂ замір 2,25 → беремо підпис', [U, T('WebSearch')]), False),
+             ('номер у бектиках «рецепт `A66` ⟂ світ» → тиша (хибне QR CC-30)', D(plan + '\nрецепт `A66` ⟂ світ (Material) ⟂ замір 2,25 → беремо підпис', [U, T('WebSearch')]), False),
+             ('«рецепт A66 (і A58 — картка) ⟂ світ» → тиша (QR CC-30)', D(plan + '\nрецепт A66 (і A58 — картка) ⟂ світ ⟂ замір → так', [U, T('WebSearch')]), False),
              ('«рецепт не стосується» → тиша', D(plan + '\nB3.2 — рецепт не стосується: інший екран', [U, T('WebSearch')]), False),
              ('номер черги QRL-15 / коміт a66b — не рецепт → тиша', D(plan + '\nQRL-15, коміт a66b0f2', [U, T('WebSearch')]), False),
              ('версія застосунку B65.1 / B57 — не рецепт → тиша', D(plan + '\nВерсія: B65.1 — чому; задум B57', [U, T('WebSearch')]), False),
