@@ -74,7 +74,9 @@ if mode == "post":
         seen_ui = set()
         for mk in glob.glob("/tmp/lens-uireview-*"):   # позначки ui-review-gate: рядок огляду + файли диффу
             if time.time() - os.path.getmtime(mk) < 7200: seen_ui |= set(open(mk, encoding="utf-8").read().splitlines()[1:])
-        if set(ui) <= seen_ui: continue
+        # позначка видачі ЦЬОГО вмісту (ui-review-gate issue) — ворота за нею коміт у sandbox пропускають, тож і тут огляд є (хибне QR CC-29, 22.12.2026)
+        ui = [f for f in ui if f not in seen_ui and not os.path.exists("/tmp/lens-issue-" + g("rev-parse", f"{sha}:{f}"))]
+        if not ui: continue
         out.append(f"{sha} ({chr(44).join(ui[:5])})")
     if out:
         try:   # чек-лист — один, у воротах ui-review-gate.sh (копія тут відставала — аудит 09.10)

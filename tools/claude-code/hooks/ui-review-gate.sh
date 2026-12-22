@@ -371,6 +371,10 @@ if mode == "selftest":
         open(mark(hx), "w").write("огляд: світла й темна\n" + "\n".join(files) + "\n")
         subprocess.run(["git", "-C", tmp, "commit", "-qam", "2"], check=True)
         say(not post(f"st{os.getpid()}b"), "сітка: UI-коміт з позначкою → тиша (без дубля з воротами)")
+        open(f"{tmp}/v.html", "w").write(f"<p>видача {os.getpid()}</p>"); subprocess.run(["git", "-C", tmp, "add", "v.html"], check=True); subprocess.run(["git", "-C", tmp, "commit", "-qm", "2v"], check=True)   # свій файл: a.html уже в позначці огляду вище
+        im = issue_mark(git(tmp, "rev-parse", "HEAD:v.html")); open(im, "w").write("видача")
+        say(not post(f"st{os.getpid()}d"), "сітка: UI-коміт з позначкою видачі цього вмісту → тиша (хибне QR CC-29)")
+        os.remove(im); say(bool(post(f"st{os.getpid()}e")), "зуби: та сама видача без позначки → нагадування")
         os.makedirs(f"{tmp}/shots/P2", exist_ok=True); open(f"{tmp}/shots/P2/fit.css", "w").write("p{}")
         subprocess.run(["git", "-C", tmp, "add", "-A"], check=True); subprocess.run(["git", "-C", tmp, "commit", "-qm", "fit2"], check=True)
         subprocess.run(["git", "-C", tmp, "rm", "-q", "-r", "shots/P2"], check=True); subprocess.run(["git", "-C", tmp, "commit", "-qm", "3"], check=True)
