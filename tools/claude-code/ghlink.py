@@ -11,7 +11,7 @@
 import os, re, subprocess, sys, tempfile
 
 def git(root, *a):
-    r = subprocess.run(['git', '-C', root, *a], capture_output=True, text=True)
+    r = subprocess.run(['git', '-C', root, *a], capture_output=True, text=True, errors='replace')
     return r.stdout.strip() if r.returncode == 0 else None
 
 def slug(root):
