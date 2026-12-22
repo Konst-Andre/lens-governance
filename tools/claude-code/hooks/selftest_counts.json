@@ -6,7 +6,7 @@
  "clip.py selftest": 15,
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
- "commit_files.py selftest": 95,
+ "commit_files.py selftest": 99,
  "core_sync.py selftest": 14,
  "ctx_watch.py selftest": 53,
  "deadlines.py selftest": 11,
