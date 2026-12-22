@@ -6,11 +6,15 @@
 # Перевіряє: (3) мапа §3 ↔ заголовки томів (✗) · запис, якого індекс не згадує (⚠) · (4) номери wsd → дім сьогодні (⚠ — заголовка нема; ⓘ — живе не у wsd)
 #   · (5) файли-джерела, яких у репо нема (ⓘ, число — FAB-1 Н1, борг) · (6) мітки «pending / не перевірено» (ⓘ, число).
 # Не перевіряє (свідомо): шапку «Записи тому» і вагу тому в індексі — обидві прибрано з тексту 18.11.2026 (брехали; мапу тримає §3).
+#   · (7) рецепт, новіший за A133 / B5 / T16, без рядка «Іспит рецепту: ДД.ММ.РРРР» (⚠) — його ще ніхто не читав очима нового агента.
 # --quiet — лише ⚠ / ✗ і підсумок (для env_check). Вихід 1, коли є ✗.
+# exam A137 [A135 …] --task "що просить Konst у новому продукті" [--no-sol] — іспит рецепту: Haiku і Sol читають ЛИШЕ рецепт і кажуть, як би
+#   робили; де помилились чи не зрозуміли — дірка рецепта (правило — kernel/cookbook/Lens_cookbook_INDEX.md «Як читати» п. 5; Konst 22.12.2026).
 import glob, os, re, subprocess, sys
 QUIET = '--quiet' in sys.argv
 args = [x for x in sys.argv[1:] if x != '--quiet']
-root = args[0] if args else '.'
+EXAM = args[:1] == ['exam']
+root = args[0] if args and not EXAM else '.'
 cb = os.path.join(root, 'kernel/cookbook')
 vols = {v: f for f in sorted(glob.glob(cb + '/Lens_*cookbook_[1-6]_*.md')) for v in [re.search(r'_(\d)_', f).group(1)]}
 bad = warn = 0
@@ -26,6 +30,42 @@ for v, f in vols.items():
     for i, l in enumerate(L, 1):
         m = re.match(r'^#{2,3}\s+((?:A|B|T)\d+(?:\.\d+)?(?:-б)?)[. ·]', l) or re.match(r'^\*\*((?:A|B)\d+\.\d+)\.', l)
         if m: heads[m.group(1)] = (v, i); mine.append(m.group(1))
+def section(k):                              # текст рецепта: від заголовка до наступного того ж рівня → (файл, від, до, текст)
+    v, i = heads[k]; L = open(vols[v], encoding='utf-8').read().split('\n')
+    e = next((j for j in range(i, len(L)) if re.match(r'^#{1,2} ', L[j])), len(L))
+    return vols[v], i, e, '\n'.join(L[i - 1:e])
+EXAMINED = re.compile(r'Іспит рецепту:\*{0,2} \d\d\.\d\d\.\d{4}')
+def exam():
+    import tempfile
+    a = args[1:]; task = ''
+    if '--task' in a: j = a.index('--task'); task = a[j + 1] if j + 1 < len(a) else ''; del a[j:j + 2]
+    sol = '--no-sol' not in a; ks = [x for x in a if x != '--no-sol']
+    miss = [k for k in ks if k not in heads]
+    if not ks or miss or len(task) < 20: sys.exit(f'✗ exam: треба номер рецепта і --task "…" (≥ 20 знаків); нема в кукбуці: {miss or "—"}')
+    S = [section(k) for k in ks]
+    q = ('Ти — новий агент, нічого не знаєш про попередню роботу. Власник просить: «' + task + '».\nПрочитай лише рецепти ' +
+         ', '.join(f'{k} ({os.path.relpath(f, root)}:{i}-{e})' for k, (f, i, e, _) in zip(ks, S)) +
+         '; дозволено рецепти, на які вони посилаються (мапа — kernel/cookbook/Lens_cookbook_INDEX.md §3). Коду продуктів не відкривай.\n'
+         'Відповідай українською, коротко. На кожен рецепт — шість рядків:\nНАВІЩО: · ЩО ПОТРІБНО ДО ПОЧАТКУ: · ПЕРШІ ТРИ КРОКИ: · '
+         'НАЙДОРОЖЧА ПОМИЛКА: · ЯК ЗРОЗУМІЮ, ЩО ГОТОВО: · НЕЗРОЗУМІЛО АБО БРАКУЄ (адреса рядка; «нема» — якщо нема):\n'
+         'Далі — до 6 місць, де рецепт дає помилитись або суперечить собі: адреса рядка · що станеться · що дописати.\n'
+         'Останній рядок — почав би роботу зараз чи спершу спитав би, і що саме. Чого нема в рецепті — те в «БРАКУЄ», не вигадуй.')
+    d = tempfile.mkdtemp(prefix='recipe-exam-'); qf = d + '/q.txt'; open(qf, 'w', encoding='utf-8').write(q)
+    run = {'haiku': ['claude', '-p', q, '--model', 'haiku', '--effort', 'medium', '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk',
+                     '--max-budget-usd', '0.6', '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence']}
+    if sol: run['sol'] = [sys.executable, 'tools/claude-code/xreview.py', 'run', '--q', q, '--effort', 'medium', '--subject', 'Іспит рецепту: ' + ', '.join(ks),
+                          '--no-evidence', 'іспит рецепту: судиться текст рецепта, заміру тут не буває', '--no-own', 'іспит рецепту: своя картина агента — це сам рецепт, його й перевіряють',
+                          *[x for f, i, e, _ in S for x in ('--file', f'{os.path.relpath(f, root)}:{i}-{e}')]]
+    P = {n: subprocess.Popen(c, cwd=root, stdin=subprocess.DEVNULL, stdout=open(f'{d}/{n}.txt', 'w'), stderr=subprocess.STDOUT) for n, c in run.items()}
+    rc = {n: p.wait() for n, p in P.items()}
+    for n in run: print(f'===== {n} · вихід {rc[n]} · {d}/{n}.txt\n' + open(f'{d}/{n}.txt', encoding='utf-8').read().strip())
+    print('\nдалі: кожне зауваження — вирок (прийнято / хибне / лишаємо — чому); у рецепт — рядок «**Іспит рецепту:** ДД.ММ.РРРР · хто · прийнято N з M».')
+    sys.exit(any(rc.values()))
+if EXAM: exam()
+for k in heads:                              # 7. новий рецепт без іспиту
+    m = re.fullmatch(r'([ABT])(\d+)', k)
+    if m and int(m.group(2)) > {'A': 133, 'B': 5, 'T': 16}[m.group(1)] and not EXAMINED.search(section(k)[3]):
+        out('⚠', f'{k}: рецепт без іспиту — python3 tools/claude-code/cookbook_check.py exam {k} --task "…", тоді рядок «**Іспит рецепту:** ДД.ММ.РРРР · …»')
 I = open(cb + '/Lens_cookbook_INDEX.md', encoding='utf-8').read().split('\n')
 idx = {}
 for i, l in enumerate(I, 1):                 # 3. мапа §3 ↔ заголовки
