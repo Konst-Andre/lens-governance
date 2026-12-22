@@ -75,11 +75,16 @@
   M24 (ARCH-1, Konst 20.12.2026, варіант В) PWA-білд продукту (`docs/index.html` поруч із `manifest.json`) > PWA_TREE_KB без дерева джерел
      (теки `src/` чи рядка «джерела:» в ARCHITECTURE) — лише ⓘ «див. рецепт A133», не ⚠. Реєстр винятків PWA_TREE_EXEMPT (QR-Lens — Konst 18.10:
      «не чіпай те, що працює»); продукт без реєстру — рядок «дерево: виняток — причина» у CLAUDE.md чи ARCHITECTURE.
+  M26 мертва адреса `Репо:шлях` — файла нема в репо, що є поруч (робоче дерево чи origin/main) → ⓘ на старті з новою адресою; ліки — `links --fix`
+     (міняє лише певне: закритий бриф `…BRIEF_<ID>_closed.md` чи той самий файл в archive/; решта — кандидат, руками). Чому (EquipLens S89, 22.12.2026,
+     Konst «приймемо з підсиленням»): ядро перенесло 3 брифи в архів, 4 адреси в продукті вели в нікуди, гейт мовчав — M5 пропускав усе з двокрапкою.
+     Світ: lychee судить посилання на головну гілку й каже, коли файл переїхав (lychee.cli.rs/recipes/remap-github-commit, 22.12.2026); нову адресу
+     між репо не підказує ніхто — беремо іменну формулу архіву. Нову мертву адресу в коміті спиняє commit_files п. 19.
   ⓘ самері ≥ 80 % стелі M2 — «на переїзді нове самері» (WARN-1 (3)).
 Лише ⚠ (не блокує): один рядок для env_check; адреси — --list.
-  python3 doc_health.py [<репо>] [--list] | selftest
+  python3 doc_health.py [<репо>] [--list] | links [<репо>] [--fix] | selftest
 """
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 
 M1_LINES, M2_KB, M3_KB, M4_KB = 200, 25, 16, 80
 M3_NEAR = 0.95   # SYN-1 т4: від цієї частки стелі розділу — «ⓘ запас N Б»
@@ -477,8 +482,81 @@ def m3_sections(f, txt):
     return out
 
 
+X_REF = re.compile(r'^([A-Za-z][\w.-]*):((?:[\w.-]+/)*[\w.-]+\.(?:md|js|mjs|py|sh|html|json|jsonc|toml|yml|yaml|css|txt|ts|tsx|jsx|sql|svg|csv))$')
+def _sib(root, name):
+    """Тека репо `name` поруч (регістр імені не важить) або None. Ядро — `_kernel`; selftest (LENS_KERNEL=none) шукає лише поруч."""
+    if name.lower() == 'lens-governance':
+        k = _kernel(root)
+        if k and os.path.realpath(root) != k: return k
+    up = os.path.dirname(os.path.realpath(root))
+    for d in (sorted(os.listdir(up)) if os.path.isdir(up) else []):
+        p = os.path.join(up, d)
+        if d.lower() == name.lower() and p != os.path.realpath(root) and os.path.exists(os.path.join(p, '.git')): return p
+    return None
+
+def _has(repo, p, cache):
+    """Файл p є в репо: у робочому дереві або в origin/main (клон поруч буває старіший за main)."""
+    key = (repo, p)
+    if key not in cache:
+        cache[key] = os.path.exists(os.path.join(repo, p)) or subprocess.run(['git', 'cat-file', '-e', f'origin/main:{p}'], cwd=repo, capture_output=True).returncode == 0
+    return cache[key]
+
+def _moved(repo, p, cache):
+    """→ (нова адреса | '', певно). Певно (міняє `--fix`) — закритий бриф `…BRIEF_<ID>_closed.md` для `Lens_<ID>_brief.md` або той самий файл в
+    archive/; єдиний збіг за іменем деінде — лише кандидат (Sol S89 №4: `prod/telemetry.md` видалено, лишився чужий `demo/telemetry.md`)."""
+    if ('ls', repo) not in cache:
+        cache['ls', repo] = [x for x in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=repo, capture_output=True, text=True).stdout.split('\n') if x]
+    b = os.path.basename(p); m = re.match(r'(?:Lens_)?(.+)_brief\.md$', b); ls = cache['ls', repo]
+    if re.match(r'(?i)(index|main|readme|claude|config|manifest|package|style|app|test)s?\.', b): return '', False   # загальне ім'я — не доказ
+    c = [x for x in ls if os.path.basename(x) == b] or [x for x in ls if m and x.endswith(f'BRIEF_{m[1]}_closed.md')]
+    return (c[0], c[0].startswith('archive/')) if len(c) == 1 else ('', False)
+
+def x_dead(root, t, cache):
+    """M26 у тексті t: [(початок, кінець, адреса, нова | '', певно)] — `Репо:шлях` без файла в репо, що є поруч. Блоки коду й «(буде)» — ні.
+    Одна мірка для старту, `--fix` і сторожа коміту (Sol S89 №2, №3: старе й нове порівнюємо після того самого фільтра, міняємо за місцем)."""
+    if os.environ.get('DH_INJECT') == 'xrepo': return []   # зуб: як до S89
+    t = re.sub(r'(?ms)^```.*?^```', lambda m: re.sub(r'[^\n]', ' ', m[0]), t); out = []   # місця лишаються
+    for m in re.finditer(r'`([^`\s]+)`', t):
+        x = X_REF.match(re.sub(r':\d+(-\d+)?$', '', m[1]).rstrip('.,;:)'))
+        r2 = _sib(root, x[1]) if x else None
+        if not r2 or M5_PLAN.match(t, m.end()) or _has(r2, x[2], cache): continue
+        to, sure = _moved(r2, x[2], cache); out.append((m.start(1), m.end(1), m[1], f'{x[1]}:{to}' if to else '', sure))
+    return out
+
+def x_links(root):
+    """M26 (EquipLens S89): `Репо:шлях` у живому .md, файла якого в сусідньому репо нема → ⓘ [(файл, початок, кінець, адреса, нова | '', певно)],
+    ліки — `links --fix`. ⓘ, не ⚠: ⚠ без власника = ✗ env_check, і перенесений у ядрі бриф зупинив би чужий продукт. Нову мертву адресу
+    спиняє commit_files п. 19. Живе — як M5, плюс CLAUDE.md і §0 живого самері (решта самері — історія, її не переписуємо)."""
+    out, cache = [], {}
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from handoff_check import live_summary
+        sm = live_summary(root)
+    except Exception: sm = None
+    for f in [f for f in files(root) if f.endswith('.md') and not M5_HIST.search(f)] + ([sm] if sm else []):
+        p_ = os.path.join(root, f)
+        if not os.path.isfile(p_): continue
+        t = open(p_, encoding='utf-8', errors='replace', newline='').read(); a, b = 0, len(t)
+        if f == sm:
+            m = re.search(r'(?ms)^## §0\b.*?(?=^## |\Z)', t)
+            if not m: continue
+            a, b = m.span()
+        out += [(f, a + i, a + j, *z) for i, j, *z in x_dead(root, t[a:b], cache)]
+    return out
+
+def x_fix(root):
+    """`links --fix`: замінити певні адреси — рівно знайдені місця; решта друкується, рішення за агентом. → (замінено, [(файл, адреса, кандидат)])."""
+    done, left, by = 0, [], {}
+    for f, i, j, ref, to, sure in x_links(root):
+        if sure: by.setdefault(f, []).append((i, j, to + (re.search(r':\d+(-\d+)?$', ref) or [''])[0]))
+        else: left.append((f, ref, to))
+    for f, L in by.items():
+        p = os.path.join(root, f); t = open(p, encoding='utf-8', newline='').read()
+        for i, j, new in sorted(L, reverse=True): t = t[:i] + new + t[j:]; done += 1
+        open(p, 'w', encoding='utf-8', newline='').write(t)
+    return done, left
+
 def dead_paths(root):
-    """M5: `шлях/до/файла.розш` у живому .md, якого нема в репо (правила — шапка файла)."""
+    """M5: `шлях/до/файла.розш` у живому .md, якого нема в репо (правила — шапка файла); `Репо:шлях` — M26 (x_links)."""
     known = [k for k in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=root, capture_output=True, text=True).stdout.split('\n') if k]
     ks, alld = set(known), set()
     for k in known:
@@ -603,6 +681,8 @@ def line(root):
     note = ' · ⓘ свіжість рецептів не міряна — клон обрізаний (git fetch --unshallow)' if sh and any('/cookbook/' in '/' + x for x in files(root)) else ''
     note += ''.join(' · ⓘ ' + x[2] for x in f if x[0] == 'ⓘ' and x[2])
     m15 = sum(x[0] == 'M15' for x in f)
+    xl = x_links(root)
+    if xl: note += f' · ⓘ мертвих адрес у сусідніх репо {len(xl)} — {xl[0][0]}: {xl[0][3]} → {xl[0][4] or "?"} (M26; ліки зараз: doc_health.py links --fix)'
     c22 = sum(x[0] == 'ⓘ22' for x in f)
     if c22: note += f' · ⓘ наголосів великими в правилах {c22} (M22 — doc_health.py --list; ліки — caps --fix)'
     if m15: note += f' · ⓘ дублів між документами {m15} (M15 — doc_health.py --list)'
@@ -859,6 +939,34 @@ def selftest():
     d = tempfile.mkdtemp(prefix='dh-'); subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + src, d], check=True)
     g, t = line(d); ok = 'свіжих рецептів' not in t and 'ⓘ свіжість рецептів не міряна' in t
     print(('✓' if ok else '✗') + ' M10: обрізаний клон — рецепт з граничного коміту не міряється' + ('' if ok else f' → {t}')); bad += not ok; cases.append(None)
+    # M26: адреса сусіднього репо — на парі репо поруч (EquipLens S89)
+    up = tempfile.mkdtemp(prefix='dh-x-')
+    def two(prod, core):
+        for n, fs in (('Prod', prod), ('Core', core)):
+            shutil.rmtree(os.path.join(up, n), ignore_errors=True); shutil.move(repo(fs), os.path.join(up, n))
+        return os.path.join(up, 'Prod')
+    core = {'archive/s/Lens_kernel_BRIEF_AB-1_closed.md': 'x', 'kernel/live.md': 'x', 'docs/index.html': 'x', 'a/dup.md': 'x', 'b/dup.md': 'x', 'demo/tele.md': 'x', 'archive/s/moved.md': 'x'}
+    def m26(name, md, want, prod=None):
+        nonlocal bad
+        d = two(prod or {'lens/A.md': md}, core); got = [(x[3], x[4]) for x in x_links(d)]; ok = got == want
+        print(('✓ ' if ok else '✗ ') + 'M26: ' + name + ('' if ok else f' → {got}')); bad += not ok; cases.append(None); return d
+    d = m26('закритий бриф → нова адреса в архіві (зуб DH_INJECT=xrepo)', 'див. `Core:kernel/Lens_AB-1_brief.md` §6\n', [('Core:kernel/Lens_AB-1_brief.md', 'Core:archive/s/Lens_kernel_BRIEF_AB-1_closed.md')])
+    g, t = line(d); ok = g == '✓' and 'мертвих адрес у сусідніх репо 1' in t
+    print(('✓' if ok else '✗') + ' M26: на старті — ⓘ, не ⚠ (⚠ без власника = ✗: чуже перенесення спинило б продукт)' + ('' if ok else f' → {g} {t}')); bad += not ok; cases.append(None)
+    n, left = x_fix(d); s = open(os.path.join(d, 'lens/A.md')).read(); ok = (n, left) == (1, []) and '`Core:archive/s/Lens_kernel_BRIEF_AB-1_closed.md` §6' in s and not x_links(d)
+    print(('✓' if ok else '✗') + ' M26: links --fix міняє адресу, текст навколо цілий, повторний прогін — чисто' + ('' if ok else f' → {n} {left} {s}')); bad += not ok; cases.append(None)
+    m26('живий файл, рядок `:12`, репо не поруч, (буде), блок коду → тиша', '`core:kernel/live.md:12` · `Nema:x/y.md` · `Core:kernel/new.md` (буде)\n```\n`Core:kernel/no.md`\n```\n', [])
+    m26('два файли з тим самим іменем і загальне ім\'я → нової адреси не вгадує', '`Core:dup.md` · `Core:index.html`\n', [('Core:dup.md', ''), ('Core:index.html', '')])
+    m26('архів і §1 самері — історія, §0 живого самері судиться', '', [('Core:kernel/no.md', '')],
+        {'archive/old.md': '`Core:kernel/no.md`\n', 'sessions/P_session_summary_S1_X.md': '## §0 ВІДКРИТЕ\n`Core:kernel/no.md`\n## §1 Що зроблено\n`Core:kernel/gone.md`\n'})
+    d = m26('збіг лише за іменем → кандидат; суфікс .ts судиться (Sol №4, №5)', '`Core:prod/tele.md` · `Core:src/store.ts`\n', [('Core:prod/tele.md', 'Core:demo/tele.md'), ('Core:src/store.ts', '')])
+    n, left = x_fix(d); ok = n == 0 and len(left) == 2
+    print(('✓' if ok else '✗') + ' M26: --fix кандидата не міняє (Sol №4)' + ('' if ok else f' → {n} {left}')); bad += not ok; cases.append(None)
+    R = '`Core:kernel/moved.md`'; S1 = f'## §0 ВІДКРИТЕ\n{R}\n```\n{R}\n```\n## §1 Що зроблено\n{R}\n'
+    d = two({'sessions/P_session_summary_S1_X.md': S1}, core); n, left = x_fix(d); s = open(os.path.join(d, 'sessions/P_session_summary_S1_X.md')).read()
+    ok = n == 1 and s == S1.replace(R, '`Core:archive/s/moved.md`', 1)
+    print(('✓' if ok else '✗') + ' M26: --fix міняє лише §0, а §1 (історія) й блок коду — ні (Sol №3)' + ('' if ok else f' → {n} {s}')); bad += not ok; cases.append(None)
+    shutil.rmtree(up, ignore_errors=True)
     print(f'selftest: {len(cases) - bad}/{len(cases)}'); return 1 if bad else 0
 
 
@@ -870,7 +978,16 @@ if __name__ == '__main__':
         for m, f, w in res: print(f'{m} {f} — {w}')
         if '--fix' in a: print('caps --fix: виправлено; перевір git diff')
         sys.exit(0)
+    if a and a[0] == 'links':   # M26: перелік або --fix
+        r = next((x for x in a[1:] if not x.startswith('--')), '.')
+        if '--fix' in a:
+            n, left = x_fix(r); print(f'links --fix: замінено {n}, без нової адреси {len(left)}; перевір git diff')
+            for f, w, to in left: print(f'M26 {f} — {w} → ' + (f'можливо {to} (збіг лише за іменем) — звір руками' if to else '?'))
+        else:
+            for f, _, _, w, to, sure in x_links(r): print(f'M26 {f} — {w} → {to or "?"}' + ('' if sure or not to else ' (кандидат)'))
+        sys.exit(0)
     root = a[0] if a and not a[0].startswith('--') else '.'
     if '--list' in a:
         for m, f, w in scan(root): print(f'{m} {f} — {w}')
+        for f, _, _, w, to, _ in x_links(root): print(f'M26 {f} — {w} → {to or "?"}')
     g, t = line(root); print((g + ' ' if g == '⚠' else '') + t)

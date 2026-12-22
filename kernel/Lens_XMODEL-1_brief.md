@@ -2,7 +2,7 @@
 
 > живе доки: пункт `XMODEL-1` відкритий; закрито → §7 «Як спрацював» заповнено, файл → `archive/` (у черзі — рядок прибрано, вказівник лишається в `tools/claude-code/MODELS.md`).
 > читається коли: беруся за міст до іншої моделі, за рецензію чужою моделлю чи за тригери Т1–Т5 · не читається: на старті сесії — рядок черги веде сюди.
-> дім: `kernel/Lens_XMODEL-1_brief.md` · оголошено: `kernel/Lens_governance_CHERGA.md` `XMODEL-1` · створено: 11.12.2026, EquipLens S73 · джерела: розмова Konst 11.12 (самері `EquipLens:sessions/EquipLens_session_summary_S73_LENSRIM.md` §1 р.15–17).
+> дім: `kernel/Lens_XMODEL-1_brief.md` · оголошено: `kernel/Lens_governance_CHERGA.md` `XMODEL-1` · створено: 11.12.2026, EquipLens S73 · джерела: розмова Konst 11.12 (самері `EquipLens:archive/summaries/EquipLens_session_summary_S73_LENSRIM.md` §1 р.15–17).
 > стежить за: `tools/claude-code/MODELS.md` · `kernel/Lens_XMODEL-1_brief.md`
 > **Бриф — щоб новий агент за 2 хвилини зрозумів пункт, що наріс рішеннями й ідеями** (слово Konst 09.10.2026). Не архів: «робочий настіл».
 

@@ -39,6 +39,7 @@
   11. нова копія між щосесійними файлами (doc_health M13) у зміненому CLAUDE.md · профілі · шаблоні · rules/*.md (AE S142).
   12. нова копія в ДОДАНИХ рядках будь-якого .md репо, крім знімків і журналів (doc_health M14 — копія щосесійного шару ·
      M15 — дубль іншого документа; AE S143). Старий борг файла не блокує; свідомий виняток — <!-- copy-ok: причина --> у рядку.
+  19. нова мертва адреса `Репо:шлях` у .md (EquipLens S89) → ✗ з новою адресою; стара — ⓘ старту, ліки doc_health.py links --fix (M26).
   16. документи репо (REV-7 Г3): doc_health ⚠ без власника (warn_owner filter) → ✗ — те, що env_check дасть exit 1 на старті.
   13. «храповик» розділів (AE S156, 💡 Konst «приймаю з підсиленням»): коміт, що ЗБІЛЬШУЄ розділ .md, уже більший за 16 КБ (doc_health M3 —
      та сама мірка `m3_sections`), або вносить новий такий розділ → ✗; зменшити чи не чіпати — тиша. Подія: 11 розділів > 16 КБ в AE висіли з S147 —
@@ -370,6 +371,22 @@ def check(top, cmd):
         if not (changed & (set(MAPS) | near)):
             bad.append(f'шапку приладу «{f}» змінено (назва · «Запуск» · «Вихід» · «живе доки»), а карта репо в коміт не потрапила — онови рядок приладу '
                        f'({" / ".join(m for m in MAPS if os.path.isfile(os.path.join(top, m))) or "docs/REPO_LAYOUT.md"}): що міряє · коли брати · запуск')
+    # 19. нова мертва адреса сусіднього репо (EquipLens S89, «приймаємо з підсиленням» Konst 22.12): доданий рядок .md з `Репо:шлях`, файла якого
+    #     в репо поруч нема → ✗ з новою адресою. Стара адреса (файл переїхав уже потім) — не тут: ⓘ на старті, ліки `doc_health.py links --fix`.
+    try:
+        cc = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if cc not in sys.path: sys.path.insert(0, cc)
+        import doc_health as dh
+        cache = {}; show = lambda ref: subprocess.run(['git', 'show', ref], cwd=top, capture_output=True, text=True, errors='replace').stdout
+        for f in sorted(x for x in changed if x.endswith('.md') and not re.search(r'(^|/)(archive|reviews|journal)/', x)):
+            p = os.path.join(top, f)
+            if not pre and not os.path.isfile(p): continue
+            now = show(f':{f}') if pre else open(p, encoding='utf-8', errors='replace').read()   # pre-commit судить зібране, не робочу копію (Sol №1)
+            dead = dh.x_dead(top, now, cache)
+            old = {z[2] for z in dh.x_dead(top, show(f'HEAD:{f}'), cache)} if dead else set()   # той самий фільтр: «(буде)» у HEAD — ще не мертва (Sol №2)
+            for ref, to in sorted({(z[2], z[3]) for z in dead if z[2] not in old}):
+                bad.append(f'«{f}»: нова адреса `{ref}` нікуди не веде' + (f' — файл тепер `{to}`?' if to else ' — такого файла в тому репо нема (ще буде → «`шлях` (буде)»)'))
+    except Exception: pass   # прилад ядра недоступний — скаже старт
     # 16. документи репо — як env_check (REV-7 Г3, EquipLens S46 26.11: коміт `e98ad4e` пройшов, а env_check дав exit 1 — ⚠ doc_health без власника
     #     warn_owner робить ✗, а сторож судив лише Lens_validate). doc_health ≈ 0,3 с; ⚠ — через той самий warn_owner filter; без власника → ✗.
     #     Повний env_check (20–95 с) — ні: печатка Д1 і старт сесії.
@@ -616,6 +633,22 @@ def selftest():
         open(v18, 'a').write(r18(2, 'б')); g('add', 'kernel')
         r = cm17('рецепт'); say(r.returncode != 0 and 'п. 18' in r.stderr, 'п. 18: справжній git commit нового рецепта → зупинено')
         r = cm17('рецепт\n\nіспит: лише перенос тексту, рішення Konst'); say(r.returncode == 0, 'п. 18: рядок «іспит: …» → пройшов')
+        # п. 19: нова мертва адреса сусіднього репо → ✗ з новою адресою; стара, що вже була в HEAD, — тиша
+        up = tempfile.mkdtemp()
+        try:
+            for nm, fs in (('Prod', {'A.md': 'стара `Core:kernel/Lens_ZZ-9_brief.md`\n'}), ('Core', {'archive/Lens_kernel_BRIEF_ZZ-9_closed.md': 'x\n', 'kernel/ok.md': 'x\n'})):
+                g9 = lambda *a: subprocess.run(['git', '-C', f'{up}/{nm}', *a], capture_output=True, check=True)
+                for f, t in fs.items(): os.makedirs(os.path.dirname(f'{up}/{nm}/{f}'), exist_ok=True); open(f'{up}/{nm}/{f}', 'w').write(t)
+                g9('init', '-q'); g9('add', '.'); g9('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
+            P = f'{up}/Prod'; w9 = lambda s: open(P + '/A.md', 'w').write('стара `Core:kernel/Lens_ZZ-9_brief.md`\n' + s)
+            ck = lambda: [x for x in check(P, 'git add -A && git commit -m x') if 'нікуди не веде' in x]
+            w9('ще `Core:kernel/ok.md` і `Core:kernel/new.md` (буде)\n'); say(ck() == [], 'п. 19: стара мертва, жива й «(буде)» → тиша')
+            w9('див. `Core:kernel/Lens_ZZ-9_brief.md:3`\n'); r = ck(); say(len(r) == 1 and 'Core:archive/Lens_kernel_BRIEF_ZZ-9_closed.md' in r[0], 'п. 19: нова мертва адреса → ✗ з новою адресою')
+            w9('ще `Core:kernel/new.md` (буде)\n'); g9 = lambda *a: subprocess.run(['git', '-C', P, *a], capture_output=True, check=True); g9('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'b')
+            w9('ще `Core:kernel/new.md`\n'); say(len(ck()) == 1, 'п. 19: знято позначку «(буде)», файла нема → ✗ (Sol №2)')
+            g9('add', 'A.md'); w9('ще `Core:kernel/ok.md`\n'); cp = [x for x in check(P, PRE) if 'нікуди не веде' in x]
+            say(len(cp) == 1, 'п. 19: pre-commit судить зібране, не робочу копію (Sol №1)')
+        finally: shutil.rmtree(up, ignore_errors=True)
         # REV-7 Г3: ⚠ doc_health без власника (CLAUDE.md > 200 рядків, M1) → ✗ сторожа; повернув як було → тиша (окреме чисте репо)
         os.environ.pop('LENS_DOCH_OFF', None); d3 = tempfile.mkdtemp()
         try:
