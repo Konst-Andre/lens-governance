@@ -76,6 +76,83 @@
   "seal": false,
   "tools": []
  },
+ "ae-simulator": {
+  "auto": true,
+  "date": "22.12.2026",
+  "frame": true,
+  "seal": false,
+  "tools": [
+   "cf_budget.sh",
+   "doc_health.py",
+   "profile_check.sh",
+   "shots_check.py",
+   "version_check.py"
+  ]
+ },
+ "airlens": {
+  "auto": true,
+  "date": "22.12.2026",
+  "frame": true,
+  "seal": false,
+  "tools": [
+   "cf_budget.sh"
+  ]
+ },
+ "equiplens": {
+  "auto": true,
+  "date": "22.12.2026",
+  "frame": true,
+  "seal": true,
+  "tools": [
+   "Lens_validate.py",
+   "audit_class.py",
+   "cf_budget.sh",
+   "core_sync.py",
+   "deadlines.py",
+   "doc_health.py",
+   "doc_prune.py",
+   "gate_stamp.py",
+   "port_same.py",
+   "profile_check.sh",
+   "pwa_icon.py",
+   "route_check.py",
+   "shots_check.py",
+   "version_check.py",
+   "warn_owner.py",
+   "webkit_ensure.sh"
+  ]
+ },
+ "pcp-lens": {
+  "auto": true,
+  "date": "22.12.2026",
+  "frame": false,
+  "seal": false,
+  "tools": []
+ },
+ "qr-lens": {
+  "auto": true,
+  "date": "22.12.2026",
+  "frame": true,
+  "seal": true,
+  "tools": [
+   "Lens_validate.py",
+   "cf_budget.sh",
+   "core_sync.py",
+   "doc_health.py",
+   "profile_check.sh",
+   "season.js",
+   "shots_check.py",
+   "version_check.py",
+   "xray.js"
+  ]
+ },
+ "routes": {
+  "auto": false,
+  "date": "22.12.2026",
+  "frame": true,
+  "seal": false,
+  "tools": []
+ },
  "svitlo-uz": {
   "auto": true,
   "date": "22.12.2026",
