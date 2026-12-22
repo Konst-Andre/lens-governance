@@ -33,6 +33,14 @@ fresh_days=30
 
 **CPU — як судити (AE S120, 01.11.2026):** окремі запити понад 10 мс проходять без помилок — рідкі перевищення Cloudflare допускає, постійні — зупиняє (developers.cloudflare.com/workers/platform/limits, оновлено 29.10.2026: «built-in flexibility … infrequently runs over», «hitting the limit consistently … terminated»; «перенесення» (rollover) як механізм — лише community.cloudflare.com «Far over CPU time limit for free plan», 01.11.2026). Тому `cf_budget` судить відмови (✗) і **p50** (⚠ від alarm_share), p99 — довідка. Замір 01.11: airlens p50 19,2 мс (постійно понад межу, відмов 0) · ae-edit 7,2 · qr-admin 7,0.
 
+**CPU — порядок лікування** (Konst 23.12.2026: «раніше не один агент мені такого не пропонував» — тривога вела до ліміту, а не до ліків; AirLens прожив понад межею з 01.11 до 23.12). Побачив ⚠ CPU — не лише доповідай, а запропонуй крок звідси:
+1. **Хто їсть** — Cron чи запити людей: GraphQL `workersInvocationsScheduled` → `cpuTimeUs` за кожен запуск; p50 у `cf_budget` змішує обох. Очікування мережі чи бази — не CPU.
+2. **Cron** → роботу в Durable Object, Cron лише будить (п. 28; зразки там). Вилікувано двічі, на Free: Світло УЗ — 4,8–12,8 → 0,7 мс, AirLens — p50 10,9 → 0,7. Ціна — хід роботи; ліміти Free: 100 000 запитів і 13 000 ГБ·с на добу (developers.cloudflare.com/durable-objects/platform/pricing, 23.12.2026), AirLens щохвилини бере ≈ 4 % тривалості.
+3. **Запит людини** → рахувати наперед: Cron чи Durable Object кладе готову відповідь у KV, запит лише віддає її (зразок — `svitlo-uz` `/api/board`).
+4. **Що не вилікувало AirLens:** легший старт воркера (`no_nodejs_compat`, 18.11) — p50 спав, але лишився понад межею: дорогим був сам такт.
+5. **Платний план** — останнім, рішення Konst.
+Перед викладкою — вимикач у `[vars]` (п. 28) і «так», якщо його вимагає репо; після — 10+ запусків і таблиця «до і після». Тривога гасне за кілька діб: вікно — 7 днів.
+
 **Платні виходи** (на випадок, якщо Free стане тісно): Workers Paid $5/міс знімає денний ліміт запитів; CPU — 30 с за замовчуванням, до 5 хв налаштуванням (developers.cloudflare.com/workers/platform/limits, 29.10.2026); **не піднімає
 збірки Pages** (Pro — 5 000, Business — 20 000 на місяць; Workers Paid ліміт збірок Pages не згадує — developers.cloudflare.com/pages/platform/limits, 05.09.2026; ціни — не перевірено, звірити за §5). Тому збірки бережемо налаштуванням, а не грошима.
 

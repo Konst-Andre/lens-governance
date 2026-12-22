@@ -64,10 +64,10 @@ try:
     lim = float(L.get('workers_cpu_ms', 0) or 0)
     if cpu and lim:
         med = {n: c[1] / c[0] for n, c in cpu.items() if c[0]}
-        for n, k in bad.items(): warn.append(f'✗ ТРИВОГА cloudflare: {n} — {k} відмов через CPU за 7 дн. (exceededCpu) · CLOUDFLARE.md §1 «CPU на запит»')
+        for n, k in bad.items(): warn.append(f'✗ ТРИВОГА cloudflare: {n} — {k} відмов через CPU за 7 дн. (exceededCpu) · ліки — CLOUDFLARE.md §1 «CPU — порядок лікування»')
         for n, m in sorted(med.items(), key=lambda kv: -kv[1]):
             pc = 100.0 * m / lim + inj
-            if pc >= alarm: warn.append(f'⚠ ТРИВОГА cloudflare: CPU {n} — типовий запит p50 {m:.1f} мс із {lim:.0f} ({pc:.0f}%), p99 {cpu[n][2]:.1f} мс, відмов {bad.get(n, 0)} за 7 дн. · CLOUDFLARE.md §1 «CPU на запит»')
+            if pc >= alarm: warn.append(f'⚠ ТРИВОГА cloudflare: CPU {n} — типовий запит p50 {m:.1f} мс із {lim:.0f} ({pc:.0f}%), p99 {cpu[n][2]:.1f} мс, відмов {bad.get(n, 0)} за 7 дн. · ліки — CLOUDFLARE.md §1 «CPU — порядок лікування»')
         hot = max(med, key=med.get); pc = 100.0 * med[hot] / lim + inj
         parts.append(f"{'✗ ' if bad else '⚠ ' if pc >= alarm else ''}CPU 7 дн.: відмов {sum(bad.values())} · найгарячіший {hot} p50 {med[hot]:.1f} мс із {lim:.0f}")
 except Exception as e: parts.append('CPU — не заміряно (' + type(e).__name__ + ')')
