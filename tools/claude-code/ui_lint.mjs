@@ -13,6 +13,7 @@
 // 10 дія в прокрутці · 11 кнопки ряду · 12 сирота · 13 злито · 14 однакові заголовки · 15 дата й час · 16 зливається (16-б край кнопки) · 17 паритет тем · 18 кромка (шіт — мобільний; ПК ≥ 1024: панель без маски · маска топить смугу · кромка на липкій шапці — UIL-18) · 19 картка-список · 20 вкладена прокрутка · 21 шапка в прокрутці · 22 емодзі в кнопці · 23 нативне вікно · 24 фон у рамці · 25 кант рветься · 26 поле губиться; поза probe — натискання (:active / JS pointerdown, touchstart).
 // 31 форма виділення · 32 пунктир < 3:1 · 22 емодзі-значок без підпису → ✗ · 33 різнобій списків — AE S94, 20.10.2026.
 // 34 пояснення під кнопкою (→ «i») · 35 наведення (ПК, ≥ 1024: нема або ледь видно; S107 — і «лише тінь < 0,12») — AE S96, 20.10.2026.
+// 47 технічний шум (наказовий тон · стіна слів · довге речення · слово машини · канцелярія) — суддя text_noise.mjs; окремий блок «ТЕКСТ ЛЮДИНІ» наприкінці, не серед ⚠; ворота done питають про шум у тексті диффу — пропуск Konst, QR CC-29, 22.12.2026.
 // 46 дія не з мови продукту (кнопка з власною поверхнею — тло / рамка / тінь — і класом поза каталогом `<repo>/tools/*_ui_lang.md` або `--lang`; без каталогу мовчить) — пропуск Konst, QR CC-23, 19.12.2026.
 // 45 кнопка-посилання (підкреслений текст у button / [role=button]) — пропуск Konst, AE S135, 07.11.2026.
 // 44 число-близнюк (те саме число ≥ 10 двічі в одній шапці: підпис ⟂ чип) — пропуск Konst, AE S113, 28.10.2026.
@@ -36,6 +37,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { judge as noiseOf, collect as noiseText, line as noiseLine } from './text_noise.mjs';
 
 const PW = ['/opt/node-tools/node_modules/playwright/index.mjs', 'playwright'];
 async function pw() { for (const p of PW) { try { return await import(p); } catch {} } throw new Error('Playwright не знайдено'); }
@@ -485,6 +487,7 @@ function leaks(scope) {
 let THEMES = ['light', 'dark'];   // --themes light|dark|both (AE S103)
 let SERIAL = false;   // --serial — теми по черзі (AE S103, аудит)
 let SCOPE = '';   // --scope
+const NOISE = [];   // №47
 let LANG = [];   // №46: каталог мови дій [{root, classes}] — з --lang чи <repo>/tools/*_ui_lang.md
 const parseLang = txt => txt.split('\n').filter(l => /^\s*\|/.test(l)).map(l => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(x => x.trim().replace(/\\\|/g, '|')))   // Sol №7: \| у селекторі — не межа комірки
   .filter(c => c.length >= 2 && c[0] && !/^[-: ]+$/.test(c[0]) && !/^корінь/i.test(c[0]))
@@ -636,6 +639,7 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
       if (m < f.need - 0.15) { f.lvl = '✗'; f.msg = `контраст ${m.toFixed(2)}:1 < ${f.need}:1 — погано читається (фон — градієнт, заміряно пікселем)`; }
       else if (m < f.need) { f.lvl = '⚠'; f.msg = `контраст ${m.toFixed(2)}:1 — на межі ${f.need}:1 (фон — градієнт, пікселем ± 0,15) — глянь очима`; } else f.lvl = 'ok'; } }
     for (const f of found.filter(f => f.lvl !== 'ok')) { delete f.rect; delete f.fg; delete f.need; res.push({ ...f, state: st ? `стан ${i}` : 'початковий' }); }
+    if (theme === THEMES[0]) for (const f of noiseOf(await p.evaluate(noiseText, scope))) if (!NOISE.some(x => x.kind === f.kind && x.t === f.t)) NOISE.push(f);   // 47. технічний шум — окремий блок наприкінці, раз на текст (теми однакові)
     if (scope) for (const f of await p.evaluate(leaks, scope)) res.push({ ...f, state: st ? `стан ${i}` : 'початковий' });   // 30. чуже правило
     // натискання: притиснути, виміряти, відпустити ПОЗА елементом (клік не спрацює). Однаковий вигляд → ⚠ «нема відгуку» (Konst 10.10: анімація пресу)
     const sig = await p.evaluate(() => { const seen = new Set(), out = [];
@@ -849,6 +853,11 @@ if (a[0] === 'selftest') {
     const nm = ['без маски → ⚠', 'один шар зі смугою → ⚠', 'два шари (AE EDGE) → тиша', 'верхня кромка на липкій шапці → ⚠', '390 — профіль мобільного, ПК мовчить'];
     const miss = nm.filter((_, i) => !c[i]);
     return [(miss.length ? '✗' : '✓') + ` №18 профіль ПК (UIL-18): ${c.filter(Boolean).length}/5${miss.length ? ' — не так: ' + miss.join(' · ') : ''}`, !!miss.length]; });
+  T.push(async () => { // №47: справжній v1 (вирок Konst «наказовий тон») у вікні → NOISE; v3 — тиша. NOISE спільний на прогін, тож шукаємо свій текст
+    const dl = (...x) => `<div role=dialog class=card>${x.map(t => `<p>${t}</p>`).join('')}</div>`;
+    await Promise.all([R(dl('Натисни «Поділитися»', 'Вибери рядок', 'Прогорни трохи вниз', 'Натисни «Додати»'), 'noise1'), R(dl('Торкайся того, що в кільці', '«Поділитися»', 'Трохи нижче в списку'), 'noise3')]);
+    const a = NOISE.some(f => f.kind === 'наказовий тон' && /Прогорни трохи/.test(f.t)), z = NOISE.some(f => /в кільці/.test(f.t));
+    return [(a && !z ? '✓' : '✗') + ` №47 технічний шум: v1 → наказовий тон, v3 → тиша (${a} · ${z})`, !(a && !z)]; });
   const out = new Array(T.length); let next = 0;
   await Promise.all(Array.from({ length: Math.min(4, T.length) }, async () => { while (next < T.length) { const j = next++; out[j] = await T[j](); } }));
   await B.close(); await BP.close(); let bad = 0; for (const [line, b] of out) { console.log(line); bad += b; }
@@ -887,11 +896,13 @@ for (const t of ['light', 'dark']) {
     for (const f of rows.filter(f => f.acc)) console.log(`  ⓘ ${f.kind} · ${f.where} — ${f.msg}`);
     const n = rows.filter(f => f.lvl === 'ⓘ' && !f.acc).length; if (n) console.log(`  ⓘ не виміряно контраст на ${n} елементах (градієнт / картинка) — глянь очима`); }
 }
+if (NOISE.length) { say(`— ТЕКСТ ЛЮДИНІ: технічний шум ${NOISE.length} (новий текст із шумом ворота огляду не пропустять; пари «було → стало» — VOICE.md)`); for (const f of NOISE) say(noiseLine(f)); }
+else say('— ТЕКСТ ЛЮДИНІ: технічного шуму нема (чи текст правдивий і теплий — VOICE.md §1, очима)');
 if (opt.json) console.log(JSON.stringify(r, null, 1));
 say(`─── ui_lint: ✗ ${x} · ⚠ ${w} · екранів ${states.length + 1} (початковий + станів ${states.length}) × ${THEMES.length === 2 ? '2 теми' : 'тема ' + (THEMES[0] === 'light' ? 'світла' : 'темна')} · ${Math.round((Date.now() - T0) / 1000)} с ───`);
 if (opt.repo && !x) {   // позначка для воріт: той самий хеш диффу UI, що рахує ui-review-gate
   const hx = execFileSync('bash', [join(here, 'hooks/ui-review-gate.sh'), 'hash', resolve(opt.repo)], { encoding: 'utf8' }).trim();
-  if (hx) { writeFileSync(`/tmp/lens-uilint-${hx}`, `${new Date().toISOString()} ✗0 ⚠${w} ${target} states=${states.length || 1} themes=${THEMES.join('+')}\n`); say(`✓ позначка ui_lint для диффу ${hx.slice(0, 8)} — ворота огляду приймуть done`); }
+  if (hx) { writeFileSync(`/tmp/lens-uilint-${hx}`, `${new Date().toISOString()} ✗0 ⚠${w} ${target} states=${states.length || 1} themes=${THEMES.join('+')}\n${JSON.stringify(NOISE.map(f => ({ kind: f.kind, t: f.t, msg: f.msg })))}\n`); say(`✓ позначка ui_lint для диффу ${hx.slice(0, 8)} — ворота огляду приймуть done`); }
 }
 // EquipLens S40 (сторож push у sandbox): ✗ 0 на ЛОКАЛЬНОМУ файлі → позначка за хешем вмісту (git hash-object = blob у коміті sandbox) — її вимагає `ui-review-gate.sh issue`
 if (!x && target.startsWith('file://')) { try { const f = fileURLToPath(target.split(/[?#]/)[0]), b = execFileSync('git', ['hash-object', f], { encoding: 'utf8' }).trim();

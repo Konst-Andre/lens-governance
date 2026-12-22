@@ -40,7 +40,7 @@ CHECK = ("чек-лист огляду (як користувач, а не ли�
          "③ ієрархія й текст: одна головна дія на екран, другорядне приглушити, а не головне роздути; вага кнопок: дія > другорядна дія > перехід — різна форма, не лише колір; відворотне «прибрати» — без підтвердження: одразу + «Повернути» на місці предмета (кнопка без підкреслення, секунди, пауза під мишею); підтвердження — лише для невідворотного, і там головна сама дія з точною назвою (кукбук A108, AE S135); "
          "другорядна кнопка — підйом матеріалу, не «примара» (біле на білому з тонкою рамкою читається як вимкнене); значок і текст в одній кнопці — на одній висоті (стрілку-символ шрифт ставить нижче — SVG); "
          "одна дія — один вигляд на всіх екранах (поставити поруч той самий елемент двох екранів: рамка, лінія на всю ширину, «Видалити»); "
-         "кнопка називає результат («Завантажити KPI», не «ОК»); текст «як кажуть люди», без жаргону — або прибрати, якщо зайвий; текст людині (порада, попередження, «i») — повними реченнями, як сказала б людина, що допомагає: що сталося · що зробити, звертання «ви», без стискання до телеграми; еталон і пари «було → стало» — tools/claude-code/VOICE.md; чернетку — прочитати очима того, хто читатиме, і переписати раз; "
+         "кнопка називає результат («Завантажити KPI», не «ОК»); текст «як кажуть люди», без жаргону — або прибрати, якщо зайвий; текст людині (порада, попередження, «i») — повними реченнями, як сказала б людина, що допомагає: що сталося · що зробити, звертання «ви», без стискання до телеграми; еталон і пари «було → стало» — tools/claude-code/VOICE.md; чернетку — `node tools/claude-code/text_noise.mjs --text \"…\"` (технічний шум: накази, стіна слів, слово машини), тоді прочитати очима того, хто читатиме, і переписати раз; "
          "помилка — що сталося · чому · що робити (каже «скажи агенту» — поруч кнопка «Скопіювати для Claude» зі знімком збою: дія · відповідь сервера · номери · час · версія сторінки). "
          "④ стан, якого не досягти на здоровій системі (збій, «не стартував», порожньо), — Konst отримує спосіб побачити його сам: демо-режим за входом або прев'ю, посилання у звіті; «іди тестуй» без такого способу — не звіт. "
          "⑤ машинне (обрізання, прилипання, контраст, тап, ряд, iOS-зум, скрол, кромка, паритет тем — перелік — у шапці скрипта) — tools/claude-code/ui_lint.mjs, ✗ 0 у темах продукту — типово обидві, --themes light|dark для продукту з однією схемою. "
@@ -96,6 +96,23 @@ def ui_state(top):   # (файли UI, хеш диффу) — дифф прот�
         p = os.path.join(top, f)
         if os.path.isfile(p): h.update(f.encode()); h.update(open(p, "rb").read())
     return files, h.hexdigest()
+
+def new_noise(top, files, mk):   # шум із позначки ui_lint, що стоїть у ДОДАНИХ рядках: ≥ 60 % трійок слів знахідки є в диффі (розмітка всередині речення не заважає)
+    try: F = json.loads(open(mk, encoding="utf-8").read().split("\n")[1])
+    except (OSError, IndexError, ValueError): return []
+    ws = lambda t: re.findall(r"[^\W\d_]+", re.sub(r"<[^>]*>|\\u[0-9a-f]{4}", " ", t).lower())
+    add = []
+    for f in files:
+        p = os.path.join(top, f)
+        if not os.path.isfile(p): continue
+        add += [l[1:] for l in git(top, "diff", "-U0", "HEAD", "--", f).splitlines() if l.startswith("+") and not l.startswith("+++")] if git(top, "ls-files", "--", f) \
+            else open(p, encoding="utf-8", errors="replace").read().splitlines()
+    tri = lambda w: {tuple(w[i:i + 3]) for i in range(len(w) - 2)}
+    have, out = set().union(*[tri(ws(l)) for l in add]) if add else set(), []
+    for f in F:
+        parts = [tri(ws(x)) for x in f["t"].split(" | ")]; t = set().union(*parts) if parts else set()
+        if t and len(t & have) >= .6 * len(t) or not t and any(ws(f["t"]) == ws(l) for l in add): out.append(f)
+    return out
 
 MOTION = re.compile(r"\btransition\s*:|@keyframes|\banimation(-name)?\s*:|requestAnimationFrame|\.animate\(|--spring|\bspring\b|will-change\s*:\s*transform", re.I)
 def live_fits(top, files):   # ⑦ порт ≡ примірка (AE S145, В-373 · В-371): дифф міняє продукт (не shots/), а примірку-накладку shots/**/fit_* міняли ≤ 14 днів тому
@@ -240,7 +257,7 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
 if mode == "done":
     opt = lambda k: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else None
     nolint, clip, noclip = opt("--no-lint"), opt("--clip"), opt("--no-clip")
-    KO = ("--no-lint", "--clip", "--no-clip", "--no-port")
+    KO = ("--no-lint", "--clip", "--no-clip", "--no-port", "--text-ok")
     rest = [a for i, a in enumerate(args) if a not in KO and not (i > 0 and args[i - 1] in KO)]
     note = rest[0] if rest else ""
     top = git(rest[1] if len(rest) > 1 else os.getcwd(), "rev-parse", "--show-toplevel")
@@ -260,6 +277,14 @@ if mode == "done":
         ul = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x"))), "ui_lint.mjs")
         print(f"✗ ui_lint цього диффу ({hx[:8]}) не пройдено: node {ul} <url|файл> [--state \"<js>\"]… --repo {top} → ✗ 0 у темах продукту — типово обидві, --themes light|dark для продукту з однією схемою (старі ✗, що були до правки, — `--baseline <файл>`: перший прогін ДО правки записує базу, блокує лише нове); "
               f"сторінку не запустити — done \"<огляд>\" {top} --no-lint \"<чому, ≥ 30 знаків>\""); sys.exit(1)
+    # №47 технічний шум (пропуск Konst QR CC-29, 22.12.2026): ui_lint знайшов шум — і він у тексті ЦЬОГО диффу → переписати; старий текст продукту не чіпаємо
+    textrec, noisy = "", new_noise(top, files, lint_mark(hx)) if lint else []
+    if noisy:
+        tok = opt("--text-ok")
+        if tok and len(tok) >= 30: textrec = f"\n[шум у тексті лишено: {tok}]"
+        else:
+            print(f"✗ технічний шум у новому тексті ({len(noisy)}): " + " · ".join(f"{f['kind']} «{f['t'][:60]}» — {f['msg'][:110]}" for f in noisy[:4]) +
+                  f". Перепиши за tools/claude-code/VOICE.md (чернетку — node tools/claude-code/text_noise.mjs --text \"…\"), прожени ui_lint і done знову; текст лишається свідомо — done \"<огляд>\" {top} --text-ok \"<чому, ≥ 30 знаків>\""); sys.exit(1)
     # ⑥ рух — кліп (Konst AE S140): дифф додає рух → кліп MP4 існує (> 10 КБ) або причина без кліпу
     cliprec = ""
     if motion_in(top, files):
@@ -284,7 +309,7 @@ if mode == "done":
         else:
             print(f"✗ жива примірка ({', '.join(fits[:3])}) і дифф продукту: порт ≡ примірка — машиною: python3 tools/claude-code/port_same.py <сценарій port_*.json біля примірки> (ядро; SHOTS.md §1 п. 4) → ✓ 0 ✗ лишає позначку цього диффу; "
                   f"дифф не переносить примірку — done \"<огляд>\" {top} --no-port \"<чому, ≥ 30 знаків>\""); sys.exit(1)
-    open(mark(hx), "w").write(note + ("" if lint else f"\n[без ui_lint: {nolint}]") + cliprec + portrec + "\n" + "\n".join(files) + "\n")
+    open(mark(hx), "w").write(note + ("" if lint else f"\n[без ui_lint: {nolint}]") + textrec + cliprec + portrec + "\n" + "\n".join(files) + "\n")
     print(f"✓ позначка огляду {hx[:8]} · {os.path.basename(top)}: {', '.join(files)}" + ("" if lint else " · ⚠ без ui_lint — причина записана")); sys.exit(0)
 
 if mode == "selftest":
@@ -339,6 +364,12 @@ if mode == "selftest":
         open(f"{tmp}/a.html", "w").write("<p>5</p><!-- коментар для розробника тут -->")
         r = dn(note, tmp, "--no-lint", "лише перефарбовує фон — сторінку не запустити"); say(r.returncode == 0, "кирилиця лише в коментарі HTML + --no-lint з причиною → ✓")
         os.remove(mark(ui_state(tmp)[1])); open(f"{tmp}/a.html", "w").write("<p>3</p>")
+        # №47 технічний шум (QR CC-29)
+        open(f"{tmp}/a.html", "w").write("<div role=dialog><p>Натисни <b>кнопку внизу</b> екрана</p></div>"); files, hx = ui_state(tmp)
+        nz = lambda t: open(lint_mark(hx), "w").write("✗0\n" + json.dumps([{"kind": "наказовий тон", "t": t, "msg": "7 наказів"}], ensure_ascii=False) + "\n")
+        nz("Натисни кнопку внизу екрана"); r = dn(note, tmp); say(r.returncode == 1 and "технічний шум" in r.stdout and not os.path.exists(mark(hx)), "зуби №47: шум у новому тексті (з <b> посередині) → ✗")
+        r = dn(note, tmp, "--text-ok", "дослівний напис меню телефона, інакше не знайдуть"); say(r.returncode == 0 and "шум у тексті лишено" in open(mark(hx)).read(), "№47: --text-ok з причиною → ✓, причина в позначці"); os.remove(mark(hx))
+        nz("Старий текст продукту, якого дифф не чіпав"); r = dn(note, tmp); say(r.returncode == 0, "№47: шум у старому тексті → не блокує"); os.remove(mark(hx)); os.remove(lint_mark(hx)); open(f"{tmp}/a.html", "w").write("<p>3</p>")
         # ⑥ рух → кліп (Konst AE S140)
         open(f"{tmp}/m.css", "w").write(".r{transition:transform .3s}"); files, hx = ui_state(tmp); open(lint_mark(hx), "w").write("✗0")
         if os.path.exists(mark(hx)): os.remove(mark(hx))   # позначка минулого прогону з тим самим хешем
