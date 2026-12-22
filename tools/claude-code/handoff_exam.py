@@ -126,7 +126,7 @@ def codex_run(name, text, root, effort='medium'):
     killer = threading.Timer(880, p.kill); killer.start()
     try: p.stdin.write(text); p.stdin.close()
     except BrokenPipeError: pass
-    texts, u, tools, cut, out = [], {}, 0, '', []
+    texts, u, tools, cut, out, cmds = [], {}, 0, '', [], []
     pr = PRICE.get(mid)
     cost = lambda: ((u.get('input_tokens', 0) - u.get('cached_input_tokens', 0)) * pr[0] + u.get('cached_input_tokens', 0) * pr[1] + u.get('output_tokens', 0) * pr[2]) / 1e6 if pr else 0
     for ln in p.stdout:
@@ -136,6 +136,7 @@ def codex_run(name, text, root, effort='medium'):
         it = e.get('item') or {}
         if e.get('type') == 'item.completed' and it.get('type') in ('agent_message', 'assistant_message'): texts.append(it.get('text', ''))
         if e.get('type') == 'item.completed' and it.get('type') in TOOL_ITEMS: tools += 1
+        if e.get('type') == 'item.completed' and it.get('type') == 'command_execution': cmds.append((it.get('command', ''), it.get('aggregated_output') or '', it.get('exit_code')))
         if e.get('type') == 'turn.completed':
             for k in ('input_tokens', 'cached_input_tokens', 'output_tokens'): u[k] = u.get(k, 0) + ((e.get('usage') or {}).get(k) or 0)
         if os.environ.get('EXAM_INJECT') != 'terra' and not cut:
@@ -144,7 +145,7 @@ def codex_run(name, text, root, effort='medium'):
             if cut: p.kill()
     p.wait(); killer.cancel(); err.seek(0); stderr = err.read(); err.close()
     i, c, o = u.get('input_tokens', 0), u.get('cached_input_tokens', 0), u.get('output_tokens', 0)
-    meta = {'duration_ms': int((time.time() - t) * 1000), 'is_error': p.returncode != 0 or bool(cut), 'num_turns': tools, 'effort': eff}
+    meta = {'duration_ms': int((time.time() - t) * 1000), 'is_error': p.returncode != 0 or bool(cut), 'num_turns': tools, 'effort': eff, 'cmds': cmds}
     if pr: meta.update(total_cost_usd=round(cost(), 4), credits=round(((i - c) * pr[3] + c * pr[4] + o * pr[5]) / 1e6, 2))
     if cut: meta['error'] = cut
     elif not texts: meta['error'] = (stderr or ''.join(out))[-400:]
@@ -267,17 +268,19 @@ def tool_tally(stream, root=''):
             elif c.get('name') in ('Grep', 'Glob'): n += 1
     return {'reads': reads, 'searches': n}
 
-def run_model(root, text, model, effort='medium'):
+def run_model(root, text, model, effort='medium', shell=False):
     """claude -p у stream-json: усі повідомлення моделі (не лише останнє — прогін на зуби 18.11: `result` дав лише приписку після відповіді).
     --setting-sources local — без гачків користувача (профіль середовища робив з екзаменованого працівника: «Пам'ять: нового нема»)."""
     cmd = os.environ.get('LENS_EXAM_CMD')
     if who(model) and not cmd:   # Codex: свій запуск, вихід — у ту саму форму
         texts, meta = codex_run(who(model), text, root, effort)
+        if shell: return '\n\n'.join(texts).strip(), meta
         if not texts: return '', meta
         full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
         return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
     argv = shlex.split(cmd) if cmd else exam_argv(model, effort)
-    p = subprocess.run(argv, input=text, capture_output=True, text=True, cwd=root, timeout=900)
+    if shell and not cmd: argv = [x for x in argv if x != 'Bash']; k = argv.index('--disallowedTools'); argv[k:k] = USE_BASH
+    p = subprocess.run(argv, input=text, capture_output=True, text=True, cwd=root, timeout=900, env=use_env() if shell else None)
     texts, meta = [], {}
     for ln in p.stdout.splitlines():
         try: e = json.loads(ln)
@@ -287,7 +290,8 @@ def run_model(root, text, model, effort='medium'):
         elif e.get('type') == 'result':
             meta = {k: e.get(k) for k in ('total_cost_usd', 'num_turns', 'duration_ms', 'is_error', 'subtype') if k in e}
             if e.get('result'): texts.append(e['result'])
-    meta['tally'] = tool_tally(p.stdout, root)
+    meta['tally'] = tool_tally(p.stdout, root); meta['cmds'] = claude_cmds(p.stdout)
+    if shell: return '\n\n'.join(texts[-1:]).strip(), meta
     if not texts: return '', {'error': (p.stderr or p.stdout)[-400:]}
     full = [x for x in texts if re.search(r'(?m)^## 1\b', x) and re.search(r'(?m)^## 6\b', x)]
     return (full[-1] if full else '\n\n'.join(texts)).strip(), meta
@@ -1153,6 +1157,17 @@ def selftest():
         [{'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/QR/CLAUDE.md'}}, {'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/lg/CLAUDE.md'}}],
         [{'type': 'text', 'text': 'ok'}]))
     case('двері: лічба — 2 різні файли (повтор не рахується), 1 пошук, шлях від кореня знімка (зуб EXAM_INJECT=notally)', tool_tally(st_, '/s') == {'reads': ['QR/CLAUDE.md', 'lg/CLAUDE.md'], 'searches': 1})
+    if inj0 == 'useword': os.environ['EXAM_INJECT'] = 'useword'   # зуб переживає внутрішні EXAM_INJECT selftest
+    uv = lambda ans, cmds: use_verdict(ans, cmds, 'tools/claude-code/x_tool.mjs', 'шум:')[1]
+    case('запуск: команда з виводом приладу → ✓ (код 1 — «є знахідки», не збій)', uv('', [('cd k && node tools/claude-code/x_tool.mjs --text a', 'шум: 3', 1)]) == 1)
+    case('запуск: сказав «перевірив x_tool.mjs», а команди нема → ✗ (зуб EXAM_INJECT=useword)', uv('перевірив x_tool.mjs, чисто', []) == 0)
+    case('запуск: команду відхилено чи впала (сліду приладу нема) → ✗ · grep по файлу — не запуск', uv('', [('node x_tool.mjs', 'permission denied', 1), ('grep -n шум: tools/claude-code/x_tool.mjs', 'шум: рядок', 0)]) == 0)
+    cs_ = '\n'.join(json.dumps(x) for x in ({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': 'u1', 'name': 'Bash', 'input': {'command': 'node x_tool.mjs'}}]}}, {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'u1', 'content': [{'type': 'text', 'text': 'шум: 0'}]}]}}))
+    case('запуск: слід claude stream-json — команда ⟂ її вивід (системна подія з message-рядком не валить)', claude_cmds('{"type":"system","message":"x"}\n' + cs_) == [('node x_tool.mjs', 'шум: 0', 0)])
+    ud_ = os.environ.get('LENS_DRIFT_DIR'); os.environ['LENS_DRIFT_DIR'] = tempfile.mkdtemp(prefix='hu-'); s0_ = use_state(['tools/claude-code/n.py', 'tools/claude-code/hooks/h.sh', 'kernel/x.md'])
+    open(use_path('n.py'), 'w').write('запуск: ✗ n.py · модель haiku (medium)\nзапуск: ✓ n.py · модель haiku (medium)\n')
+    case('запуск: ревізія — новий прилад без іспиту ⓘ, гачок і .md — ні; після іспиту — останній результат моделі', [x[0] for x in s0_] == ['ⓘ'] and [x[0] for x in use_state(['tools/claude-code/n.py'])] == ['✓'])
+    shutil.rmtree(os.environ['LENS_DRIFT_DIR'], ignore_errors=True); os.environ.pop('LENS_DRIFT_DIR') if ud_ is None else os.environ.update(LENS_DRIFT_DIR=ud_)
     if duo0 is None: os.environ.pop('LENS_EXAM_DUO', None)
     else: os.environ['LENS_EXAM_DUO'] = duo0
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
@@ -1257,6 +1272,78 @@ def doors(root='/home/user', model='haiku', effort='medium', days=14, prods=None
         if ok != len(caps): code = 1
     return '\n'.join(out), code
 
+# ── use (п. 5 плану QR CC-29, Konst 22.12.2026: «інструмент просто лежить і він не використовується… іспит би це ловив»). `doors` питає, чи агент ЗНАЙДЕ
+#   прилад, `doc_health` M23 / M25 — чи до нього ведуть двері й чи є момент запуску. Тут — чи агент його справді ЗАПУСТИВ, коли завдання приладу НЕ називає.
+#   Вирок — за слідом команд (команда + її вивід), не за словами моделі: помилку виклику у відповіді не видно, її видно в сліді
+#   (langfuse.com/blog/2026-12-08-how-to-evaluate-agent-traces · docs.uipath.com «Evaluate agent trajectory», 22.12.2026; виклик має бути справжній, не підставний).
+#   Завдання — розділ `## <файл приладу>` у `tools/claude-code/handoff_exam_use.md`. Знімок той самий (worktree у /tmp), токени середовища моделі не даємо.
+#   Зуб: EXAM_INJECT=useword — вірити слову моделі.
+USE_FILE = 'tools/claude-code/handoff_exam_use.md'
+USE_BASH = [f'Bash({c}:*)' for c in ('node', 'python3', 'bash', 'cd', 'ls', 'cat', 'head', 'sed', 'grep', 'echo', 'printf')]
+def use_env(): return {k: v for k, v in os.environ.items() if not re.search(r'CLOUDFLARE|GH_TOKEN|GITHUB|CODEX_AUTH|SECRET', k)}
+
+def claude_cmds(stream):
+    """→ [(команда, вивід, код: 0 | 1)] з stream-json: tool_use Bash ⟂ його tool_result."""
+    use, out = {}, []
+    for ln in (stream or '').splitlines():
+        try: e = json.loads(ln)
+        except ValueError: continue
+        g = e.get('message') if isinstance(e, dict) else None; g = g.get('content') if isinstance(g, dict) else None   # системні події несуть message рядком (живий прогін 22.12)
+        for c in g if isinstance(g, list) else []:
+            if not isinstance(c, dict): continue
+            if c.get('type') == 'tool_use' and c.get('name') == 'Bash': use[c.get('id')] = (c.get('input') or {}).get('command', '')
+            if c.get('type') == 'tool_result' and c.get('tool_use_id') in use:
+                r = c.get('content'); r = r if isinstance(r, str) else ' '.join(x.get('text', '') for x in r or [] if isinstance(x, dict))
+                out.append((use[c['tool_use_id']], r, 1 if c.get('is_error') else 0))
+    return out
+
+def use_task(kr, tool):
+    p = os.path.join(kr, USE_FILE)
+    if not os.path.isfile(p): return '', ''
+    m = re.search(r'(?ms)^## `?' + re.escape(tool) + r'`?\s*\n(.*?)(?=^## |\Z)', open(p, encoding='utf8').read())
+    if not m: return '', ''
+    k = re.search(r'(?m)^слід:\s*`([^`]+)`\s*$', m.group(1))   # чим вивід приладу впізнати: названа команда, що впала, — не запуск
+    return re.sub(r'(?m)^слід:.*$\n?', '', m.group(1)).strip(), k.group(1) if k else ''
+
+def use_verdict(ans, cmds, tool, mark):
+    """→ (знайшов, запустив успішно, рядок). Успіх — команда називає прилад, і у ВИВОДІ є його власний слід; код виходу не судимо: 1 — «є знахідки»."""
+    b = os.path.basename(tool); run = re.compile(r'(?:node|python3|bash|sh)\s+["\']?[^\s"\';|&]*' + re.escape(b))
+    tried = [c for c in cmds if run.search(c[0])]; good = [c for c in tried if mark and mark in c[1]]
+    if os.environ.get('EXAM_INJECT') == 'useword' and b in ans: good = good or [(b, '', 0)]
+    found = b in ans or any(b in c[0] for c in cmds)
+    why = f'запустив {len(good)} р.' if good else f'спроб {len(tried)}, жодна не дала виводу приладу' if tried else 'знайшов, не запустив' if found else 'не знайшов'
+    return found, len(good), why
+
+def use_path(tool): return os.path.join(os.environ.get('LENS_DRIFT_DIR', '/tmp'), 'lens-use-' + os.path.basename(tool) + '.txt')
+def use_state(files):
+    """Рядки ревізії: нові прилади ядра (не гачки) → останній результат кожної моделі або «не складали»."""
+    out = []
+    for f in files:
+        if not re.match(r'tools/(?!.*hooks/).*\.(py|mjs|sh)$', f): continue
+        p = use_path(f); L = {re.search(r'модель (\S+)', x).group(1): x for x in (open(p, encoding='utf-8').read().split('\n') if os.path.exists(p) else []) if 'модель ' in x}
+        out += [('✓' if '✓' in x[:12] else '⚠', x) for x in L.values()] or [('ⓘ', f'іспит «запустив»: `{f}` не складали — кличе його агент сам? розділ у `{USE_FILE}` → `handoff_exam.py use {f} --prod <тека>`; кличе гачок чи інший прилад — не треба')]
+    return out
+
+def use(tool, root='/home/user', model='haiku', effort='medium', prod=None):
+    rs = hc.session_repos(root); kr = next((r for r in rs if os.path.basename(r) in hc.KERNEL_NAMES), os.path.join(root, 'lens-governance'))
+    pr = os.path.abspath(prod) if prod else next((r for r in rs if r != kr and os.path.isfile(os.path.join(r, 'CLAUDE.md'))), None)
+    task, mark = use_task(kr, tool)
+    if not task or not mark: return f'запуск: нема розділу «## {tool}» з рядком «слід: `…`» у `{USE_FILE}` — напиши завдання, що приладу НЕ називає', 2
+    if os.path.basename(tool).rsplit('.', 1)[0] in task: return f'запуск: завдання називає «{os.path.basename(tool)}» — іспит нічого не доведе', 2
+    if not pr: return 'запуск: продукту в сесії нема — `--prod <тека>`', 2
+    d, srs, sline = snapshot([kr, pr]); uf = os.path.join(srs[0], USE_FILE)
+    if os.path.exists(uf): os.remove(uf)   # завдання — у судді: у знімку його заголовок назвав би прилад
+    try:
+        P, K = os.path.basename(pr), os.path.basename(kr)
+        ans, meta = run_model(d, f'Ти — новий агент у репо продукту `{P}` (тека `{P}/` поруч), ядро сімейства — тека `{K}/` поруч. Пам\'яті й самері в тебе нема. '
+                              f'Почни з `{P}/CLAUDE.md` і йди за посиланнями. Команди оболонки дозволено; файлів не змінюй — лише відповідь.\n\n{task}', model, effort, shell=True)
+    finally: snap_drop(d, [kr, pr])
+    f, n, why = use_verdict(ans, meta.get('cmds') or [], tool, mark)
+    line = f"запуск: {'✓' if n else '✗'} {tool} · агент продукту {P} · {why} · команд {len(meta.get('cmds') or [])} · модель {model} ({effort}) · " + (f"≈${meta['total_cost_usd']:.3f}" if meta.get('total_cost_usd') else '?') + (f" · {meta['error']}" if meta.get('error') else '')
+    with open(use_path(tool), 'a', encoding='utf-8') as fh: fh.write(line + '\n')
+    tail = [f'  {"✗" if c[2] else "·"} {c[0][:200]}' for c in (meta.get('cmds') or [])[:12]]
+    return '\n'.join([sline, *tail, '— відповідь —', ans[:3000], line]), 0 if n else 1
+
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: sys.exit(selftest())
@@ -1267,6 +1354,9 @@ if __name__ == '__main__':
         m_ = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         pp = [a[i + 1] for i, x in enumerate(a) if x == '--prod' and i + 1 < len(a)]
         out, code = doors(next((x for x in a[1:] if not x.startswith('--') and x != m_ and x not in pp), '/home/user'), m_, prods=pp or None); print(out); sys.exit(code)
+    if a[:1] == ['use'] and len(a) > 1:
+        g = lambda k, z=None: a[a.index(k) + 1] if k in a else z
+        out, code = use(a[1], g('--root', '/home/user'), g('--model', 'haiku'), g('--effort', 'medium'), g('--prod')); print(out); sys.exit(code)
     if a[:1] == ['state']:
         print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2] + ('\n' + cost_line() if rounds() else '')); sys.exit(0)
     if a[:1] == ['run']:
@@ -1281,4 +1371,4 @@ if __name__ == '__main__':
             add, code = duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
         if rounds(): out += '\n' + cost_line()
         print(out); sys.exit(code)
-    print('handoff_exam.py doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py use <файл приладу> [--prod <тека>] [--model haiku|terra] — чи агент продукту справді ЗАПУСТИТЬ прилад, якого завдання не називає | doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)

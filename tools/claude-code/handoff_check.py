@@ -479,6 +479,9 @@ def check_repo(repo, now=None):
             import doc_drift; dv = doc_drift.doors_auto(repo)
             if dv: L.append(dv)
         except Exception as e: L.append(('ⓘ', f'звірка дверей Haiku: не перевірено ({type(e).__name__})'))
+        try:   # QR CC-29, Konst 22.12.2026 «інструмент просто лежить»: новий прилад ядра — чи агент його справді запускає (`handoff_exam.py use`)
+            if tail and os.path.basename(repo) in KERNEL_NAMES and not os.environ.get('LENS_NO_SELFTEST'): import doc_drift, handoff_exam; L += handoff_exam.use_state(doc_drift.new_files(repo, tail))
+        except Exception as e: L.append(('ⓘ', f'іспит «запустив»: не перевірено ({type(e).__name__})'))
     # (8) кандидат у бриф (BRIEF-1, розширення 10.10): id відкритої черги згадано в самері ≥ N_BRIEF різних сесій, а брифу / плану з цим id нема.
     #     BRIEF-2 5б–5в (AE S94, заміри на AE): поріг 3 → 2 (= шаблон); id з літерами (`AE-PORT`) раніше були невидимі; «бриф є» = id у назві
     #     файлу брифу / плану або в його шапці (до першого `## `), а не будь-яка згадка — бриф AE-PORT згадував AE-T · D3 · E2 · POL і глушив усі.
