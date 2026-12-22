@@ -369,7 +369,7 @@ b.addEventListener('click',()=>{closeSheet('sh-menu');setTimeout(()=>menuAction(
 
 Вхід: `.av-pill` (прізвище-пігулка в app-bar) → `renderMenu();openSheet('sh-menu')`.
 
-**Анти:** окремий DOM-шіт під кожну дію (замість genSheet); відкривати наступний шіт без 120ms-затримки (накладання); фейк-рядок майбутньої фічі без disabled+причина (wsd 3.9); пігулки-кнопки в grouped-card замість плоских рядків. **Зв’язок:** A48 (eyebrow+dark-bump), A52 (`.sw` у Налаштуваннях), A53 (`.pk` у Налаштуваннях), A57 (handoff = `.12s`), A59 (toast «Збережено» в onChange), wsd 3.9 (no-stubs), wsd 10.6 (APP_BUILD). *Drive Lens Batch 31 (grouped-cards) → 41 (повна система, аудит Round 2).*
+**Анти:** окремий DOM-шіт під кожну дію (замість genSheet); відкривати наступний шіт без 120ms-затримки (накладання); фейк-рядок майбутньої фічі без disabled+причина (wsd 3.9); пігулки-кнопки в grouped-card замість плоских рядків (QR Lens B67.8, 22.12.2026: кнопка табла «Оновити» в рядку «Про застосунок» стала найголоснішою в щиті, Konst: «наче вона не з цього екрана» — перехід далі = рядок зі стрілкою). **Зв’язок:** A48 (eyebrow+dark-bump), A52 (`.sw` у Налаштуваннях), A53 (`.pk` у Налаштуваннях), A57 (handoff = `.12s`), A59 (toast «Збережено» в onChange), wsd 3.9 (no-stubs), wsd 10.6 (APP_BUILD). *Drive Lens Batch 31 (grouped-cards) → 41 (повна система, аудит Round 2).*
 
 ## A60. Місяць-пікер 3×4 + floor-guard + рік-пігулка (універсальний core) ✅
 
