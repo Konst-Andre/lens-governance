@@ -47,6 +47,7 @@ def needs_signal(name_status):
 
 SEAL = os.path.join('.claude', 'core_sync')
 STALE = 14
+DEEP = 1000   # комітів ядра, коли клон обрізаний (≈ 2 тижні × 70 на день)
 
 def git(*a, cwd=None):
     r = subprocess.run(['git', '-c', 'core.quotePath=false', '-C', cwd or CORE, *a], capture_output=True, text=True)
@@ -59,9 +60,16 @@ def read_seal(repo):
 
 def changes(sha):
     """→ [(sha, дата, тема)] комітів ядра після печатки, що стосуються продуктів (WATCH або «Продукти:»); None — печатки нема в клоні."""
-    if git('cat-file', '-e', f'{sha}^{{commit}}')[0]: return None
+    if git('cat-file', '-e', f'{sha}^{{commit}}')[0]:
+        # сесія лише з продуктом: ядро — клон з одним комітом (setup script), печатки в ньому нема, і звірка мовчала «не перевірено» (22.12.2026, EquipLens
+        #   S89, відтворено). Догортаємо історію раз: ≈ 1 с, 6 МБ (замір). Не вийшло (мережа) — None, як було.
+        if git('rev-parse', '--is-shallow-repository')[1] != 'true' or os.environ.get('CS_INJECT') == 'shallow': return None
+        try: subprocess.run(['git', '-C', CORE, 'fetch', '-q', f'--depth={DEEP}', 'origin', 'main'], capture_output=True, timeout=15)
+        except subprocess.TimeoutExpired: return None
+        if git('cat-file', '-e', f'{sha}^{{commit}}')[0]: return None
     a = git('log', '--format=%h %ad %s', '--date=format:%d.%m', f'{sha}..HEAD', '--', *WATCH)[1].splitlines()
-    b = git('log', '--format=%h %ad %s', '--date=format:%d.%m', '-E', f'--grep={TRAILER}', f'{sha}..HEAD')[1].splitlines()
+    b = [x.split('\x1f')[0] for x in git('log', '--format=%h %ad %s%x1f%b%x1e', '--date=format:%d.%m', '-E', f'--grep={TRAILER}', f'{sha}..HEAD')[1].split('\x1e')
+         if re.search(r'(?m)^Продукти:\s*(?!не стосується)\S', x.split('\x1f')[-1])]; b = [x.strip() for x in b]   # «не стосується» — відповідь гачку, не зміна
     out = list(dict.fromkeys(a + b))
     if os.environ.get('CS_INJECT') == 'blind': out = []   # зуб: сліпа перевірка — selftest червоніє
     return [tuple(x.split(' ', 2)) for x in out if x]
@@ -258,6 +266,10 @@ def selftest():
         c(f'печатка старша за {STALE} дн. і зміни є → «прострочена» (не годинник — потрібен власник)', r and 'прострочена' in r[1])
         c('show: перелік комітів і команда diff', 'шаблон env_check' in show(P) and 'diff --stat' in show(P))
         seal(P); r = check(P); c('нова печатка після звірки → ✓', r and r[0] == '✓')
+        W('README.md', 'n\n'); G('commit', '-qam', 'своє ядра', '-m', 'Продукти: не стосується — журнал'); r = check(P); c('«Продукти: не стосується» → ✓, не зміна', r and r[0] == '✓')
+        G('branch', '-M', 'main'); W('tools/claude-code/templates/env_check_template.sh', 'q\n'); G('commit', '-qam', 'шаблон після печатки'); cor = CORE; CORE = os.path.join(d, 'k1')
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + cor, CORE], capture_output=True); r = check(P); CORE = cor
+        c('ядро — клон з одним комітом (сесія лише з продуктом) → історію догорнуто, зміну видно (зуб CS_INJECT=shallow)', r and 'шаблон після печатки' in r[1])
         open(os.path.join(P, SEAL), 'w').write('deadbee 01.12.2026\n'); r = check(P)
         c('печатки нема в клоні (обрізаний) → ⓘ «не перевірено», не ⚠', r and r[0] == 'ⓘ')
         c('ядро само собі — тиша', check(CORE) is None)
