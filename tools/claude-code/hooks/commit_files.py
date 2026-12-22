@@ -224,6 +224,11 @@ def check(top, cmd):
             if stem not in text and stem not in near:
                 bad.append(f'новий прилад «{f}» без рядка в карті репо ({" / ".join(maps) or "карти нема — docs/REPO_LAYOUT.md за шаблоном ядра"}) — '
                            f'що міряє · коли брати · запуск; інакше наступна сесія про нього не дізнається')
+        try:   # момент запуску (Konst QR CC-28 22.12.2026, ідея Routes): описаний прилад, якого ніхто не кличе, гниє тихо
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import doc_health as dh
+            for f, tst in dh.unlaunched(top, set(tools)):
+                bad.append(f'новий прилад «{f}» ніхто не запустить (doc_health M25) — дай момент: гачок · env_check · інший прилад · рядок гейту в CLAUDE.md' + ('' if tst else ' · команда «python3 / node / bash …» у живому документі'))
+        except Exception: pass   # прилад ядра недоступний — сторож мовчить, M25 скаже на старті
         # «ядро: кандидат» — рядок у реєстрі ядра має вже бути (аудит S104: інакше правило «тим самим ходом» ніхто не тримає); клону ядра поруч нема — не судимо
         kd = os.environ.get('LENS_KERNEL_DIR') or next((k for k in (os.path.join(os.path.dirname(top), 'lens-governance'), '/tmp/lens-governance') if os.path.isfile(os.path.join(k, 'tools/claude-code/CLAUDE_CODE.md'))), None)
         if not pre and re.search(r'ядро:\s*кандидат', cmd) and kd and os.path.isfile(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md')):
@@ -443,6 +448,8 @@ def selftest():
         say(check(d, "git add -A && git commit -m 'ядро: кандидат'") == [], '«ядро: кандидат» і рядок у реєстрі є → тиша')
         del os.environ['LENS_KERNEL_DIR']; shutil.rmtree(kd)
         os.makedirs(d + '/tools/tester'); open(d + '/tools/tester/run.py', 'w').write('x = 1\n'); open(d + '/tools/tester/TESTER.md', 'w').write('run — запуск\n')
+        say(any('M25' in x for x in check(d, "git add -A && git commit -m 'ядро: ні — лише тут'")), 'новий прилад описано, команди запуску нема → ✗ M25 (QR CC-28)')
+        open(d + '/tools/tester/TESTER.md', 'w').write('`python3 tools/tester/run.py` — запуск\n')
         say(check(d, "git add -A && git commit -m 'ядро: ні — лише тут'") == [], 'прилад описано в .md поруч (tools/tester/TESTER.md) → тиша')   # «ні»: «кандидат» залежав би від клону ядра в /tmp
         os.makedirs(d + '/tools/archive'); open(d + '/tools/archive/old_v0.py', 'w').write('x = 1\n')
         say(check(d, "git add -A && git commit -m 'ядро: ні'") == [], 'прилад в archive/ → тиша')
@@ -576,6 +583,13 @@ def selftest():
         say(squeeze('lens/T.md', a17, sec(short)) == [], 'п. 17: лише вкорочено, нового нема (прополка) → тиша')
         say(squeeze('lens/T.md', a17, sec(rows[1:] + ['| `new` | новий прилад |'])) == [], 'п. 17: закритий рядок прибрано цілком → тиша')
         say(squeeze('lens/T.md', sec(rows[:20]), sec(short[:20] + ['| `new` | новий прилад |'])) == [], 'п. 17: розділ далеко від стелі → тиша')
+        l17 = '| `tool.py` | суддя ряду «Смуга»: міряє край, темп і кінці руху, стереже дотик під час прокрутки, ловить зсув капсули на вузькому екрані |'
+        s17 = '# T\n## Таблиця\n' + l17 + '\n'; n17 = s17.replace(l17, '| `tool.py` | суддя ряду «Смуга»: міряє край і темп |')
+        say(any('стиснуто' in x for x in squeeze('lens/T.md', s17 + 'дотик капсули, край екрана, прокрутки, вузькому, темп руху\n', n17 + 'дотик капсули, край екрана, прокрутки, вузькому, темп руху\n')), 'п. 17в: рядок стиснуто далеко від стелі → ✗ (Routes lost, QR CC-28)')
+        say(squeeze('lens/T.md', s17, n17, None, set(sq_tri(l17))) == [], 'п. 17в: деталь переїхала в інший файл того ж коміту → тиша')
+        say(squeeze('lens/T.md', s17, s17.replace(l17 + '\n', '')) == [], 'п. 17в: рядок прибрано цілком → тиша')
+        say(squeeze('lens/X_CHERGA.md', s17, n17) == [], 'п. 17в: черга — рядок і має коротшати → тиша')
+        say(squeeze('lens/T.md', s17, s17.replace('дотик', 'палець')) == [], 'п. 17в: правка одного слова → тиша')
         say(squeeze('sessions/T.md', a17, sec(short + ['| `new` | x |'])) == [], 'п. 17: самері — не тут (п. 14б)')
         q17 = '| `A-1` | пункт (Konst 14.12: «довгострокова система сезонної персоналізації»; далі опис кроку) |\n'
         say(any('зникла цитата' in x for x in squeeze('lens/Q.md', q17, q17.replace('«довгострокова система сезонної персоналізації»; ', ''))), 'п. 17: з правленого рядка зникла цитата Konst → ✗ (QR 071be40)')
@@ -623,8 +637,22 @@ SQ_NEAR, SQ_CUT = .85, 60
 SQ_SKIP = re.compile(r'(^|/)(archive|sessions|summary|journal|reviews)/|HOOK_JOURNAL|_AUDIT|_HISTORY')   # історія й журнали; самері — п. 14б
 
 
-def squeeze(f, prev, new, alive=None):
-    """П. 17: → [текст ✗]. alive(шматок цитати) → bool: чи є він деінде в репо (None — лише новий файл)."""
+SQ_LIST = re.compile(r'_CHERGA\.md$|CHERGA\.md$|_brief\.md$|(^|/)shots/|WARN_OWNERS|_delta')   # списки, де рядок і має коротшати: закрите, стан, хід
+SQ_SELF = re.compile(r'session_summary|_SUMMARY_')   # рядок індексу про самері: «живе» → «попереднє» вкорочують законно
+
+
+def sq_tri(t):
+    """Фрази по 3 слова: у великому файлі окремі слова зрізаного хвоста майже завжди є ще десь (проба 22.12: міра Routes «зникло 30 % слів»
+    пропустила зрізані 40 % рядка в копіях 5 репо), а фраза — ні."""
+    w = re.findall(r'\w+', t.lower()); return [tuple(w[i:i + 3]) for i in range(len(w) - 2)]
+
+
+def squeeze(f, prev, new, alive=None, moved=frozenset()):
+    """П. 17: → [текст ✗]. alive(шматок цитати) → bool: чи є він деінде в репо (None — лише новий файл).
+    moved — фрази всіх доданих рядків цього коміту: перенесене в інший файл не втрачено.
+    (в) — будь-де, не лише під стелею (💡 Routes 21.12.2026, `Routes:tools/doc_health.py` `lost`; Konst QR CC-28 22.12: «щоб працювало в ядрі,
+    для всіх продуктів»): рядок ≥ 120 знаків став коротшим на ≥ 20 % (і ≥ 60 знаків), ≥ 25 % його фраз (і ≥ 8) зникли.
+    Замір: ≈ 2 100 комітів п'яти репо (з 01.12; AE — з 15.11) — 31 рядок, більшість справді зрізані «щоб улізло». Прибраний цілком рядок — не сюди (прополка)."""
     import difflib
     if not prev or prev == new or SQ_SKIP.search(f): return []
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import doc_health as dh
@@ -634,6 +662,7 @@ def squeeze(f, prev, new, alive=None):
         for x in ([t] if m1 else re.split(r'(?m)^(?=#{1,3} )', re.sub(r'(?ms)^```.*?^```', '', t))):
             h = 'файл цілком' if m1 else x.splitlines()[0] if x.startswith('#') else 'початок файла'
             out[h] = out.get(h, '') + x
+        out['блоки коду'] = '\n'.join(re.findall(r'(?ms)^```.*?^```', t))   # карта-дерево (AE REPO_LAYOUT) живе в ```: стелі розділу не має, (в) — судить
         return out
     norm = lambda t: ' '.join(re.findall(r'\w+', t.lower()))
     def sim(x, y):   # спершу дешеві верхні межі — точна мірка лише кандидатам
@@ -647,15 +676,21 @@ def squeeze(f, prev, new, alive=None):
         so, sw = set(ol), set(wl)
         rem = [x for x in ol if x not in sw and len(x) >= 40]; add = [x for x in wl if x not in so and x.strip()]
         size, cap = (len(o), 20000) if m1 else (len(o.encode()), dh.M3_KB * 1024)
-        near = size >= SQ_NEAR * cap
-        if not near: rem = [x for x in rem if 'Konst' in x and '«' in x]   # далеко від стелі судимо лише цитати
-        cut, grown, ex, used = 0, 0, '', set()
+        near = size >= SQ_NEAR * cap and h != 'блоки коду'
+        far = not SQ_LIST.search(f) and len(rem) * len(add) <= 20000   # (в); велика переробка файла — не порядкове порівняння
+        if not near and not far: rem = [x for x in rem if 'Konst' in x and '«' in x]   # далеко від стелі судимо лише цитати
+        cut, grown, ex, used, have = 0, 0, '', set(), None
         for x in rem:
             q, i = max(((sim(x, y), i) for i, y in enumerate(add) if i not in used), default=(0, -1))
             if q < .5: continue   # рядок прибрано чи переписано заново — не «вкорочено»
             used.add(i); y = add[i]; d = len(x) - len(y)
             if d > 20: cut += d; ex = ex or x.strip()[:60]
             elif d < 0: grown -= d
+            if far and len(x) >= 120 and d >= max(60, .2 * len(x)) and not SQ_SELF.search(x[:90]):   # (в) зміст рядка зник, а не переїхав
+                if have is None: have = set(sq_tri(new)) | moved
+                tr = sq_tri(x); z = [q3 for q3 in tr if q3 not in have]
+                if len(z) >= max(8, .25 * len(tr)):
+                    bad.append(f'{f}: рядок «{x.strip()[:60]}…» стиснуто ({len(x)} → {len(y)} знаків, зникло {len(z) * 100 // len(tr)} % фраз, напр. «{" ".join(z[len(z) // 2])}») — перенеси деталь цілою: підрозділ, дочірній файл')
             if 'Konst' in x:   # (б) цитата з правленого рядка
                 for c in re.findall(r'«([^«»]{20,})»', x):
                     ps = [z for z in map(norm, re.split(r'…|\.\.\.', c)) if len(z.split()) >= 4]
@@ -679,8 +714,9 @@ def squeezed(top):
             cache['t'] = ' '.join(re.findall(r'\w+', t.lower()))
         return z in cache['t']
     out = []
+    moved = set(sq_tri('\n'.join(l[1:] for l in git(top, 'diff', '--cached', '-U0').splitlines() if l.startswith('+'))))
     for f in zlist(top, 'diff', '--cached', '--name-only', '--diff-filter=M', '--', '*.md'):
-        out += squeeze(f, git(top, 'show', 'HEAD:' + f), git(top, 'show', ':' + f), alive)
+        out += squeeze(f, git(top, 'show', 'HEAD:' + f), git(top, 'show', ':' + f), alive, moved)
     return out
 
 

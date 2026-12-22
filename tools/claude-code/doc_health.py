@@ -37,6 +37,8 @@
   M23 файл ядра без дверей — tools/ · kernel/, який не називають двері ядра (CLAUDE.md · CLAUDE_CODE.md · індекс кукбуку · Lens_INDEX.md) ні прямо,
      ні через документ, на який вони ведуть (не черга · аудит · бриф · самері). Чому (Konst QR-Lens CC-25, 20.12.2026, FIND-1): M9 пускає згадку
      будь-де, а агент іншого продукту заходить лише дверима. Ескізи Sonnet і Sol (QR-Lens:reviews/xreview/), зведення — doc_health:doors.
+  M25 прилад без моменту запуску — описаний, але його не кличе ні код, ні гейт CLAUDE.md, ні команда в живому .md (`unlaunched`); тест без гейту — ⚠
+     скрізь, ручний прилад — ⚠ у ядрі, ⓘ одним рядком у продукті; новий — ✗ у коміті (`commit_files.py` п. 9). Konst QR CC-28, 22.12.2026; ідея Routes.
   M10–M12 кукбук машиною (Konst AE S129: «машина, яка працює на нас»; замір 05.11.2026 — 132 рецепти, без дати джерела 88; черга ядра AUTO-1 (г)).
      Рецепт — розділ «## A<N>.» / «## T<N>.» у файлі *cookbook*.md теки cookbook/; вік рядка — git blame --line-porcelain (час коміту), зведений
      по розділу, не ручне поле (Mintlify «Documentation linting», червень 2026; blame line-porcelain — oneuptime 24.01.2026, звірено 05.11.2026).
@@ -128,6 +130,7 @@ def scan(root):
     found += unchecked_rules(root)
     found += orphan_tools(root)
     found += doors(root)
+    found += launches(root)
     found += hook_rows(root)
     found += cookbook(root)
     found += copies(root)
@@ -337,6 +340,47 @@ def orphan_tools(root):
     text = '\n'.join(open(os.path.join(root, f), encoding='utf-8', errors='replace').read() for f in files(root) if os.path.isfile(os.path.join(root, f)))
     return [('M9', f, 'про прилад не каже жоден живий документ — рядок у карту репо (REPO_LAYOUT / CLAUDE_CODE.md), або в archive/')
             for f in tl if os.path.splitext(os.path.basename(f))[0] not in text and not (os.path.dirname(f) + '/') in text]   # AE S147: тека зразків названа повним шляхом — її файли згадані (15 сторінок АНЦ — не прилади)
+
+
+RUN_SKIP = re.compile(r'(^|/)(archive|journal|__pycache__|fixtures?|templates|stand|shots|lab|node_modules)/|(^|/)s\d+_|(^|/)(sitecustomize|conftest|__init__)\.py$')
+RUN_TEST = re.compile(r'(^|[_.-])(test|smoke)([_.-]|$)', re.I)
+RUN_NOTE = re.compile(r'(^|/)(archive|sessions|summary|journal|reviews|shots)/|_AUDIT|AUDIT\.md$|CHERGA\.md$|_brief\.md$|_PLAN\.md$|HOOK_JOURNAL|DECISIONS')
+
+
+def unlaunched(root, only=None):
+    """M25: прилад описаний, але ніхто його не запускає. → [(файл, тест?)].
+    Чому (Konst QR CC-28 22.12.2026; ідея — `Routes:tools/doc_health.py` `moments`): M9 і M23 питають «чи знайде», не «чи запустить». Перший прогін:
+    QR-Lens `qr_history_test.mjs` мав рядок в індексі й тихо був червоний 7/8 — його не кликав ні гачок, ні гейт, ні CLAUDE.md.
+    Момент = (1) кличе інший код (не коментар) · (2) названо в CLAUDE.md чи .claude/*.md · (3) команда запуску в живому .md — лише для не-тестів:
+    тест мусить мати гейт (CLAUDE.md, код або README у своїй теці). Поза міркою — разові стенди (`stand/` · `s96_…`), архів, шаблони. `only` — судити лише ці файли (сторож коміту)."""
+    ls = [x for x in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'] + (['--cached', '--others', '--exclude-standard'] if only else []), cwd=root, capture_output=True, text=True).stdout.split('\n') if x]
+    def rd(f):
+        p = os.path.join(root, f)
+        return open(p, encoding='utf-8', errors='replace').read() if os.path.isfile(p) and os.path.getsize(p) < 600_000 else ''
+    tl = [f for f in ls if re.match(r'(tools|\.claude)/.+\.(py|sh|mjs)$', f) and not RUN_SKIP.search(f) and (only is None or f in only) and os.path.isfile(os.path.join(root, f))]
+    if not tl: return []
+    code = {f: '\n'.join(l for l in rd(f).split('\n') if not re.match(r'\s*(#|//|\*|/\*)', l)) for f in ls
+            if re.search(r'\.(py|sh|mjs|cjs|js|ts|ya?ml|json|toml)$', f) and not re.search(r'(^|/)(archive|shots|node_modules|reviews)/|package-lock', f)}
+    rules = '\n'.join(rd(f) for f in ls if f == 'CLAUDE.md' or (f.startswith('.claude/') and f.endswith('.md')))
+    docs = '\n'.join(rd(f) for f in ls if f.endswith('.md') and not RUN_NOTE.search(f))
+    out = []
+    for f in tl:
+        b = os.path.basename(f); st = b.rsplit('.', 1)[0]; nm = re.compile(r'(?<![\w-])' + re.escape(b) + r'(?!\w)')
+        imp = re.compile(r'(?m)\b(?:import|from)\s[^\n]*\b' + re.escape(st) + r'\b')
+        if any(o != f and (nm.search(x) or imp.search(x)) for o, x in code.items()) or nm.search(rules): continue
+        test = bool(RUN_TEST.search(st))
+        own = '\n'.join(rd(o) for o in ls if o.endswith('.md') and os.path.dirname(o) == os.path.dirname(f) and os.path.dirname(f) != 'tools')   # README поруч із приладом — його гейт
+        if re.search(r'\b(python3|node|bash|sh)\s[^\n`]{0,80}' + re.escape(b), own if test else docs): continue
+        out.append((f, test))
+    return out
+
+
+def launches(root):
+    if os.environ.get('DH_INJECT') == 'launch': return []
+    u, kern = unlaunched(root), os.path.isfile(os.path.join(root, 'tools/claude-code/PROFILE.md'))
+    out = [('M25', f, 'прилад описано, але ніхто не запускає: дай момент — гачок · env_check · інший прилад · рядок гейту в CLAUDE.md' + ('' if x else ' · команда запуску в документі') + ' — або прибери в archive/') for f, x in u if x or kern]
+    rest = [f for f, x in u if not x and not kern]   # продукт: ручний прилад без команди — не вада дня, одним рядком
+    return out + ([('ⓘ', rest[0], f'приладів без моменту запуску {len(rest)} (M25): {", ".join(os.path.basename(f) for f in rest[:4])}{"…" if len(rest) > 4 else ""} — команда запуску в документ або archive/')] if rest else [])
 
 
 DOORS = ('CLAUDE.md', 'tools/claude-code/CLAUDE_CODE.md', 'kernel/cookbook/Lens_cookbook_INDEX.md', 'kernel/Lens_INDEX.md')
@@ -570,7 +614,7 @@ def line(root):
     if not f: return '✓', f'документи: ✓ щосесійні ≤ {M1_LINES} рядків і {M1_CHARS} знаків · старт ≤ {M2_KB} КБ · розділи ≤ {M3_KB} КБ · великі з маршрутом · копій нема' + note
     by = {}
     for m, *_ in f: by[m] = by.get(m, 0) + 1
-    name = {'M1': 'щосесійні задовгі', 'M2': 'файли старту завеликі', 'M3': f'розділів > {M3_KB} КБ', 'M4': f'> {M4_KB} КБ без маршруту', 'M5': 'мертвих шляхів', 'M22': 'наголосів великими', 'M21': f'історія > {M4_KB} КБ без способу читання', 'M20': 'дерево карти ≠ git', 'M9': 'приладів без згадки', 'M23': 'файлів ядра без дверей', 'M16': 'гачків без рядка в реєстрі', 'M6': 'черга відстала від самері', 'M17': 'черга: вік · стеля · довгий рядок', 'M7': 'мертвих адрес §', 'M8': 'правил без «Як перевірити»', 'M10': 'свіжих рецептів без дати джерела', 'M11': f'рецептів > {M11_DAYS} дн. без звірки', 'M13': 'копій між щосесійними', 'M14': 'копій щосесійного шару в документах', 'M12': 'посилань на неіснуючий рецепт', 'M19': 'шапок з кількома версіями', 'M18': 'вказівників «S<N> §0 п.K» у нікуди'}
+    name = {'M25': 'приладів ніхто не запускає', 'M1': 'щосесійні задовгі', 'M2': 'файли старту завеликі', 'M3': f'розділів > {M3_KB} КБ', 'M4': f'> {M4_KB} КБ без маршруту', 'M5': 'мертвих шляхів', 'M22': 'наголосів великими', 'M21': f'історія > {M4_KB} КБ без способу читання', 'M20': 'дерево карти ≠ git', 'M9': 'приладів без згадки', 'M23': 'файлів ядра без дверей', 'M16': 'гачків без рядка в реєстрі', 'M6': 'черга відстала від самері', 'M17': 'черга: вік · стеля · довгий рядок', 'M7': 'мертвих адрес §', 'M8': 'правил без «Як перевірити»', 'M10': 'свіжих рецептів без дати джерела', 'M11': f'рецептів > {M11_DAYS} дн. без звірки', 'M13': 'копій між щосесійними', 'M14': 'копій щосесійного шару в документах', 'M12': 'посилань на неіснуючий рецепт', 'M19': 'шапок з кількома версіями', 'M18': 'вказівників «S<N> §0 п.K» у нікуди'}
     worst = max((x for x in f if x[0] == 'M3'), key=lambda x: float(re.search(r'(\d+) КБ', x[2])[1]), default=None)
     return '⚠', 'документи: ' + ' · '.join(f'{name[m]} {n}' for m, n in sorted(by.items())) + (f' (найбільший — {worst[1]} {worst[2]})' if worst else '') + ' — деталі: doc_health.py --list' + note
 
@@ -736,6 +780,9 @@ def selftest():
     cases += [('M9: прилад, про який не каже жоден .md → ⚠', {'tools/gone_v1.py': 'x', 'README.md': 'нічого\n'}, '⚠', 'приладів без згадки 1'),
               ('M9: файли теки, яку .md називає повним шляхом зі слешем → згадані', {'tools/cases/pg/1.page.txt': 'x', 'README.md': 'зразки — `tools/cases/pg/`\n'}, '✓', ''),
               ('M9: прилад згаданий іменем без розширення → ✓', {'tools/stand/walk_v2.py': 'x', 'docs/REPO_LAYOUT.md': 'прохід walk_v2 — чинний\n'}, '✓', '')]
+    cases += [('M25: тест з рядком в індексі, але без гейту → ⚠ (QR qr_history_test, зуб DH_INJECT=launch)', {'tools/x_test.mjs': 'x', 'lens/I.md': '`node tools/x_test.mjs` — запуск, коли змінив\n'}, '⚠', 'приладів ніхто не запускає 1'),
+              ('M25: той самий тест у гейтах CLAUDE.md → ✓', {'tools/x_test.mjs': 'x', 'CLAUDE.md': 'node tools/x_test.mjs\n'}, '✓', ''),
+              ('M25: ручний прилад продукту лише названо → ✓ з ⓘ · згадка в коментарі коду — не запуск', {'tools/hand.py': 'x', 'tools/o.py': '# див. hand.py\n', 'CLAUDE.md': 'o.py\n', 'lens/I.md': '`tools/hand.py` — опис\n'}, '✓', 'ⓘ приладів без моменту запуску 1')]
     KD = {'kernel/Lens_INDEX.md': 'карта\n', 'CLAUDE.md': 'двері: `tools/claude-code/TESTER.md` · `kernel/Lens_governance_CHERGA.md`\n', 'tools/claude-code/TESTER.md': 'прохід `explore_x.py`\n', 'kernel/Lens_governance_CHERGA.md': 'черга\n'}
     cases += [('M23: новий прилад ядра без дверей (згадка лише в черзі) → ⚠', dict(KD, **{'tools/claude-code/new_tool.py': 'x', 'kernel/Lens_governance_CHERGA.md': '`new_tool.py`\n'}), '⚠', 'файлів ядра без дверей 1'),
               ('M23: через документ, на який ведуть двері → ✓', dict(KD, **{'tools/claude-code/explore_x.py': 'x'}), '✓', ''),
