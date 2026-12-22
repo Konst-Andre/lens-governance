@@ -7,7 +7,7 @@
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 99,
- "core_sync.py selftest": 14,
+ "core_sync.py selftest": 29,
  "ctx_watch.py selftest": 53,
  "deadlines.py selftest": 11,
  "device_frames.py selftest": 20,
@@ -23,7 +23,7 @@
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 31,
  "handoff_check.py selftest": 160,
- "handoff_exam.py selftest": 97,
+ "handoff_exam.py selftest": 99,
  "journal_rotate.py selftest": 8,
  "konst-miss.sh selftest": 61,
  "konst_words.py selftest": 12,
@@ -54,7 +54,7 @@
  "shots_check.py selftest": 16,
  "shots_same.py selftest": 3,
  "signs.py selftest": 14,
- "start_facts.py selftest": 42,
+ "start_facts.py selftest": 43,
  "syn_selftest.py selftest": 11,
  "ui-guard.sh selftest": 32,
  "text_noise.mjs selftest": 12,
@@ -64,5 +64,5 @@
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
  "xray_selftest.mjs selftest": 44,
- "xreview.py selftest": 59
+ "xreview.py selftest": 72
 }

@@ -39,10 +39,13 @@ def codex_ok():
     try:
         sys.path.insert(0, str(KERNEL / 'tools/claude-code')); import handoff_exam; return handoff_exam.codex_ok()
     except Exception: return False
+def gpt_off():
+    try: sys.path.insert(0, str(KERNEL / 'tools/claude-code')); import handoff_exam; return handoff_exam.gpt_off()
+    except Exception: return ''
 def codex_coming():
     """Codex ще ставиться, а вхід уже є (змінна CODEX_AUTH_JSON_B64 чи auth.json): EquipLens S85 17.12 — хук продукту поставив codex о 10:06:08,
     старт дивився о ≈10:05 (чекав ≤ 60 с) → Terra не стартувала, хоча вхід був (пропуск Konst). Тоді Terra чекає codex, як чекає входу."""
-    return not shutil.which('codex') and bool(os.environ.get('CODEX_AUTH_JSON_B64') or os.path.isfile(os.path.expanduser('~/.codex/auth.json')))
+    return not gpt_off() and not shutil.which('codex') and bool(os.environ.get('CODEX_AUTH_JSON_B64') or os.path.isfile(os.path.expanduser('~/.codex/auth.json')))
 
 LOGIN_WAIT = 900   # с: скільки Terra чекає входу Konst — код пристрою живе 15 хв (developers.openai.com/codex/auth · сторонні гайди, 15.12.2026)
 
@@ -50,6 +53,7 @@ def codex_login_line(launch=True):
     """Вхід Codex — першим рядком старту (Konst EquipLens S82 15.12.2026: «посилання й код одразу, щоб я авторизувався, поки ти працюєш»).
     codex є, входу нема → codex_login.sh (свій сеанс процесів: процес входу переживає гачок) → рядок «ВХІД CODEX» з посиланням і кодом.
     → (рядок | None, вхід видано так/ні). Вимикач LENS_CODEX_LOGIN=0; підстава для selftest — LENS_CODEX_LOGIN_CMD."""
+    if gpt_off(): return None, False   # підписки GPT нема (xreview.py off, S89): ні коду входу, ні очікування codex
     cmd = os.environ.get('LENS_CODEX_LOGIN_CMD')
     # S83: гачок старту продукту ставить codex паралельно з диспетчером ядра (codex з'явився о 16:50:02, start_facts дивився о 16:49 —
     #   ні коду, ні Terra); чекаємо встановлення до LENS_CODEX_WAIT с (типово 60), тоді судимо.
@@ -70,7 +74,7 @@ def codex_login_line(launch=True):
     return (f'⚠ ВХІД CODEX — ОСТАННІМ ТЕКСТОМ першої відповіді, і на ньому хід закінчується (iOS показує проміжний текст переказом, без посилань і коду — Konst S83): '
             f'перша відповідь коротка — рядки ⚠ стану й код; перший хід (самері, push, вироки іспиту) — наступною відповіддю · посилання [вхід Codex]({u[1]}) · код `{c[1]}` окремим блоком коду · '
             f'діє до {t[1] if t else "≈ 15 хв"} (Київ), тапом у застосунку Claude · Terra-іспит стартує сам, щойно вхід є (чекає {LOGIN_WAIT // 60} хв), '
-            f'нема — лише Haiku · codex_login.sh не кличеш: новий код скасує цей'), True
+            f'нема — лише Haiku · codex_login.sh не кличеш: новий код скасує цей · підписки GPT більше нема → `xreview.py off "<чому>"`, і старт цього не питатиме'), True
 
 START_MAX = 8          # рядків стартового: шаблон — 4, запас на «Чекає Konst» і продуктове
 MACHINE = {'env_check.sh': 'гейти старту кличе диспетчер', 'ls-remote': 'гілки звіряє start_facts', 'handoff_exam.py run': 'іспит запускає start_facts',
@@ -257,6 +261,7 @@ def codex_token_line(now=None, env=None, live=None):
     env = os.environ if env is None else env
     raw = env.get('CODEX_AUTH_JSON_B64')
     if not raw: return None
+    if gpt_off(): return 'ⓘ GPT вимкнено, а змінна CODEX_AUTH_JSON_B64 ще є — Konst: прибери її в Settings середовища (вона вже нічого не робить)'
     def lr(t):
         try: return dt.datetime.fromisoformat(str(json.loads(t).get('last_refresh', ''))[:19])
         except Exception: return None
@@ -363,6 +368,7 @@ def selftest():
         ok, bad = (ok + 1, bad) if cond else (ok, bad + 1); print(('✓ ' if cond else '✗ ') + name)
     def sh(d, *c): subprocess.run(c, cwd=d, check=True, capture_output=True)
     keep = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID')
+    xv = os.environ.get('XREVIEW_VERSIONS'); os.environ['XREVIEW_VERSIONS'] = os.path.join(tempfile.gettempdir(), 'lens-nema.json')   # S89: справжній вимикач GPT тестів не міняє
     with tempfile.TemporaryDirectory() as td:
         orig = Path(td, 'origin.git'); sh(td, 'git', 'init', '-q', '--bare', str(orig))
         r = Path(td, 'root', 'Prod'); r.mkdir(parents=True); (r / 'sessions').mkdir()
@@ -510,6 +516,11 @@ def selftest():
         lv.write_text(json.dumps({'last_refresh': '2026-12-23T18:00:00Z'}))
         r = codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv)
         t('токен Codex: живий auth.json оновився, змінна стара → ⚠ «export → файл Konst»', r and r.startswith('⚠') and 'export' in r and 'оновився' in r)
+        vo = Path(tempfile.mkdtemp(), 'v.json'); vo.write_text('{"off": "22.12.2026 · тест"}'); keepx = os.environ['XREVIEW_VERSIONS']; os.environ['XREVIEW_VERSIONS'] = str(vo)
+        os.environ['LENS_CODEX_LOGIN_CMD'] = 'echo "ПОСИЛАННЯ: https://a.example/d"; echo "КОД: ABCD-12345"'
+        t('S89: GPT вимкнено → коду входу не просить, Terra не чекає, змінну просить прибрати (не ⚠)', codex_login_line() == (None, False) and not codex_ok() and not codex_coming()
+          and codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv).startswith('ⓘ GPT вимкнено'))
+        os.environ.pop('LENS_CODEX_LOGIN_CMD'); os.environ['XREVIEW_VERSIONS'] = keepx
         t('токен Codex: змінної нема → тиша; не base64 → ⚠', codex_token_line(now, {}, lv) is None and codex_token_line(now, {'CODEX_AUTH_JSON_B64': '@@'}, lv).startswith('⚠'))
         t('токен Codex: значення токена не виводиться', 'refresh_token' not in (r or '') and "'x'" not in (r or ''))
     print(f'selftest {ok}/{ok + bad}')

@@ -87,6 +87,9 @@ env_all() {   # $1 — ідентифікатор сесії
     fi
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
+  # Звірка з ядром — і для продуктів, чий env_check її не кличе (EquipLens S89, Konst 22.12.2026: «щоб про них дізнались і інші продукти»)
+  bad="$(timeout 20 python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/core_sync.py" start "$root" 2>/dev/null < /dev/null | cut -c1-400)"
+  [ -n "$bad" ] && printf '── звірка з ядром ──\n%s\n' "$bad" >> "$o"
   # Друга думка й звіти моделей (XMODEL-1, Konst S74 12.12.2026: «щоб інший продукт при старті сам звірив, чого бракує, і довстановив»):
   # xreview.py setup — Codex найновіший у хмарі, вхід, модель (⚠ → у перше повідомлення); review_store.py check — reviews/ кожного репо.
   # Лише справжній старт (не тести диспетчера з LENS_REPOS_ROOT); стеля 150 с з 600 гачка (таймаути setup усередині: 15 + 90 + 15 + 20).
@@ -94,7 +97,7 @@ env_all() {   # $1 — ідентифікатор сесії
   if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_XREVIEW_PY:-}" ]; } && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then   # тест — LENS_XREVIEW_PY (№13)
     local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
     bad="$(timeout "${LENS_XREVIEW_TIMEOUT:-150}" python3 "${LENS_XREVIEW_PY:-$k/tools/claude-code/xreview.py}" setup 2>&1 < /dev/null; echo "rc=$?")"
-    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗|^друга думка:' | sed 's/^друга думка:/ⓘ Sol доступний (кожен продукт, Konst 14.12 S79):/' | cut -c1-300)";; esac
+    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗|^ⓘ|^друга думка:' | sed 's/^друга думка:/ⓘ Sol доступний (кожен продукт, Konst 14.12 S79):/' | cut -c1-300)";; esac
     [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
     for r in "$root"/*/; do r="${r%/}"; [ -d "$r/reviews" ] || continue
       [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання — як env_check вище (аудит №8)
@@ -266,6 +269,8 @@ case "$ev" in
     [ -z "$o1" ] && [ -z "$o2" ] && [ "$tool" = Bash ] && po="$(run handoff-remind.sh post || run env-remind.sh post)"   # пам'ять після коміту (AE S109): нові ✗ / ⚠ handoff_check · коміт змінив аркуш середовища → запропонувати оновити (ENV-1)
     # AE S141 (В-352): після кожного `git commit` — ctx_watch: ⚠, коли контекст ≥ порога ревізії (крок нічної зміни закінчується комітом, а повідомлень Konst уночі нема)
     c=""; [ "$tool" = Bash ] && c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && po="$(mrg "$po" "$(fire ctx-watch "$c")")"
+    # EquipLens S89 (Konst 22.12.2026: «пиши, де що діє»): коміт ядра → рядок «діє: …» (core_sync.py post; не коміт — без Python)
+    r=""; [ "$tool" = Bash ] && case "$in" in *git*commit*) r="$(printf '%s' "$in" | python3 "$h/../core_sync.py" post 2>>"$E")";; esac; [ -n "$r" ] && po="$(mrg "$po" "$(fire core-reach "$r")")"
     po="$(mrg "$po" "$hm")"; [ -n "$po" ] && printf '%s\n' "$po" ;;
   stop)   # перший з відповіддю перемагає: гачок пам'яті, перевірка перед переїздом (HOOK-3.2), «сказав — перевір» (promise-guard, AE S146), «план без світу» (HOOK-2.5)
     # тінь (FAB-1 10.11 · В-377 14.11.2026): «заява дії = доказ» + рядок «пам'ять: …» (злито з memory_line.py) проти стану git. Лише пише вирок у

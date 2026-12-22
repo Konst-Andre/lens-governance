@@ -61,13 +61,20 @@ def questions(path=QFILE):
 CODEX = {'terra': 'gpt-6.1-terra', 'luna': 'gpt-6-luna', 'sol': 'gpt-6.2-sol'}
 PRICE = {'gpt-6-luna': (.10, .01, .50, 2.5, .25, 12.5), 'gpt-6.1-terra': (1, .05, 5, 25, 1.25, 125), 'gpt-6.2-sol': (2, .10, 10, 50, 2.5, 250)}   # $ і кредити за 1 млн: вхід · кеш · вихід
 
+def gpt_off():
+    """Вимикач «підписки GPT нема» — один дім: xreview.py `off` (S89)."""
+    try: sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import xreview; return xreview.gpt_off()
+    except Exception: return ''
+
 def codex_ok():
+    if gpt_off(): return False
     return bool(shutil.which('codex')) and os.path.isfile(os.path.expanduser('~/.codex/auth.json')) and os.environ.get('LENS_EXAM_CODEX') != '0'
 
 # S86 (Konst EquipLens 18.12.2026, 💡 «сторож Terra» — «так з підсиленням»): іспит удвох стереже прилад, не пам'ять агента.
 #   DUO доступна (codex_ok) і на HEAD не складала → печатки нема («terra: не складала»); `run` без --model — Haiku, тоді DUO.
 #   Відпаде Terra — НЕ блокує (Konst: може не продовжити підписку GPT): нема codex чи входу → ⓘ «недоступна», печатка за Haiku;
 #   вхід є, але `codex exec` упав (підписка, ліміт, мережа, стеля) → мітка DUO «недоступна: <причина з виводу>» на цьому HEAD, печатка за Haiku.
+#   Підписки нема — `xreview.py off "<чому>"` (один вимикач на всі продукти, S89): Terra не кличеться й не вимагається.
 #   Позначку пише лише прилад з виводу справжнього збою — агент її не ставить. Не продовжив підписку — прибери CODEX_AUTH_JSON_B64 для наступних сесій; у поточній вхід
 #   лишається, доки є ~/.codex/auth.json (аудит Sol S87 №3).
 #   Практика: GitHub — neutral / skipped проходять обов'язкову перевірку й видні окремо; неподана — блокує (docs.github.com status checks, 18.12.2026).
@@ -78,6 +85,7 @@ def codex_ok():
 DUO = 'terra'
 
 def duo_ok():
+    if gpt_off(): return False   # підписки нема — старше за LENS_EXAM_DUO=1 (Sol №6, S89)
     v = os.environ.get('LENS_EXAM_DUO')
     if v == 'off' and os.environ.get('EXAM_INJECT') == 'duooff': return codex_ok()   # зуб: як до аудиту S87 №4
     return v == '1' if v in ('0', '1', 'off') else codex_ok()
@@ -122,7 +130,8 @@ def codex_run(name, text, root, effort='medium'):
            ['exec', '-m', mid, '-c', f'model_reasoning_effort="{eff}"', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', root, '--json', '-']
     if os.environ.get('EXAM_INJECT') == 'terra': argv = [a for a in argv if 'model_reasoning_effort' not in a and a != '-c']   # зуб: як до кроку 8
     err = tempfile.TemporaryFile(mode='w+')
-    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
+    try: p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
+    except OSError as e: err.close(); return [], {'duration_ms': 0, 'is_error': True, 'num_turns': 0, 'effort': eff, 'cmds': [], 'error': f'codex не запустився: {type(e).__name__}'}   # Sol №7: → мітка «недоступна»
     killer = threading.Timer(880, p.kill); killer.start()
     try: p.stdin.write(text); p.stdin.close()
     except BrokenPipeError: pass
@@ -813,6 +822,7 @@ def state(rs):
                     if duo_ok(): k = None; line += f' · {name}: не складала на цьому HEAD — `handoff_exam.py run` (без --model — удвох)'
                     else: line += f' · ⓘ {name}: недоступна (нема codex чи входу) — лише Haiku'
                     continue
+            if o2 and gpt_off(): line += f' · ⓘ {name}: GPT вимкнено — мітка не судиться'; continue   # Sol №6: стара мітка без вироків не тримає печатку
             if not o2: continue
             k = None if k is None or k2 is None else k + k2
             line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
@@ -999,6 +1009,14 @@ def selftest():
          and 'незрозуміло 0' in open(mark_path()).read().split('\n')[1] and st2[1] == 2 and 'terra: незрозуміло 2' in st2[2] and not st2[2].startswith('іспит ✓'))
     os.environ['LENS_EXAM_WHO'] = 'terra'; vt = verdict(W(f'1 ✗ {S}:3 «AE-Q далі» рядок історії, не стан\n2 ✗ {S}:2 «§0 ВІДКРИТЕ» рядок історії\n'), d); os.environ.pop('LENS_EXAM_WHO')
     case('удвох: вирок terra (--model terra) → обидві чисті → стан k 0', vt[1] == 0 and state(rs)[:2] == (True, 0))
+    vo = os.path.join(tempfile.mkdtemp(), 'v.json'); open(vo, 'w').write('{"off": "22.12.2026 · тест"}'); xv = os.environ.get('XREVIEW_VERSIONS'); os.environ['XREVIEW_VERSIONS'] = vo
+    w0, gl = shutil.which, os.path.isfile; shutil.which = lambda *_a, **_k: '/x/codex'; os.path.isfile = lambda p: True if str(p).endswith('auth.json') else gl(p)
+    offc = codex_ok(); d1 = os.environ.get('LENS_EXAM_DUO'); os.environ['LENS_EXAM_DUO'] = '1'; offd = duo_ok(); os.environ.pop('LENS_EXAM_DUO') if d1 is None else os.environ.__setitem__('LENS_EXAM_DUO', d1); os.environ['XREVIEW_VERSIONS'] = vo + '.nema'; onc = codex_ok(); shutil.which, os.path.isfile = w0, gl
+    os.environ.pop('XREVIEW_VERSIONS') if xv is None else os.environ.__setitem__('XREVIEW_VERSIONS', xv)
+    keepc = os.environ.get('LENS_EXAM_CODEX_CMD'); os.environ['LENS_EXAM_CODEX_CMD'] = '/nema/codex'; tn, mn = codex_run('terra', 'x', tempfile.gettempdir())
+    os.environ.pop('LENS_EXAM_CODEX_CMD') if keepc is None else os.environ.__setitem__('LENS_EXAM_CODEX_CMD', keepc)
+    case('S89: codex не запускається → помилка в meta (мітка «недоступна»), не виняток (Sol №7)', tn == [] and mn['is_error'] and 'не запустився' in mn['error'])
+    case('S89: GPT вимкнено (xreview.py off) → codex_ok False, хоч codex і вхід є; без вимикача — True', offc is False and onc is True and offd is False)
     os.environ['LENS_EXAM_CODEX'] = '0'; nc = codex_ok(); os.environ.pop('LENS_EXAM_CODEX')
     case('LENS_EXAM_CODEX=0 (чи нема codex / входу) → codex_ok False — лише Haiku', nc is False and who('terra') == 'terra' and who('haiku') == '' and who('gpt-6.1-terra') == 'terra')
     os.remove(tp); os.path.exists(tp + '.false.jsonl') and os.remove(tp + '.false.jsonl'); os.remove(mark_path())

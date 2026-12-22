@@ -29,8 +29,14 @@
 #         xreview.py state · setup · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 1 пастка: витік межі, відкат не допоміг — не відправлено · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
 #              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
+# ПІДПИСКИ GPT НЕМА (Konst 22.12.2026: «щоб нічого не посипалось, якщо я відміню підписку на gpt»; EquipLens S89): один вимикач на всі
+#   продукти — `xreview.py off "<чому>"` (поле `off` у xreview_versions.json → коміт у main ядра), назад — `on`. Вимкнено → старт не просить
+#   коду входу й не ставить Codex, іспит — лише Haiku, `run` іде до запасного Gemini. Без вимикача те саме робить сам збій: нема входу, ліміт,
+#   модель чи CLI впали → `run` того ж ходу питає запасного (лише уривки, інструментів нема; XREVIEW_FALLBACK=0 — без нього, код Sol як є).
+#   Світ (22.12.2026): вимикач окремо від вибору моделі, вимкнений стан — теж робочий, не помилка (tianpan.co «AI feature kill switch», 02.05.2026);
+#   Codex входить і в безкоштовний план з меншим лімітом (help.openai.com 11369540) — тож без підписки частіше буде «ліміт», ніж «нема входу».
 # Довіра до версій Codex — tools/claude-code/xreview_versions.json (good · bad{версія: причина}; пише пастка, комітить агент у main ядра)
-import argparse, fnmatch, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, base64, fnmatch, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 FAMILY = 'sol'        # Sol — рецензент типово; Astra — лише словом Konst (MODELS.md, бриф XMODEL-1)
@@ -54,6 +60,9 @@ def pretty(slug, effort=None):
 
 MODEL = os.environ.get('XREVIEW_MODEL') or newest(FAMILY) or 'gpt-6.2-sol'
 CODEX = os.environ.get('XREVIEW_CODEX', 'codex')
+SPARE = 'gemini-4-hydrogen'   # запасний рецензент (MODELS.md, шпаргалка); ключ — мережевий секрет середовища, вставляє проксі
+SPARE_WAITS = (5, 15, 30)   # с між повторами запасного
+SPARE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 MAX_CHARS, CEILING, TIMEOUT, MAX_FILE = 60_000, 5, 300, 2_000_000
 HIDE_DIRS = ('data', 'sources')
 KEEP_ISO = {'shell_tool', 'unified_exec', 'code_mode_host', 'view_image'}   # в ізоляції — лише інструменти, що працюють у пісочниці shell (аудит Sonnet №1)
@@ -171,18 +180,19 @@ def classify(err):
     return 7, 'інший збій: ' + ' '.join(err.strip().splitlines()[-3:])[:300]
 
 
-def render(res, effort, trigger, secs):
+def render(res, effort, trigger, secs, model=None):
+    model = model or MODEL
     f = res.get('findings') or []
-    out = [f'друга думка: {pretty(MODEL, effort)} · {trigger or "—"} · {secs:.0f} с · зауважень {len(f)}'
+    out = [f'друга думка: {pretty(model, effort)} · {trigger or "—"} · {secs:.0f} с · зауважень {len(f)}'
            + (' · нічого не знайшов' if res.get('none_found') else ''),
            f'перевірив: {res.get("checked", "—")}', '',
            '| № | серйозність | зауваження | сценарій збою | доказ |', '|---|---|---|---|---|']
     clean = lambda s: str(s).replace('|', '\\|').replace('\n', ' ')
     out += [f'| {x["n"]} | {x["severity"]} | {clean(x["claim"])} | {clean(x["failure_scenario"])} | {clean(x["evidence"])} |' for x in f]
-    out += ['', 'ВИРОКИ (заповнює агент, MODELS.md П2 — вихід Sol кандидат, не доказ):',
+    out += ['', 'ВИРОКИ (заповнює агент, MODELS.md П2 — вихід іншої моделі — кандидат, не доказ):',
             '| № | прийнято / відхилено | чому (чим перевірив) |', '|---|---|---|']
     out += [f'| {x["n"]} | ☐ | |' for x in f]
-    out += ['', f'у самері (П8): «друга думка {pretty(MODEL, effort)} · {trigger or "—"}: {len(f)} зауважень → прийнято N · відхилено M»']
+    out += ['', f'у самері (П8): «друга думка {pretty(model, effort)} · {trigger or "—"}: {len(f)} зауважень → прийнято N · відхилено M»']
     return '\n'.join(out)
 
 
@@ -311,7 +321,7 @@ def versions_path():
 def load_versions():
     try:
         v = json.loads(versions_path().read_text(encoding='utf-8'))
-        return {'good': v.get('good') or '', 'bad': dict(v.get('bad') or {})}
+        return {'good': v.get('good') or '', 'bad': dict(v.get('bad') or {}), **({'off': str(v['off'])} if v.get('off') else {})}
     except (OSError, ValueError):
         return {'good': '', 'bad': {}}
 
@@ -319,6 +329,21 @@ def load_versions():
 def save_versions(v):
     versions_path().write_text(json.dumps(v, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     print(f'ⓘ {versions_path().name} змінено — закоміть у main ядра (довіра до версії переживе контейнер)')
+
+
+def gpt_off():
+    """Підписки GPT нема (слово Konst) → «ДД.ММ.РРРР · чому», інакше ''. Один дім для старту, іспиту, setup, limits і run."""
+    return '' if os.environ.get('XREVIEW_INJECT') == 'nooff' else load_versions().get('off', '')   # зуб: вимикача не бачить
+
+
+def off(a):
+    v = load_versions(); v['off'] = f'{time.strftime("%d.%m.%Y")} · {a.why.strip()}'; save_versions(v)
+    print('GPT вимкнено для всіх продуктів — діє з наступного старту, щойно файл у main ядра. Konst руками: прибрати змінну CODEX_AUTH_JSON_B64 '
+          '(Settings → середовище, обидва акаунти). Друга думка — ' + SPARE + ', іспит — Haiku. Назад: xreview.py on'); return 0
+
+
+def on(_a):
+    v = load_versions(); v.pop('off', None); save_versions(v); print('GPT увімкнено — вхід: codex_login.sh'); return 0
 
 
 def versions_dirty():
@@ -356,9 +381,11 @@ def setup(_a):
     Konst хоче найновішу → найновіша + пастка перед першим run + відкат до останньої перевіреної (xreview_versions.json)."""
     if os.environ.get('CLAUDE_CODE_REMOTE') != 'true':
         return 0   # локально Codex ставить людина
-    cmd = versions_dirty()
+    cmd, gone = versions_dirty(), gpt_off()
     if cmd:   # №17: довіра до версії не в git — закомітити в main ядра (процедура — CLAUDE_CODE.md, рядок xreview.py)
         print(f'⚠ {versions_path().name} змінено, не закомічено — закоміть у main ядра: {cmd}')
+    if gone:
+        print(f'ⓘ GPT вимкнено ({gone}) — друга думка: {SPARE} (xreview.py run сам), іспит — лише Haiku; назад — xreview.py on'); return 0
     have = cli_version() if shutil.which(CODEX) else None
     try:
         r = subprocess.run(['npm', 'view', '@openai/codex', 'version'], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
@@ -385,7 +412,7 @@ def setup(_a):
     if ok is None:   # аудит №3: CLI мовчить — не «нема входу», код Konst не шлемо
         print(f'⚠ Codex {have}: {line}')
     elif not ok:
-        print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу (тапом у застосунку Claude)')
+        print(f'⚠ Codex {have}: нема входу — агент: bash <ядро>/tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу (тапом у застосунку Claude); без входу друга думка — {SPARE}; підписки вже нема → xreview.py off "<чому>"')
     elif not model and MODELS_CACHE.exists():   # кешу ще нема (Codex пише його з першим викликом) — типова MODEL, не тривога (S79)
         print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
     else:
@@ -428,6 +455,27 @@ def canary(_a):
         if v['good'] != ver or ver in v['bad']:
             v['good'] = ver; v['bad'].pop(ver, None); save_versions(v)
     print(f'✓ пастка ({mode}): /tmp і data/ не прочитав · код репо {"✓" if code_ok else "—"} · Python {"✓" if py else "—"} · запису й мережі нема'); return 0
+
+
+def spare(prompt, effort, images=()):
+    """Запасний рецензент — Gemini, коли Sol недоступний. Та сама схема відповіді; бачить лише уривки в запиті. → (rc, діагностика, відповідь, токени)."""
+    body = [{'type': 'text', 'text': prompt.replace('{access}', ACCESS_NONE) + '\n\nВідповідь — лише JSON за схемою:\n' + json.dumps(SCHEMA, ensure_ascii=False)}]
+    for f in images:
+        ext = Path(f).suffix.lower().lstrip('.').replace('jpg', 'jpeg')
+        body.append({'type': 'image_url', 'image_url': {'url': f'data:image/{ext};base64,' + base64.b64encode(Path(f).read_bytes()).decode()}})
+    req = urllib.request.Request(SPARE_URL, headers={'Content-Type': 'application/json', 'Authorization': 'Bearer proxy'}, data=json.dumps(
+        {'model': SPARE, 'reasoning_effort': effort, 'response_format': {'type': 'json_object'}, 'messages': [{'role': 'user', 'content': body}]}).encode())
+    for wait in (*SPARE_WAITS, None):   # жива проба 22.12.2026: 503 «high demand» з першого разу — тимчасове, повторюємо
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r: d = json.load(r)
+            out = d['choices'][0]['message']['content'] or ''; break
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503) and wait is not None: time.sleep(wait); continue
+            return 7, f'HTTP {e.code} {" ".join(e.read()[:240].decode(errors="replace").split())}', None, None
+        except Exception as e:
+            return 7, f'{type(e).__name__}: {str(e)[:160]}', None, None
+    if secrets_in(out): return 8, 'у відповіді схоже на секрет — не показую й не зберігаю', None, None
+    return 0, '', re.sub(r'^```(?:json)?\s*|\s*```$', '', out.strip()), (d.get('usage') or {}).get('total_tokens')
 
 
 NO_EVIDENCE_MIN = 20   # знаків причини без заміру (бриф XMODEL-1 §0, 14.12.2026)
@@ -526,60 +574,79 @@ def run(a):
         prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)), inline=set(getattr(a, 'evidence', None) or []))
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
-    ok, line = logged_in()
-    if ok is None:
-        print(f'✗ {line}'); return 7
-    if not ok:
-        print(f'✗ нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу'); return 3
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
+
+    def book():   # спроба резервує місце в стелі до відправлення; відмова Sol і запасний після неї — одне місце
+        if not st.get('open'):
+            st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort, 'secs': None, 'findings': None, 'chars': len(prompt)})
+            state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8'); st['open'] = 1
+
+    def backup(code, msg):
+        """Sol не відповів → той самий запит запасному; вимкнено чи теж упав — код і причина Sol."""
+        print(f'✗ {msg}' if not gone else f'ⓘ {msg}')
+        if os.environ.get('XREVIEW_FALLBACK') == '0': return code
+        try: p2 = pack(q, files, a.trigger, pointers=False)   # запасний репо не бачить — уривки текстом, ті самі ворота секретів
+        except (ValueError, OSError) as e: print(f'✗ запасний {SPARE}: вхід не відправлено — {e}'); return 2   # як ворота вище (Gemini №2)
+        book(); print(f'→ запасний рецензент: {SPARE} · {effort} (лише уривки, репо не бачить)'); t0 = time.time()
+        rc, err, out, tok = spare(p2 + img_note, effort, imgs)
+        if rc: print(f'✗ запасний {SPARE}: {err} — запиши «друга думка: пропущено» в самері або свіжий контекст Claude (MODELS.md, sonnet · medium)'); return 8 if rc == 8 else code
+        return finish(SPARE, out, time.time() - t0, tok, f'запасний, бо Sol: {msg.split(" — ")[0]}; лише уривки')
+
+    def finish(model, out, secs, tokens, mode):
+        try:
+            res = json.loads(out); assert isinstance(res, dict)
+            for i, x in enumerate(res.setdefault('findings', []) or []):   # запасний схеми не гарантує — порожні поля «—», не виняток
+                for k, dv in (('n', i + 1), ('severity', '—'), ('claim', '—'), ('failure_scenario', '—'), ('evidence', '—')): x.setdefault(k, dv)
+        except (ValueError, AssertionError, AttributeError, TypeError):   # TypeError — Gemini №1, 22.12.2026
+            print('✗ відповідь не за схемою — ' + out[:300]); return 7
+        if not res['findings'] and not str(res.get('checked') or '').strip('— '):   # Sol №9: порожнє — не рецензія
+            print(f'✗ {model}: порожня відповідь (ні зауважень, ні «що перевірив») — друга думка не відбулась'); return 7
+        st['calls'][-1].update(secs=round(secs), findings=len(res.get('findings') or []), tokens=tokens)
+        st.pop('open', None); state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
+        text = f'режим: {mode} · токенів {tokens or "?"}\n' + render(res, effort, a.trigger, secs, model)
+        print(text)
+        save_to = a.save or (None if a.no_save else repo_root(files))
+        if save_to:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('review_store', Path(__file__).with_name('review_store.py'))
+            rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
+            with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as f:
+                f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + f'\n\n{ev_line}\n\n' + text + '\n')
+            rel = rs.save(save_to, 'xreview', f.name, pretty(model, effort), (a.subject or a.q[:60]) + ev_tail)
+            os.unlink(f.name)
+            print(f'звіт: {save_to}/{rel} — заповни вироки у файлі й стовпець «вирок» у reviews/INDEX.md до коміту')
+        return 0
+
+    gone = gpt_off()
+    if gone: return backup(3, f'GPT вимкнено ({gone})')
+    ok, line = logged_in()
+    if ok is None: return backup(7, line)
+    if not ok: return backup(3, f'нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу')
     if os.environ.get('XREVIEW_ISO') != '0' and not canary_ok():   # нова версія Codex — спершу пастка межі (Konst 12.12: «щоб машина стежила»)
         print(f'пастка для Codex {cli_version()} — спершу вона:')
         ver, rc = cli_version(), canary(a)
         if rc not in (0, 1, 9):   # аудит №5: ліміт, мережа, вхід — не вада версії; CLI не чіпаємо
-            print(f'✗ пастку не прогнано (код {rc}) — друга думка не відправлена, версію не чіпаю'); return rc
+            return backup(rc, f'пастку не прогнано (код {rc}) — Sol не кликано, версію не чіпаю')
         if rc:   # витік (1) або інструменти не працюють (9) — вада цієї версії
             v = load_versions(); v['bad'][ver] = 'витік межі' if rc == 1 else 'Sol не бачить репо'; save_versions(v)
             good = v['good']
             if not (good and good != ver and npm_install(good)[0] and canary(a) == 0):
-                print(f'✗ пастка не пройшла (відкат до {good or "—"} не допоміг) — друга думка не відправлена'); return 1
+                return backup(1, f'пастка не пройшла (відкат до {good or "—"} не допоміг) — Sol не кликано')
             print(f'відкат до перевіреної Codex {good}')
-    st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort,
-                        'secs': None, 'findings': None, 'chars': len(prompt)})   # спроба резервує місце до відправлення
-    state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
-    t0 = time.time()
-    rc, err, out, mode, tokens = call(prompt + img_note, effort, SCHEMA, files, a.no_repo, images=imgs)
-    secs = time.time() - t0
-    if rc == 124:
-        print(f'✗ тайм-аут — Sol не відповів; хвіст: {err[-200:]}; пропусти, запиши в самері'); return 7
+    book(); t0 = time.time()
+    try: rc, err, out, mode, tokens = call(prompt + img_note, effort, SCHEMA, files, a.no_repo, images=imgs)
+    except OSError as e: return backup(7, f'codex не запустився ({type(e).__name__})')   # Sol №8
+    if rc == 124: return backup(7, f'тайм-аут — Sol не відповів; хвіст: {err[-200:]}')
     if rc == 8:
         print(f'✗ {err}'); return 8
-    if rc != 0 or out is None:
-        code, msg = classify(err)
-        print(f'✗ {msg}'); return code
-    try:
-        res = json.loads(out)
-    except json.JSONDecodeError:
-        print('✗ відповідь не за схемою — ' + out[:300]); return 7
-    st['calls'][-1].update(secs=round(secs), findings=len(res.get('findings') or []), tokens=tokens)
-    state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
-    text = f'режим: {mode} · токенів {tokens or "?"}\n' + render(res, effort, a.trigger, secs)
-    print(text)
-    save_to = a.save or (None if a.no_save else repo_root(files))
-    if save_to:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('review_store', Path(__file__).with_name('review_store.py'))
-        rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
-        with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as f:
-            f.write(f'**Питання:** {a.q}\n\n**Вхід:** ' + ', '.join(f'`{x}`' for x in (a.file or [])) + f'\n\n{ev_line}\n\n' + text + '\n')
-        rel = rs.save(save_to, 'xreview', f.name, pretty(MODEL, effort), (a.subject or a.q[:60]) + ev_tail)
-        os.unlink(f.name)
-        print(f'звіт: {save_to}/{rel} — заповни вироки у файлі й стовпець «вирок» у reviews/INDEX.md до коміту')
-    return 0
+    if rc != 0 or out is None: return backup(*classify(err))
+    return finish(MODEL, out, time.time() - t0, tokens, mode)
 
 
 def state(_a):
+    st, gone = load_state(), gpt_off()
+    if gone: print(f'GPT вимкнено ({gone}) · друга думка — {SPARE} · викликів у сесії {len(st["calls"])}/{CEILING}'); return 0
     ok, line = logged_in()
-    st = load_state()
     print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}/{CEILING}')
     for c in st['calls']:
         print(f'  {c["t"]} {c["trigger"] or "—"} {c["effort"]} ' + (f'{c["secs"]} с · {c["findings"]} зауважень' if c['secs'] is not None else 'збій після відправлення')
@@ -642,6 +709,7 @@ def chatgpt_limits(timeout=20, tries=2):
 
 
 def limits(_a):
+    if gpt_off(): return 0   # вимкнено — тиша, codex не чіпаємо
     l = chatgpt_limits()
     if l: print(l)
     return 0
@@ -675,7 +743,7 @@ def selftest(_a):
     with tempfile.TemporaryDirectory() as td:
         fake = Path(td, 'codex'); fake.write_text(FAKE); fake.chmod(0o755)
         CODEX, argsf = str(fake), Path(td, 'args.json')
-        os.environ.update({'FAKE_ARGS': str(argsf), 'CLAUDE_CODE_SESSION_ID': f'selftest{os.getpid()}', 'XREVIEW_ISO': '0'})
+        os.environ.update({'FAKE_ARGS': str(argsf), 'CLAUDE_CODE_SESSION_ID': f'selftest{os.getpid()}', 'XREVIEW_ISO': '0', 'XREVIEW_FALLBACK': '0', 'XREVIEW_VERSIONS': str(Path(td, 'v0.json'))})
         good = Path(td, 'doc.md'); good.write_text('\n'.join(f'рядок {i}' for i in range(1, 11)), encoding='utf-8')
         secret = Path(td, 'k.md'); secret.write_text('token gh' + 'p_' + 'A' * 36, encoding='utf-8')
         big = Path(td, 'big.md'); big.write_text('x' * (MAX_CHARS + 10), encoding='utf-8')
@@ -784,6 +852,40 @@ def selftest(_a):
         c, o = go({'konst': True}, '401'); check('401 з req-429 — вхід (3), не ліміт', c == 3)
         check('збій після відправлення займає місце в стелі', len(load_state()['calls']) == 5)
         CODEX = str(Path(td, 'нема')); c, o = go({'konst': True}); check('codex не встановлено — 7, не «вхід»', c == 7 and 'не встановлено' in o)
+        # без підписки GPT (S89): вимикач і збій → запасний; зуб — XREVIEW_INJECT=nooff
+        CODEX = str(fake); state_path().unlink(missing_ok=True); os.environ['XREVIEW_FALLBACK'] = '1'; asked = []
+        sp0 = globals()['spare']; globals()['spare'] = lambda pr, ef, im=(): (asked.append(pr) or 0, '', '{"findings":[{"claim":"в"}],"checked":"x"}', 5)
+        for m, why in (('nologin', 'нема входу'), ('429', 'ліміт'), ('nomodel', 'модель'), ('503', 'збій CLI')):
+            c, o = go({'konst': True, 'file': [f'{good}:3-4']}, m)
+            check(f'Sol недоступний ({why}) → запасний відповів, код 0, уривок текстом, модель у звіті — запасна', c == 0 and SPARE in o and 'рядок 3' in asked[-1] and f'друга думка: {SPARE}' in o)
+        check('відмова Sol і запасний — одне місце в стелі', len(load_state()['calls']) == 4 and all(x['findings'] == 1 for x in load_state()['calls']))
+        vo = Path(td, 'voff.json'); vo.write_text('{"good": "1.0.0", "bad": {}}'); os.environ['XREVIEW_VERSIONS'] = str(vo); argsf.unlink(missing_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()): off(argparse.Namespace(why='підписку скасовано'))
+        c, o = go({'konst': True}); check('off: Codex не кликано зовсім, відповів запасний', c == 0 and not argsf.exists() and 'GPT вимкнено' in o)
+        os.environ['CLAUDE_CODE_REMOTE'] = 'true'; b = io.StringIO(); k2 = {k: globals()[k] for k in ('npm_install', 'chatgpt_limits')}
+        globals().update(npm_install=lambda v: (True, ''), chatgpt_limits=lambda: 'ChatGPT (plus)')   # зуб nooff — без справжнього npm і без app-server
+        with contextlib.redirect_stdout(b): setup(None); limits(None); state(None)
+        globals().update(k2)
+        os.environ.pop('CLAUDE_CODE_REMOTE'); check('off: setup без ⚠ і без входу, limits — тиша', '⚠' not in b.getvalue() and 'codex_login' not in b.getvalue() and 'ChatGPT (' not in b.getvalue())
+        globals()['spare'] = lambda pr, ef, im=(): (0, '', '{"findings": 1}', 5); c, o = go({'konst': True}); check('запасний: findings не список → 7 «не за схемою», без винятку', c == 7 and 'не за схемою' in o)
+        globals()['spare'] = lambda pr, ef, im=(): (0, '', '{}', 5); c, o = go({'konst': True}); check('запасний: порожній JSON → 7, не «зауважень 0» (Sol №9)', c == 7 and 'порожня' in o)
+        globals()['spare'] = lambda pr, ef, im=(): (0, '', '{"findings":[],"checked":"усе","none_found":true}', 5)
+        cl, os.environ['XREVIEW_VERSIONS'] = globals()['call'], str(Path(td, 'v0.json'))
+        def gone_(*_a, **_k): raise FileNotFoundError('codex')
+        globals()['call'] = gone_; c, o = go({'konst': True}); globals()['call'] = cl; os.environ['XREVIEW_VERSIONS'] = str(vo)
+        check('codex зник між входом і викликом → запасний, без винятку (Sol №8)', c == 0 and 'не запустився' in o and SPARE in o)
+        globals()['spare'] = lambda pr, ef, im=(): (7, 'HTTP 500', None, None); c, o = go({'konst': True}); check('запасний теж упав → «пропусти, запиши», без винятку', c == 3 and 'пропущено' in o)
+        globals()['spare'] = sp0; tries = []; uo, sw = urllib.request.urlopen, globals()['SPARE_WAITS']; globals()['SPARE_WAITS'] = (0, 0)
+        def busy(rq, timeout=0):
+            tries.append(1)
+            if len(tries) < 3: raise urllib.error.HTTPError('u', 503, 'busy', {}, io.BytesIO(b'high demand'))
+            return io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}],"usage":{"total_tokens":3}}')
+        urllib.request.urlopen = busy
+        try: check('запасний: 503 двічі → третя спроба відповіла', spare('?', 'medium')[0] == 0 and len(tries) == 3)
+        finally: urllib.request.urlopen = uo; globals()['SPARE_WAITS'] = sw
+        with contextlib.redirect_stdout(io.StringIO()): on(None)
+        check('on: вимикач знято, довіра до версії лишилась', gpt_off() == '' and load_versions()['good'] == '1.0.0')
+        globals()['spare'] = sp0; os.environ['XREVIEW_FALLBACK'] = '0'; os.environ['XREVIEW_VERSIONS'] = str(Path(td, 'v0.json')); state_path().unlink(missing_ok=True)
         # setup і відкат (аудит Sonnet 12.12 №1–5 · №12 · №13): підставний npm у PATH, підмінені пастка й встановлення
         CODEX = str(fake); g = globals(); keep = {k: g[k] for k in ('canary', 'npm_install', 'cli_version', 'logged_in')}
         npm = Path(td, 'npm'); npm.write_text('#!/bin/sh\n[ "$FAKE_NPM" = down ] && exit 1\necho 0.0.1\n'); npm.chmod(0o755)
@@ -841,9 +943,10 @@ def main():
     r.add_argument('--subject', help='предмет для INDEX (типово — початок питання)')
     r.add_argument('--no-save', action='store_true', help='не зберігати звіт (типово — у репо першого --file)')
     r.add_argument('--no-repo', action='store_true', help='лише уривки, без репо в робочій теці (чутливі дані)')
-    sp.add_parser('limits', help='ліміти плану ChatGPT (залишок 5 год · тиждень); збій — тиша'); sp.add_parser('state'); sp.add_parser('setup', help='старт сесії: Codex найновіший, вхід, модель (диспетчер ядра)'); sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
+    sp.add_parser('limits', help='ліміти плану ChatGPT (залишок 5 год · тиждень); збій — тиша'); sp.add_parser('state'); sp.add_parser('setup', help='старт сесії: Codex найновіший, вхід, модель (диспетчер ядра)'); fo = sp.add_parser('off', help='підписки GPT нема: вимкнути Codex для всіх продуктів'); fo.add_argument('why'); sp.add_parser('on', help='GPT знову є')
+    sp.add_parser('selftest'); sp.add_parser('canary', help='пастка читання поза -C (нова версія Codex)')
     a = p.parse_args()
-    sys.exit({'run': run, 'limits': limits, 'state': state, 'selftest': selftest, 'canary': canary, 'setup': setup}[a.cmd](a))
+    sys.exit({'run': run, 'limits': limits, 'state': state, 'selftest': selftest, 'canary': canary, 'setup': setup, 'off': off, 'on': on}[a.cmd](a))
 
 
 if __name__ == '__main__':

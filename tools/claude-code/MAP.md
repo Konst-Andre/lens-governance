@@ -10,7 +10,7 @@
 ```mermaid
 flowchart TD
   S([Старт сесії]) --> S1[start_facts: «перший хід»<br/>гілка · самері · іспит фоном]
-  S1 --> S2[env_check кожного репо<br/>doc_health · frame_check · core_sync · deadlines<br/>+ xreview setup · review_store]
+  S1 --> S2[env_check кожного репо<br/>doc_health · frame_check · core_sync · deadlines<br/>+ core_sync start · xreview setup · review_store]
   S2 --> S3[профіль частинами · навички<br/>selftest усіх гачків фоном]
   S3 --> K([Твоє повідомлення])
   K --> K1[handoff-remind · env-remind: пам'ять / аркуш середовища<br/>konst-miss: «не побачив» — вада?<br/>promise-guard: відкриті «НЕ ЗРОБЛЕНО»<br/>route-remind: маршрут · ctx_watch: контекст і ліміти]
