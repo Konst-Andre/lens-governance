@@ -65,6 +65,10 @@
      якої нема ніде в репо → ✗ (рядок прибрано цілком — закрите, тиша). Свідомо — рядок «стиснено: <що пішло й чому>» у повідомленні коміту.
      Замір 22.12 (з 15.11): під стелею так зрізали 23 рази, ≈ 11 тис. знаків — і п. 13 сам радив «спершу стисни». Світ: «context collapse» —
      переписування контексту моделлю стирає деталі, ліки — додавати й уточнювати шматками (ACE, arxiv.org/abs/2510.04618, ICLR 2026, 22.12.2026).
+  18. «рецепт складає іспит» (Konst 22.12.2026: «чи стереже його хтось в плані виконання?»; EquipLens S89) — суд у `commitmsg`: у томах кукбуку
+     (а) НОВИЙ рецепт `A/B/T<N>` без рядка «Іспит рецепту: ДД.ММ.РРРР» → ✗; (б) наявний переписано суттєво (нових фраз ≥ 30 % і ≥ 60), а рядок
+     іспиту той самий чи його нема → ✗. Доти правило стерегло лише ⚠ старту (`cookbook_check` п. 7): коміт проходив, а переписаний рецепт
+     не бачив ніхто. Свідомо — рядок «іспит: <чому ні>» у повідомленні коміту. Іспит читає файл з диска — коміт перед ним не потрібен.
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -599,6 +603,19 @@ def selftest():
         cm17 = lambda m: subprocess.run(['git', '-C', d, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', m + '\n\nClaude-Session: https://claude.ai/code/session_X'], capture_output=True, text=True)
         r = cm17('правка'); say(r.returncode != 0 and 'п. 17' in r.stderr, 'п. 17: справжній git commit без «стиснено:» → зупинено')
         r = cm17('правка\n\nстиснено: цитата переїхала в бриф пункту'); say(r.returncode == 0, 'п. 17: рядок «стиснено: …» → пройшов')
+        # 18 · рецепт складає іспит
+        r18 = lambda n, w, ex='': f'## A{n}. Рецепт {n}\n' + ' '.join(f'{w}{i} крок' for i in range(90)) + '\n' + ex + '\n'
+        x18 = '**Іспит рецепту:** 22.12.2026 · удвох'; C = cb_recipes
+        say(any('A9: новий' in x for x in cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б')))), 'п. 18: новий рецепт без іспиту → ✗')
+        say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б', x18))) == [], 'п. 18: новий з рядком іспиту → тиша; старий без іспиту, не чіпаний → тиша')
+        say(any('переписано' in x for x in cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18)))), 'п. 18: переписано, дата іспиту стара → ✗')
+        say(cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18.replace('22', '23')))) == [], 'п. 18: переписано й іспит новий → тиша')
+        say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а').replace('а5 крок', 'а5 інший крок'))) == [], 'п. 18: дрібна правка → тиша')
+        say(cb_exam(C('# T\n' + r18(1, 'а')), C('# T\n```\n## A7. зразок у коді\n```\n' + r18(1, 'а'))) == [], 'п. 18: заголовок у блоці коду — не рецепт')
+        os.makedirs(d + '/kernel/cookbook'); v18 = d + '/kernel/cookbook/Lens_iOS_cookbook_4_t.md'; open(v18, 'w').write(r18(1, 'а')); g('add', 'kernel'); g('-c', 'core.hooksPath=/dev/null', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'cb')
+        open(v18, 'a').write(r18(2, 'б')); g('add', 'kernel')
+        r = cm17('рецепт'); say(r.returncode != 0 and 'п. 18' in r.stderr, 'п. 18: справжній git commit нового рецепта → зупинено')
+        r = cm17('рецепт\n\nіспит: лише перенос тексту, рішення Konst'); say(r.returncode == 0, 'п. 18: рядок «іспит: …» → пройшов')
         # REV-7 Г3: ⚠ doc_health без власника (CLAUDE.md > 200 рядків, M1) → ✗ сторожа; повернув як було → тиша (окреме чисте репо)
         os.environ.pop('LENS_DOCH_OFF', None); d3 = tempfile.mkdtemp()
         try:
@@ -720,6 +737,48 @@ def squeezed(top):
     return out
 
 
+CB_VOL = re.compile(r'^kernel/cookbook/Lens_[^/]*cookbook_[1-6]_[^/]*\.md$')
+CB_HEAD = re.compile(r'^#{2,3}\s+([ABT]\d+)[. ·]')
+CB_EXAM = re.compile(r'Іспит рецепту:\*{0,2} (\d\d\.\d\d\.\d{4}[^\n]*)')
+
+
+def cb_recipes(text):
+    """Том кукбуку → {номер: текст рецепта} (до наступного рецепта чи заголовка рівня 1–2; блоки коду заголовками не вважаємо)."""
+    out, cur, code = {}, None, False
+    for l in text.splitlines():
+        if l.startswith('```'): code = not code
+        m = None if code else CB_HEAD.match(l)
+        if m: cur = m.group(1); out.setdefault(cur, [])
+        elif not code and re.match(r'^#{1,2} ', l): cur = None
+        if cur: out[cur].append(l)
+    return {k: '\n'.join(v) for k, v in out.items()}
+
+
+def cb_exam(old, new):
+    """П. 18: old / new — {номер: текст} усіх томів до і після → [текст ✗]."""
+    bad = []
+    for k, t in new.items():
+        ex, was = CB_EXAM.findall(t), old.get(k)
+        cmd = f'python3 tools/claude-code/cookbook_check.py exam {k} --task "що просить Konst в іншому продукті"'
+        if was is None:
+            if not ex: bad.append(f'{k}: новий рецепт без іспиту — {cmd}, вирок на кожне зауваження, рядок «**Іспит рецепту:** ДД.ММ.РРРР · хто · прийнято N з M» у кінець рецепта')
+            continue
+        if was == t or set(ex) - set(CB_EXAM.findall(was)): continue
+        a, b = set(sq_tri(was)), sq_tri(CB_EXAM.sub('', t)); z = [x for x in b if x not in a]
+        if len(z) >= max(60, .3 * len(b)): bad.append(f'{k}: рецепт переписано (нових фраз {len(z) * 100 // len(b)} %), а іспит старий чи його нема — {cmd}, нова дата в рядку «Іспит рецепту»')
+    return bad
+
+
+def cb_examined(top):
+    vols = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_VOL.match(f)]
+    if not set(vols) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
+    def allr(ref, fs):
+        out = {}
+        for f in fs: out.update(cb_recipes(git(top, 'show', ref + f) or ''))
+        return out
+    return cb_exam(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_VOL.match(f)]), allr(':', vols))
+
+
 def commitmsg(path):
     """REV-7 Д8 (EquipLens S62): хмарна сесія (є CLAUDE_CODE_REMOTE_SESSION_ID) — повідомлення коміту мусить мати трейлер `Claude-Session:`
     (інакше коміт невидимий для `--grep` гачків і ревізії: у ядрі таких 14 з 602). Локально (змінної нема) — тиша."""
@@ -733,6 +792,13 @@ def commitmsg(path):
         if sq:
             print('✗ коміт зупинено (п. 17 «дроби, не стискай»; свідомо — рядок «стиснено: що пішло й чому» у повідомленні коміту):', file=sys.stderr)
             for b in sq[:6]: print('  · ' + b, file=sys.stderr)
+            return 1
+    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^іспит:\s*\S.{14,}', body):   # п. 18
+        try: cb = cb_examined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
+        except Exception: cb = []
+        if cb:
+            print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: чому ні» у повідомленні коміту):', file=sys.stderr)
+            for b in cb[:6]: print('  · ' + b, file=sys.stderr)
             return 1
     if not os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'): return 0
     if re.search(r'(?m)^Claude-Session:\s*\S', body) or re.match(r'\s*(Merge|Revert) ', body): return 0
