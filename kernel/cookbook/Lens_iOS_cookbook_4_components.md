@@ -1170,7 +1170,7 @@ nav.onclick = e => { pin = id; mark(pin); target.scrollIntoView({block:'start'})
 
 *Джерела (28–29.11.2026):* Apple HIG «Pull-down buttons» (кнопка More, `ellipsis.circle`) і «Context menus» (за вмістом, не вище за вікно) · WebKit bug 312407 (`linear()` пружина — головний потік) · developer.apple.com/forums/thread/803824 і Hacking with Swift «confirmationDialog and cancel» (аркуш з кнопки без «Скасувати» — спільнота) · WWDC25 Group Lab (Liquid Glass regular / clear) · dev.to «Liquid Glass on the web: 6 ways» і logrocket «Liquid glass effects in CSS and SVG» (SVG-заломлення — лише Chromium) · WebKit bug 245510.
 
-## A135. Щит керування: чернетка → смуга «Застосувати» → тост «Повернути» 🧪 (QR Lens v20, 22.12.2026; вирок телефона чекає)
+## A135. Щит керування: чернетка → смуга «Застосувати» → тост «Повернути» 🧪 (QR Lens v20, 22.12.2026; телефон: дати — ✅ 22.12, Konst «наче все працює»; смуга й тост — вирок чекає)
 
 **Тригер.** Нижній шіт адмінки, де власник міняє те, що **одразу бачить команда**: перемикачі, повзунки, дати, набори.
 
