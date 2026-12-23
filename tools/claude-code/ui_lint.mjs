@@ -68,8 +68,9 @@ function probe(LANG) {
   for (const el of all) {
     const s = getComputedStyle(el), r = el.getBoundingClientRect();
     const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-    // 2. обрізаний текст
-    if (own && /hidden|clip/.test(s.overflowX + s.overflowY) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2) && s.textOverflow !== 'ellipsis' && !s.webkitLineClamp?.match(/\d/))
+    // 2. обрізаний текст. Напис лише для читача екрана (absolute, ≤ 1×1, clip / clip-path — шаблон visually-hidden) захований навмисно → мовчимо (Світло УЗ S3)
+    const sr = s.position === 'absolute' && el.clientWidth <= 1 && el.clientHeight <= 1 && (/^rect\(/.test(s.clip) || /^inset\(/.test(s.clipPath));
+    if (own && !sr && /hidden|clip/.test(s.overflowX + s.overflowY) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2) && s.textOverflow !== 'ellipsis' && !s.webkitLineClamp?.match(/\d/))
       add('✗', 'обрізано', el, `текст не влазить (${el.scrollWidth}×${el.scrollHeight} у ${el.clientWidth}×${el.clientHeight}) — частину не видно`);
     if (own && s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) add('⚠', 'обрізано', el, 'текст скорочено «…» — це задумано? людина не побачить кінця');
     // 3. прилипання до краю картки / вилазить за картку: капсули, бейджі, кнопки — елементи з власним тлом чи рамкою
@@ -743,7 +744,9 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
       }
     }
     await cdp.detach();
-    if (i === 0 && !(await p.evaluate(() => /touchstart/.test([...document.scripts].map(x => x.textContent).join(' ')) || document.body.hasAttribute('ontouchstart'))))
+    if (i === 0 && !(await p.evaluate(async () => /addEventListener\(\s*['"]touchstart|ontouchstart\s*=/.test([...document.scripts].map(x => x.textContent).join(' ')) || document.body.hasAttribute('ontouchstart')
+      || (await Promise.all(performance.getEntriesByType('resource').filter(r => r.name.startsWith(location.origin + '/') && /\.m?js(\?|$)/.test(r.name))   // слухач у зовнішньому модулі (Світло УЗ S3)
+        .map(r => fetch(r.name).then(x => x.text()).catch(() => '')))).some(t => /addEventListener\(\s*['"]touchstart|ontouchstart\s*=/.test(t)))))
       res.push({ lvl: '⚠', kind: 'натискання', where: 'сторінка', msg: 'нема слухача touchstart — у Safari iOS :active на дотик не спрацює (додай document.addEventListener(\'touchstart\', () => {}, { passive: true }))', state: '' });
   }
   for (const e of errs) res.push({ lvl: '✗', kind: 'JS', where: 'консоль', msg: e.slice(0, 160), state: '' });
@@ -786,6 +789,11 @@ if (a[0] === 'selftest') {
   T.push(async () => { // AE S120: сума з дрібнішим «₴» в одному рядку (nowrap) → «сирота» мовчить; справжня сирота («збірка 26 / с») — ⚠ (зуби в обидва боки — DEFECTS)
     const g = (await R(`<div class=card><b style="display:block;font-size:24px;white-space:nowrap">128,13 <span style="font-size:13px">₴</span></b></div>`, 'curr')).filter(x => x.kind === 'сирота');
     return [(!g.length ? '✓' : '✗') + ` сума з дрібнішим «₴» в одному рядку → «сирота» мовчить (${g.map(x => x.msg).join(' | ') || '0'})`, !!g.length]; });
+  T.push(async () => { // Світло УЗ S3: напис лише для читача екрана → «обрізано» мовчить; та сама коробка 1×1 без clip — ✗ (зуби)
+    const h = x => `<div class=card><span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;${x}">Загалом без світла</span></div>`;
+    const [ph, pv] = await Promise.all([R(h('clip:rect(0,0,0,0)'), 'srhid'), R(h(''), 'srvis')]);
+    const th = ph.some(x => x.kind === 'обрізано'), tv = pv.some(x => x.kind === 'обрізано');
+    return [(!th && tv ? '✓' : '✗') + ` напис для читача екрана → «обрізано» мовчить; без clip → ✗ (${th} · ${tv})`, !(!th && tv)]; });
   T.push(async () => { // AE S100: хибне спрацювання — мала ціль ПІД відкритим модальним вікном інертна, «тап» мовчить; та сама кнопка без вікна — ✗ (зуби)
     const [pm, pn] = await Promise.all([R(`<button style="width:18px;height:18px;padding:0">i</button><dialog id=md><button style="min-height:44px;min-width:120px">Гаразд</button></dialog><script>md.showModal()</script>`, 'modal'),
       R(`<button style="width:18px;height:18px;padding:0">i</button>`, 'nomodal')]);

@@ -76,6 +76,23 @@
   "seal": false,
   "tools": []
  },
+ "qr-lens": {
+  "auto": true,
+  "date": "23.12.2026",
+  "frame": true,
+  "seal": true,
+  "tools": [
+   "Lens_validate.py",
+   "cf_budget.sh",
+   "core_sync.py",
+   "doc_health.py",
+   "profile_check.sh",
+   "season.js",
+   "shots_check.py",
+   "version_check.py",
+   "xray.js"
+  ]
+ },
  "svitlo-uz": {
   "auto": true,
   "date": "22.12.2026",
