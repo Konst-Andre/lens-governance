@@ -405,19 +405,26 @@ def recipe_plan(d):
         sys.path.insert(0, HERE); import signs; return signs.recipe_gap(d.get('last_assistant_message') or '')
     except Exception: return None
 
+def id_note(d):
+    """Тінь «id без пояснення» (Konst 23.12.2026, Світло УЗ S3): ознака — signs.id_bare; блок — після заміру хибних (В-377). Зуб — PG_INJECT=12."""
+    if INJ == '12': return None
+    try:
+        sys.path.insert(0, HERE); import signs; return signs.id_bare(d.get('last_assistant_message') or '')
+    except Exception: return None
+
 def shadow_path(s): return os.path.join(env('LENS_SHADOW_DIR', '/tmp'), f'lens-shadow-{s}.tsv')
 
 def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell), ('codex-first', codex_first), ('recipe-plan', recipe_plan)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell), ('codex-first', codex_first), ('recipe-plan', recipe_plan), ('id-note', id_note)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell', 'codex-first', 'recipe-plan'):
+    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell', 'codex-first', 'recipe-plan', 'id-note'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -494,6 +501,7 @@ def selftest_claim():
     cases.append(('тінь: два ходи (третій — повтор гачка) → підсумок обох суддів і старого гачка' + ('' if ok else f' ({s})'), ok))
     tp = os.path.join(T, 'tr.jsonl'); open(tp, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Codex: https://auth.openai.com/codex/device код ABCD-12345'}}]}}) + '\n')
     sys.path.insert(0, HERE); import signs
+    for nm, tx, want in signs.ID_CASES: cases.append(('тінь id-note: ' + nm, (id_note({'last_assistant_message': tx}) is not None) == want))
     for nm, tx, want in signs.RECIPE_CASES: cases.append(('тінь recipe-plan: ' + nm, (recipe_plan({'last_assistant_message': tx}) is not None) == want))
     cases.append(('тінь code-chat: посилання й код лише в сповіщенні → вердикт (зуб)', code_chat({'last_assistant_message': 'Код надіслано.', 'transcript_path': tp}) is not None))
     cases.append(('тінь code-chat: посилання й код у чаті → тиша', code_chat({'last_assistant_message': '[вхід](https://auth.openai.com/codex/device)\n```\nABCD-12345\n```', 'transcript_path': tp}) is None))
