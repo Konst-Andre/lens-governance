@@ -8,13 +8,16 @@
 # Не перевіряє (свідомо): шапку «Записи тому» і вагу тому в індексі — обидві прибрано з тексту 18.11.2026 (брехали; мапу тримає §3).
 #   · (7) рецепт, новіший за A133 / B5 / T16, без рядка «Іспит рецепту: ДД.ММ.РРРР» (⚠) — його ще ніхто не читав очима нового агента.
 # --quiet — лише ⚠ / ✗ і підсумок (для env_check). Вихід 1, коли є ✗.
+# find "що на екрані: фраза Konst" — які рецепти відкрити (Haiku читає §2 індексу; ≈ 5 с); find --exam [--old <коміт>] [--runs 3] — чи знаходяться рецепти за
+#   словами Konst (tools/claude-code/cookbook_find.tsv): руками, коли правиш §2 пакетом чи міняєш модель; не на старті й не в гачку (Sol, 23.12.2026). Рішення — на --runs 9:
+#   на трьох «рядки не чіпали» гойдались 20 → 15 самі собою. selftest — зуби розбору відповіді, без моделі.
 # exam A137 [A135 …] --task "що просить Konst у новому продукті" [--no-sol] — іспит рецепту: Haiku і Sol читають ЛИШЕ рецепт і кажуть, як би
 #   робили; де помилились чи не зрозуміли — дірка рецепта (правило — kernel/cookbook/Lens_cookbook_INDEX.md «Як читати» п. 5; Konst 22.12.2026).
-import glob, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys
 QUIET = '--quiet' in sys.argv
 args = [x for x in sys.argv[1:] if x != '--quiet']
-EXAM = args[:1] == ['exam']
-root = args[0] if args and not EXAM else '.'
+EXAM, FIND, TEETH = args[:1] == ['exam'], args[:1] == ['find'], args[:1] == ['selftest']
+root = args[0] if args and not (EXAM or FIND or TEETH) else '.'
 cb = os.path.join(root, 'kernel/cookbook')
 vols = {v: f for f in sorted(glob.glob(cb + '/Lens_*cookbook_[1-6]_*.md')) for v in [re.search(r'_(\d)_', f).group(1)]}
 bad = warn = 0
@@ -62,6 +65,63 @@ def exam():
     print('\nдалі: кожне зауваження — вирок (прийнято / хибне / лишаємо — чому); у рецепт — рядок «**Іспит рецепту:** ДД.ММ.РРРР · хто · прийнято N з M».')
     sys.exit(any(rc.values()))
 if EXAM: exam()
+def table():                                 # §2 індексу: рядки «Роблю… | Дивлюсь | Том» — те, що читає агент
+    T = open(cb + '/Lens_cookbook_INDEX.md', encoding='utf-8').read(); return T[T.index('## §2 '):T.index('## §3 ')]
+ID = r'(?<![\w.])[ABT]\d+(?:\.\d+)?(?:-б)?(?!\w)'
+LINE = re.compile(r'(?m)^[^\w\n]*(\d+)[ \t]*[:.](.*)$')
+def haiku(q):
+    r = subprocess.run(['claude', '-p', '--model', 'haiku', '--effort', 'medium', '--tools', '', '--output-format', 'json', '--max-budget-usd', '0.4', '--setting-sources', 'local',
+                        '--disable-slash-commands', '--no-session-persistence'], input=q, capture_output=True, text=True, timeout=240)
+    j = json.loads(r.stdout); return j['result'], j.get('total_cost_usd', 0)
+def ask(ph, tab):                            # Haiku читає лише §2 → {номер фрази: [рецепти як є, і вигадані]}; рядка нема → фрази нема в словнику
+    a, c = haiku('Нижче — покажчик рецептів інтерфейсу. Далі — фрази власника продукту, кожна окремо; у дужках — що на екрані. На кожну фразу назви до 3 номерів рецептів, '
+        'які варто відкрити агентові, що її почув, найкращий першим. Фраза — похвала, доручення по роботі чи про інше, або жоден рядок не підходить — порожній список. Не вгадуй.\n'
+        'Відповідь — рівно один рядок на кожну фразу, «<номер фрази>: A12, B3.1» (рецепта нема — порожньо після двокрапки), без пояснень.\n\n' + tab + '\n\nФРАЗИ:\n' + '\n'.join(f'{i}. {x}' for i, x in enumerate(ph, 1)))
+    return {int(m.group(1)): re.findall(ID, m.group(2))[:3] for m in LINE.finditer(a)}, c
+def hit(gold, g):                            # g — відповідь (None — рядка нема) → (перший влучив, серед трьох); «-» — лише явно порожня відповідь
+    if g is None: return 0, 0
+    return (int(not g),) * 2 if gold == ['-'] else (int(g[:1] == gold[:1] or bool(g) and g[0] in gold), int(bool(set(g) & set(gold))))
+def teeth():                                 # зуби без моделі: розбір відповіді й лічба влучань (Sol 23.12.2026: вигаданий номер ішов за «порожньо»)
+    P = lambda a: {int(m.group(1)): re.findall(ID, m.group(2))[:3] for m in LINE.finditer(a)}
+    C = [('вигаданий номер лишається у відповіді', P('1: A99999') == {1: ['A99999']}), ('«-б» не зрізано', P('2. A89-б, B3.1') == {2: ['A89-б', 'B3.1']}),
+         ('порожній рядок ≠ пропущений', P('1:\n3: A5') == {1: [], 3: ['A5']}), ('пропущений рядок — не влучання і для «-»', hit(['-'], None) == (0, 0)),
+         ('«-»: порожньо ✓, вигаданий номер ✗', hit(['-'], []) == (1, 1) and hit(['-'], ['A99999']) == (0, 0)), ('третій у списку — влучив, але не першим', hit(['A24'], ['A1', 'A2', 'A24']) == (0, 1))]
+    for n, ok in C: print('✓' if ok else '✗', n)
+    print(f'пунктів ✓ {sum(ok for _, ok in C)} з {len(C)}'); sys.exit(0 if all(ok for _, ok in C) else 1)
+def find():
+    import random
+    from concurrent.futures import ThreadPoolExecutor
+    if '--exam' not in args:
+        A, c = ask([' '.join(args[1:])], table()); G = A.get(1, [])
+        print(' · '.join(f'{k} (том {heads[k][0]})' if k in heads else f'{k} (нема в кукбуці)' for k in G) or 'рецепта не знайдено', f'· haiku medium ≈${c:.3f}'); sys.exit(0)
+    S = [l.split('\t') for l in open(os.path.join(root, 'tools/claude-code/cookbook_find.tsv'), encoding='utf-8').read().split('\n') if l and l[0] != '#']
+    bad = [s for s in S if len(s) != 4 or s[1] != '-' and any(k not in heads for k in s[1].split())]
+    if bad: sys.exit(f'✗ cookbook_find.tsv: рядок не з 4 полів чи рецепта нема в томах: {bad[:3]}')
+    n = max(1, int(args[args.index('--runs') + 1])) if '--runs' in args else 3; O = [random.Random(k).sample(range(len(S)), len(S)) for k in range(n)]
+    tabs = {'зараз': table()}                # --old <коміт> — той самий набір і той самий порядок на старому §2: пара «до → після»
+    if '--old' in args:
+        T = subprocess.run(['git', '-C', root, 'show', args[args.index('--old') + 1] + ':kernel/cookbook/Lens_cookbook_INDEX.md'], capture_output=True, text=True, check=True).stdout
+        tabs = {'до': T[T.index('## §2 '):T.index('## §3 ')], **tabs}
+    J = [(v, o) for v in tabs for o in O]
+    with ThreadPoolExecutor(6) as ex: R = list(ex.map(lambda j: ask([f'({S[i][2]}) «{S[i][3]}»' for i in j[1]], tabs[j[0]]), J))
+    M, D = {}, {}
+    for (v, o), (A, _) in zip(J, R):
+        for p, i in enumerate(o, 1): M.setdefault((v, i), []).append(hit(S[i][1].split(), A.get(p))); D.setdefault((v, i), []).append(A.get(p))
+    maj = lambda v, i: sum(x[1] for x in M[v, i]) * 2 > n
+    ed = {k for s in S if s[0] == 'п' for k in s[1].split()[:1]}   # «свіжі» ділимо: рецепти, чиї рядки правили, і решта — її приріст і є шум моделі
+    grp = lambda s: 'с+' if s[0] == 'с' and s[1] in ed else s[0]
+    for t, nm in (('п', 'правка'), ('к', 'контроль'), ('с+', 'свіжі, рядки правлено'), ('с', 'свіжі, рядки не чіпали (шум)')):
+        for neg in (0, 1):
+            I = [i for i, s in enumerate(S) if grp(s) == t and (s[1] == '-') == bool(neg)]
+            if I: print(f'{nm} · {"порожньо, де треба" if neg else "знайдено серед трьох"}: ' + ' → '.join(f'{v} {sum(maj(v, i) for i in I)} з {len(I)}' + ('' if neg else f' (першим {sum(x[0] for i in I for x in M[v, i]) / n:.0f}, за прогонами {sum(x[1] for i in I for x in M[v, i])}/{len(I) * n})') for v in tabs))
+    show = lambda v, i: ' / '.join('ПРОПУСК' if g is None else ','.join(g) or '—' for g in D[v, i])
+    for i, s in enumerate(S):
+        w = [maj(v, i) for v in tabs]
+        if '--quiet' not in sys.argv and (not w[-1] or w[0] != w[-1]): print(f'{"✓" if w[-1] else "✗"}{" було ✗" if w[-1] and not w[0] else " було ✓" if w[0] and not w[-1] else ""} {s[0]} · ({s[2]}) {s[3]} → {s[1]} · {show("зараз", i)}')
+    miss = sum(g is None for G in D.values() for g in G); fake = sorted({k for G in D.values() for g in G for k in g or [] if k not in heads})
+    print(f'haiku medium · прогонів {n} · ≈${sum(c for _, c in R):.3f} · пропущених рядків {miss} · номерів, яких нема: {", ".join(fake) or 0}'); sys.exit(0)
+if TEETH: teeth()
+if FIND: find()
 for k in heads:                              # 7. новий рецепт без іспиту
     m = re.fullmatch(r'([ABT])(\d+)', k)
     if m and int(m.group(2)) > {'A': 133, 'B': 5, 'T': 16}[m.group(1)] and not EXAMINED.search(section(k)[3]):

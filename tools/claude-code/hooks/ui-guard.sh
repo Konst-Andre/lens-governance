@@ -247,7 +247,7 @@ if hit and not need and not os.path.exists(mark + "-shots"):
 if hit and need:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": "UI-крок (HTML/CSS) — бракує: " + " і ".join(need) + ". "
-        + ("Кукбук: kernel/cookbook/Lens_cookbook_INDEX.md ядра (../lens-governance/ або /tmp/lens-governance/), §2 «задача → запис» → потрібний рецепт у ТОМІ точково (сам індекс не рахується; після стиснення — знову). Рецепта нема — skip \"рецепта нема: шукав …\". " if "кукбук" in need else "")
+        + ("Кукбук: kernel/cookbook/Lens_cookbook_INDEX.md ядра (../lens-governance/ або /tmp/lens-governance/), §2 «задача → запис» (не видно рядка — `cookbook_check.py find \"що на екрані: що не так\"`) → потрібний рецепт у ТОМІ точково (сам індекс не рахується; після стиснення — знову). Рецепта нема — skip \"рецепта нема: шукав …\". " if "кукбук" in need else "")
         + ("Пошук ззовні (WebSearch / WebFetch): як цю задачу розв\u2019язують сьогодні — патерн, кращий за наш рецепт, чи вада, яку ми не бачимо. " if "пошук ззовні" in need else "")
         + "Рецепт — наш найкращий результат на свою дату, фундамент, а не стеля: знайшов краще — зроби краще й онови рецепт. "
         "Без цього кроку правка UI повторює вже розв\u2019язане сімейством або йде проти рецепта (HOOK-1)."}}, ensure_ascii=False))
