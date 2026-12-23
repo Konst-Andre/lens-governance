@@ -175,7 +175,14 @@ def summ(r):
 def subject(rs):
     """Репо, з якого новий агент стартує: продукт (не ядро) з живим самері; лише ядро — ядро."""
     prod = [r for r in rs if not os.path.isdir(os.path.join(r, 'kernel')) and summ(r)]
-    return (prod or [r for r in rs if summ(r)] or [None])[0]
+    # Кілька продуктів у сесії — не перший за абеткою (Світло УЗ S3: іспит склали про qr-lens, якого сесія не чіпала):
+    # названий у --journal, інакше той, де останній коміт найсвіжіший.
+    name = os.environ.get('LENS_EXAM_JOURNAL', '').partition(':')[0]
+    def fresh(r):
+        t = subprocess.run(['git', '-C', r, 'log', '-1', '--format=%ct'], capture_output=True, text=True).stdout.strip()
+        return (os.path.basename(r) == name, int(t or 0))
+    if prod: return max(prod, key=fresh)
+    return ([r for r in rs if summ(r)] or [None])[0]
 
 def pack(root, repo, sm, cap=14000):
     """EXAM-3R (а), 07.12.2026: уже прочитані уривки з номерами рядків — §0 самері, рядки черги з id §0, §0 їхніх брифів.
@@ -1160,6 +1167,16 @@ def selftest():
     case('EXAM-3R: бриф без --journal → репо не знайдено (як було)', subject([jr]) is None)
     os.environ['LENS_EXAM_JOURNAL'] = 'Child:lens/PRO15-1_brief.md'
     case('EXAM-3R: --journal Child:lens/PRO15-1_brief.md → журнал-бриф і є самері іспиту', subject([jr]) == jr and summ(jr).endswith('PRO15-1_brief.md'))
+    two = []
+    for nm, at in (('Aaa', '2026-01-01T00:00:00Z'), ('Bbb', '2026-01-02T00:00:00Z')):
+        q = os.path.join(jd, nm); os.makedirs(os.path.join(q, 'docs/summary')); two.append(q)
+        open(os.path.join(q, 'docs/summary', nm + '_SUMMARY_0101.md'), 'w').write('# самері\n## §0 ВІДКРИТЕ\n- крок\n')
+        ev = dict(os.environ, GIT_AUTHOR_DATE=at, GIT_COMMITTER_DATE=at, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+        subprocess.run(f'git init -q "{q}" && cd "{q}" && git add -A && git commit -q -m x', shell=True, check=True, env=ev)
+    case('два продукти: без --journal → де свіжіший коміт, не абетка', subject(two) == two[1])
+    os.environ['LENS_EXAM_JOURNAL'] = 'Aaa:docs/summary/Aaa_SUMMARY_0101.md'
+    case('два продукти: --journal Aaa → саме воно', subject(two) == two[0])
+    os.environ['LENS_EXAM_JOURNAL'] = 'Child:lens/PRO15-1_brief.md'
     case('EXAM-3R: --journal на чуже репо → своє не підміняє', summ(r) == hc.latest_summary(r))
     os.environ['EXAM_INJECT'] = 'jbrief'
     case('зуб: EXAM_INJECT=jbrief → бриф не бачить (як до правки)', subject([jr]) is None)
