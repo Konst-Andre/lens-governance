@@ -38,6 +38,7 @@
    "port_same.py",
    "profile_check.sh",
    "pwa_icon.py",
+   "pwa_startup.py",
    "route_check.py",
    "shots_check.py",
    "version_check.py",
