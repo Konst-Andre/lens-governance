@@ -172,6 +172,9 @@ def products(extra=(), save=True):
 
 def reach(rng='HEAD', R=None):
     """→ рядки «діє: …» для змін rng (коміт або a..b); порожньо — зміни лише для самого ядра."""
+    if '..' not in rng and git('rev-parse', '-q', '--verify', rng + '^2')[1].strip():
+        # коміт злиття `git show` дає порожнім → хибне «лише для самого ядра» (QR CC-30, 23.12.2026): дивимось, що злиття принесло в main
+        rng = f'{rng}^{2 if re.search(r"^Merge .*(origin/)?main. into ", git("log", "-1", "--format=%s", rng)[1]) else 1}..{rng}'
     a = ['diff', '--name-status', rng] if '..' in rng else ['show', '--name-status', '--format=', rng]
     ns = [l.split('\t') for l in git(*a)[1].splitlines() if '\t' in l]
     fs = [f for f in dict.fromkeys(x[-1] for x in ns if x[0][0] != 'D') if not OWN.search(f)]
@@ -310,6 +313,8 @@ def selftest():
         c('post: коміт ядра → рядок «діє», удруге на той самий HEAD — тиша; не коміт — тиша', p1 and 'inner.py' in p1 and p2 is None and post({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}) is None)
         G('reset', '-q', '--soft', 'HEAD~1'); c('post: HEAD зрушив не коміт (pull, reset) → тиша', post(J_) is None); G('commit', '-qm', 'правка')
         W('tools/claude-code/xreview_versions.json', '{}\n'); G('add', '.'); G('commit', '-qm', 'off'); c('reach: вимикач GPT — «саме» (Sol №2)', 'xreview_versions.json' in ' '.join(reach('HEAD', PR)))
+        G('checkout', '-qb', 'side'); W('tools/claude-code/hooks/zz.py', 'x\n'); G('add', '.'); G('commit', '-qm', 'гачок'); G('checkout', '-q', '-'); W('reviews/INDEX.md', 'z\n'); G('commit', '-qam', 'інше'); base_ = G('rev-parse', 'HEAD')
+        G('checkout', '-q', 'side'); G('merge', '-q', '--no-ff', '-m', "Merge remote-tracking branch 'origin/main' into side", '@{-1}'); c('reach: коміт злиття з main — видно свій гачок, не «лише для ядра»', 'zz.py' in ' '.join(reach('HEAD', PR)))
         G('rm', '-q', 'tools/claude-code/gate.py'); G('commit', '-qm', 'rm'); c('reach: прибраний прилад — названо, з продуктом, що його кличе (Sol №2)', any(x.startswith('прибрано') and 'gate.py — Prod' in x for x in reach('HEAD', PR)))
         open(os.path.join(rt, 'Old', 'tools/env_check.sh'), 'w').write('# core_sync.py підключимо згодом\n'); c('start: core_sync лише в коментарі — не виклик (Sol №5)', any('Old' in x for x in start(rt)))
     finally: CORE = old; os.environ.pop('LENS_MARK_DIR', None)
