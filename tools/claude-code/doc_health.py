@@ -710,7 +710,7 @@ def tree_check(root):
     t = open(p, encoding='utf-8', errors='replace').read()
     m = re.search(r'^## Дерево[^\n]*\n+```[^\n]*\n(.*?)\n```', t, re.S | re.M)
     if not m: return []
-    try: ls = [x for x in subprocess.run(['git', 'ls-files'], cwd=root, capture_output=True, text=True).stdout.split('\n') if x]
+    try: ls = [x for x in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=root, capture_output=True, text=True).stdout.split('\n') if x]
     except Exception: return []
     skip = set(' '.join(re.findall(r'<!--\s*tree-skip:([^>]*)-->', t)).split())
     top = {x.split('/')[0] + ('/' if '/' in x else '') for x in ls}
@@ -738,7 +738,7 @@ def history_route(root):
     #   пропускає вибірка файлів (рядок «journal/ — читається грепом»), і листопадовий архів журналу (202 КБ) народився без способу читання,
     #   бо шапку писав journal_rotate.py, а жовтневу — рука. Тут: файл історії > M4_KB — у шапці (12 рядків) «читається» або «грепом».
     #   Світ: Adobe ai-repo-harness-guide гл.04 (25.11.2026) — великий файл без виходу назовні судять.
-    try: ls = subprocess.run(['git', 'ls-files', '*.md'], cwd=root, capture_output=True, text=True).stdout.split('\n')
+    try: ls = subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files', '*.md'], cwd=root, capture_output=True, text=True).stdout.split('\n')
     except Exception: return []
     out = []
     for f in ls:
@@ -819,6 +819,7 @@ def selftest():
              ('SYN-1 т4: розділ 15,6 КБ → ✓ і «ⓘ запас розділу N Б» (зуб DH_INJECT=near)', {'lens/B.md': '## Розділ\n' + 'х' * int(15.6 * 512) + '\n'}, '✓', 'запас розділу'),
              ('M21: архів 90 КБ без «грепом» → ⚠ (історію M4 не бачить)', {'archive/old.md': '# old\n' + ''.join(sec(9) for _ in range(10))}, '⚠', 'історія > 80 КБ без способу читання 1'),
              ('M20: дерево ≡ git → ✓', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'b/y.md': '', 'c/z.md': ''}, '✓', ''),
+             ('M20: кирилична назва файлу (git бере шлях у лапки) → ✓ — Світло УЗ S3', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'a/звіт.md': '', 'b/y.md': '', 'c/z.md': ''}, '✓', ''),
              ('M20: тека в git без рядка дерева → ⚠ (зуб)', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'b/y.md': '', 'c/z.md': '', 'd/n.md': ''}, '⚠', 'дерево карти ≠ git 1'),
              ('M20: дерево називає теку, якої нема → ⚠', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n', 'a/s/x.md': '', 'b/y.md': ''}, '⚠', 'дерево карти ≠ git 1'),
              ('M20: друге коло без теки → ⚠; tree-skip — тиша', {'REPO_LAYOUT.md': '## Дерево\n\n```\nR/\n├─ REPO_LAYOUT.md   карта\n├─ a/  b/   теки\n│  └─ s/   підтека\n└─ c/   ще\n```\n' + '<!-- tree-skip: d/ -->\n', 'a/x.md': '', 'b/y.md': '', 'c/z.md': '', 'd/n.md': ''}, '⚠', 'дерево карти ≠ git 1'),
