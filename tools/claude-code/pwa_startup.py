@@ -8,7 +8,7 @@
 Тло — колір «#0a0e14», кілька через кому згори вниз «#0a0e14,#121a24» (градієнт) або PNG: зріз сторінки без вмісту.
 Одна картинка на обидві теми — те саме значення в --light і --dark (навіщо — A138 п. 3).
 Новий iPhone — рядок у SIZES. Іконка — квадрат без прозорості; заокруглення робить прилад."""
-import argparse, re, sys, tempfile
+import argparse, contextlib, io, re, sys, tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
@@ -68,7 +68,8 @@ def selftest():
         t = Path(t); Image.new('RGB', (512, 512), '#9c3').save(t / 'i.png')
         (t / 'x.html').write_text('<link rel="manifest" href="m">\n<link rel="apple-touch-icon" href="i.png">\n<title>x</title>\n')
         a = argparse.Namespace(html=t / 'x.html', icon=t / 'i.png', out=t / 's', url='/s', light='#ffffff', dark='#0a0e14,#223040')
-        build(a); build(a); h = (t / 'x.html').read_text()
+        with contextlib.redirect_stdout(io.StringIO()): build(a); build(a)
+        h = (t / 'x.html').read_text()
         def want(name, cond):
             nonlocal ok; print('✓' if cond else '✗', name); ok += cond
         want('повторний запуск не множить теги', len(TAG.findall(h)) == 24)
