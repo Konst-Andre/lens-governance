@@ -249,7 +249,7 @@ def repo_facts(repo, sid, kernel_session=False):
     return lines, new
 
 
-CODEX_REFRESH_DAYS = 8   # Codex оновлює токени, коли last_refresh старший за ≈ 8 дн. (learn.chatgpt.com/docs/auth/ci-cd-auth.md, 15.12.2026)
+CODEX_REFRESH_DAYS = 8   # запасний шлях, коли строку ключа не видно; справжня мить — кінець access_token: 0.180.0 з last_refresh 22 дн. тому й чинним ключем вхід НЕ оновив (замір QR CC-31, 23.12.2026) # Codex оновлює токени, коли last_refresh старший за ≈ 8 дн. (learn.chatgpt.com/docs/auth/ci-cd-auth.md, 15.12.2026)
 
 def codex_token_line(now=None, env=None, live=None):
     """Строк входу Codex зі змінної CODEX_AUTH_JSON_B64 (Konst EquipLens S83 ≈ 23:00: «треба, щоб агент нагадав мені змінити токен до цієї дати»).
@@ -265,6 +265,9 @@ def codex_token_line(now=None, env=None, live=None):
     def lr(t):
         try: return dt.datetime.fromisoformat(str(json.loads(t).get('last_refresh', ''))[:19])
         except Exception: return None
+    def ax(t):   # кінець access_token (JWT exp) — мить, коли Codex справді оновить вхід
+        try: p = json.loads(t)['tokens']['access_token'].split('.')[1]; return dt.datetime.fromtimestamp(json.loads(base64.urlsafe_b64decode(p + '=' * (-len(p) % 4)))['exp'], dt.timezone.utc).replace(tzinfo=None)
+        except Exception: return None
     try: e = lr(base64.b64decode(raw).decode('utf-8'))
     except Exception: e = None
     if not e: return '⚠ вхід Codex: змінна CODEX_AUTH_JSON_B64 не розбирається (не base64 auth.json чи нема last_refresh) — Konst: заміни її свіжим файлом'
@@ -275,9 +278,9 @@ def codex_token_line(now=None, env=None, live=None):
     if lv and lv > e:
         return (f'⚠ вхід Codex оновився в цьому контейнері ({lv:%d.%m %H:%M}), а змінна CODEX_AUTH_JSON_B64 — стара копія ({e:%d.%m}): наступна сесія '
                 f'отримає застарілий токен і код пристрою. Агент, цим ходом: {exp}')
-    now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); due = e + dt.timedelta(days=CODEX_REFRESH_DAYS); d = (due - now).total_seconds() / 86400
+    now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); due = ax(base64.b64decode(raw).decode('utf-8')) or e + dt.timedelta(days=CODEX_REFRESH_DAYS); d = (due - now).total_seconds() / 86400
     if d <= 2:
-        return (f'⚠ вхід Codex зі змінної: оновлення токенів ≈ {due:%d.%m} ({"минуло" if d < 0 else f"за {d:.1f} дн."}) — після нього змінна застаріє. '
+        return (f'⚠ вхід Codex зі змінної: оновлення токенів ≈ {due:%d.%m %H:%M} UTC ({"минуло" if d < 0 else f"за {d:.1f} дн."}) — після нього змінна застаріє. '
                 f'Агент: перший запуск codex після цієї дати оновить вхід; тоді {exp}')
     return f'ⓘ вхід Codex зі змінної: оновлення токенів ≈ {due:%d.%m} (за {int(d)} дн.); після нього агент дасть Konst новий файл для змінної'
 
@@ -512,6 +515,9 @@ def selftest():
         lv = Path(td, 'auth.json'); lv.write_text(json.dumps({'last_refresh': '2026-12-15T17:42:41.37Z'}))
         r = codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv)
         t('токен Codex: копія ≡ живому, до оновлення 7 дн. → ⓘ з датою ≈ 23.12', r and r.startswith('ⓘ') and '23.12' in r)
+        jw = base64.b64encode(json.dumps({'last_refresh': '2026-12-01T00:00:00Z', 'tokens': {'access_token': 'h.' + base64.urlsafe_b64encode(json.dumps({'exp': 1798220561}).encode()).decode().rstrip('=') + '.s'}}).encode()).decode()
+        lv.write_text(json.dumps({'last_refresh': '2026-12-01T00:00:00Z'})); r = codex_token_line(dt.datetime(2026, 12, 20), {'CODEX_AUTH_JSON_B64': jw}, lv)
+        t('токен Codex: строк — кінець access_token (25.12), не last_refresh + 8 дн. (CC-31)', r and r.startswith('ⓘ') and '25.12' in r); lv.write_text(json.dumps({'last_refresh': '2026-12-15T17:42:41.37Z'}))
         t('токен Codex: за ≤ 2 дн. до оновлення → ⚠', (codex_token_line(dt.datetime(2026, 12, 22), {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv) or '').startswith('⚠'))
         lv.write_text(json.dumps({'last_refresh': '2026-12-23T18:00:00Z'}))
         r = codex_token_line(now, {'CODEX_AUTH_JSON_B64': b('2026-12-15T17:42:41.37Z')}, lv)

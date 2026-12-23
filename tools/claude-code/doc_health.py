@@ -557,7 +557,8 @@ def x_fix(root):
 
 def dead_paths(root):
     """M5: `шлях/до/файла.розш` у живому .md, якого нема в репо (правила — шапка файла); `Репо:шлях` — M26 (x_links)."""
-    known = [k for k in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=root, capture_output=True, text=True).stdout.split('\n') if k]
+    # --others: новий файл, ще не доданий у git, — живий (ворота коміту бачать стан ДО `git add` тієї ж команди: хибне ✗ Світло УЗ S2 і QR CC-31, 23.12.2026)
+    known = [k for k in subprocess.run(['git', '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=root, capture_output=True, text=True).stdout.split('\n') if k]
     ks, alld = set(known), set()
     for k in known:
         d = os.path.dirname(k)
