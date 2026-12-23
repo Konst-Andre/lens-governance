@@ -13,6 +13,7 @@
 // 10 дія в прокрутці · 11 кнопки ряду · 12 сирота · 13 злито · 14 однакові заголовки · 15 дата й час · 16 зливається (16-б край кнопки) · 17 паритет тем · 18 кромка (шіт — мобільний; ПК ≥ 1024: панель без маски · маска топить смугу · кромка на липкій шапці — UIL-18) · 19 картка-список · 20 вкладена прокрутка · 21 шапка в прокрутці · 22 емодзі в кнопці · 23 нативне вікно · 24 фон у рамці · 25 кант рветься · 26 поле губиться; поза probe — натискання (:active / JS pointerdown, touchstart).
 // 31 форма виділення · 32 пунктир < 3:1 · 22 емодзі-значок без підпису → ✗ · 33 різнобій списків — AE S94, 20.10.2026.
 // 34 пояснення під кнопкою (→ «i») · 35 наведення (ПК, ≥ 1024: нема або ледь видно; S107 — і «лише тінь < 0,12») — AE S96, 20.10.2026.
+// 48 жовтий став коричневим (літери жовті в одній темі, коричневі в іншій → ⚠) — пропуск Konst, Світло УЗ S3, 23.12.2026.
 // 47 технічний шум (наказовий тон · стіна слів · довге речення · слово машини · канцелярія) — суддя text_noise.mjs; окремий блок «ТЕКСТ ЛЮДИНІ» наприкінці, не серед ⚠; ворота done питають про шум у тексті диффу — пропуск Konst, QR CC-29, 22.12.2026.
 // 46 дія не з мови продукту (кнопка з власною поверхнею — тло / рамка / тінь — і класом поза каталогом `<repo>/tools/*_ui_lang.md` або `--lang`; без каталогу мовчить) — пропуск Konst, QR CC-23, 19.12.2026.
 // 45 кнопка-посилання (підкреслений текст у button / [role=button]) — пропуск Konst, AE S135, 07.11.2026.
@@ -227,6 +228,11 @@ function probe(LANG) {
     const cs = (s.backgroundImage.match(/rgba?\([^)]*\)|color\([^)]*\)/g) || []).map(rgba), grad = /gradient/.test(s.backgroundImage) && cs.length > 1 && cs.some(x => x && cs[0] && x.join() !== cs[0].join());
     const L = layers(s.boxShadow), v = [grad && 'градієнт', L.some(l => !l.inset && l.blur >= 14 && l.a >= 0.03) && 'тінь', L.some(l => l.inset && l.y !== 0 && l.a >= 0.06) && 'вставка'].filter(Boolean);   // вставка: світло зверху (темна) чи западина (світла) — обидва прийоми обʼєму (A65/A66); широка тінь навіть ледь помітна — свідомий обʼєм
     out.push({ lvl: 'vol', kind: 'обʼєм', where: path(el), msg: v.join('+') }); }
+  // 48 (збір). жовтий ⟂ коричневий: тон літер у OKLCH. Затемнений заради контрасту жовтий людина читає як коричневий — знак утрачає сенс (пропуск Konst, Світло УЗ S3: «на темній жовтий, на світлій темно-коричневий», казав 4 рази)
+  for (const el of all) { if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue; const c = rgba(getComputedStyle(el).color); if (!c || c[3] < .5) continue;
+    const [r, g, b] = c.map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), q = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+    const L = .2104542553 * l + .793617785 * m - .0040720468 * q, A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * q, B = .0259040371 * l + .7827717662 * m - .808675766 * q, C = Math.hypot(A, B), H = (Math.atan2(B, A) * 180 / Math.PI + 360) % 360;
+    out.push({ lvl: 'hue', kind: 'тон', where: path(el), msg: L < .5 && C > .035 && H > 35 && H < 105 ? 'brown' : L > .72 && C > .07 && H > 55 && H < 110 ? 'yellow' : '' }); }
   // 18. кромка прокрутки (A109, QR CC-8): блок прокрутки в шіті (предок position: fixed), вміст ховається ≥ 40 px, маски нема — людина не бачить, що нижче ще є
   for (const sc of all.filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 40)) {
     let fx = false; for (let e = sc.parentElement; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') { fx = true; break; }
@@ -529,6 +535,7 @@ const DEFECTS = {
   'емодзі': `<div class=card><button style="min-height:44px;padding:0 14px">▶ рух</button></div>`,   // QR CC-12: «▶» став емодзі на iPhone
   'нативне вікно': `<div class=card>.</div><script>setTimeout(() => prompt('Твій підпис'), 50)</script>`,   // QR CC-12: «свій підпис» → prompt
   'паритет тем': `<style>.ph{border-radius:14px;padding:14px;background:linear-gradient(180deg,#fff,#e3ebe9)}@media(prefers-color-scheme:dark){.ph{background:#232a35}}</style><div class=card><div class=ph>Шапка</div></div>`,   // QR CC-8: шапка обʼємна у світлій, пласка в темній
+  'жовтий став коричневим': `<style>.tt{color:#46290a}@media(prefers-color-scheme:dark){.tt{color:#ffcf7d}}</style><div class=card><b class=tt>6 год</b></div>`,   // Світло УЗ S3: підсумок доби на картці графіка
   'дата й час': `<div class=card><small>09.10 18:53 · QR Admin</small></div>`,   // QR CC-8: «Історія»
   'зливається': `<div style="background:#eef3f2;padding:16px"><div style="border-radius:16px;background:#fff;border:1px solid rgba(211,222,219,.4);box-shadow:0 3px 8px rgba(0,0,0,.06)"><div style="background:rgba(227,235,233,.6);padding:12px">На сайті</div><div style="padding:12px">рядок</div></div></div>`,   // QR CC-8: шапка картки в шіті світлої теми
   'край кнопки': `<div style="background:#fff;padding:16px"><button style="height:48px;width:160px;border:0;border-radius:14px;background:linear-gradient(180deg,#fff,#f0f0f0);box-shadow:0 1px 2px rgba(20,40,35,.06),0 4px 14px rgba(20,40,35,.09)">Ні</button></div>`,   // QR CC-13: «Ні» в підтвердженні пульта
@@ -768,7 +775,11 @@ async function run(target, states, width, { browser, scope = SCOPE, themes = THE
   const L = V('light'), D = V('dark'), seen = new Set();
   for (const k of Object.keys(L)) if (k in D && !!L[k] !== !!D[k]) { const [st, where] = k.split('|'); const key = where.replace(/ «.*$/, ''); if (seen.has(key)) continue; seen.add(key);
     out.light.push({ lvl: '⚠', kind: 'паритет тем', where, state: st, msg: L[k] ? `обʼєм лише у світлій (${L[k]}), у темній плоско — підтягни темну (A66: світло зверху + мʼяка тінь)` : `обʼєм лише в темній (${D[k]}), у світлій плоско — підтягни світлу (A66: широка мʼяка тінь)` }); }
-  for (const t of ['light', 'dark']) out[t] = out[t].filter(f => f.lvl !== 'vol');
+  // 48. жовтий став коричневим: ті самі літери жовті в одній темі й коричневі в іншій
+  const Hu = t => Object.fromEntries(out[t].filter(f => f.lvl === 'hue').map(f => [f.state + '|' + f.where, f.msg])), HL = Hu('light'), HD = Hu('dark'), hs = new Set();
+  for (const k of Object.keys(HL)) if ([HL[k], HD[k]].sort().join() === 'brown,yellow') { const i = k.indexOf('|'), where = k.slice(i + 1), key = where.replace(/ «.*$/, ''); if (hs.has(key)) continue; hs.add(key);
+    out.light.push({ lvl: '⚠', kind: 'жовтий став коричневим', where, state: k.slice(0, i), msg: `літери жовті в ${HL[k] === 'yellow' ? 'світлій' : 'темній'}, коричневі в ${HL[k] === 'brown' ? 'світлій' : 'темній'} — колір стану клади під знак чи під плашку, а літерам дай звичайне чорнило теми` }); }
+  for (const t of ['light', 'dark']) out[t] = out[t].filter(f => f.lvl !== 'vol' && f.lvl !== 'hue');
   return out;
 }
 
@@ -789,6 +800,9 @@ if (a[0] === 'selftest') {
   T.push(async () => { // AE S120: сума з дрібнішим «₴» в одному рядку (nowrap) → «сирота» мовчить; справжня сирота («збірка 26 / с») — ⚠ (зуби в обидва боки — DEFECTS)
     const g = (await R(`<div class=card><b style="display:block;font-size:24px;white-space:nowrap">128,13 <span style="font-size:13px">₴</span></b></div>`, 'curr')).filter(x => x.kind === 'сирота');
     return [(!g.length ? '✓' : '✗') + ` сума з дрібнішим «₴» в одному рядку → «сирота» мовчить (${g.map(x => x.msg).join(' | ') || '0'})`, !!g.length]; });
+  T.push(async () => { // Світло УЗ S3: бурштин під знаком і темне чорнило на жовтій плашці в обох темах — мовчимо
+    const g = (await R(`<style>.o{color:#14213f}.p{background:#ffc53d;color:#3a2500}@media(prefers-color-scheme:dark){.o{color:#f4f8ff}.p{background:#ffc15a;color:#2c1a00}}</style><div class=card><b class=o>6 год</b> <b class=p>7 год</b></div>`, 'amber')).filter(x => x.kind === 'жовтий став коричневим');
+    return [(!g.length ? '✓' : '✗') + ` жовте під знаком чи плашкою → «жовтий став коричневим» мовчить (${g.length})`, !!g.length]; });
   T.push(async () => { // Світло УЗ S3: напис лише для читача екрана → «обрізано» мовчить; та сама коробка 1×1 без clip — ✗ (зуби)
     const h = x => `<div class=card><span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;${x}">Загалом без світла</span></div>`;
     const [ph, pv] = await Promise.all([R(h('clip:rect(0,0,0,0)'), 'srhid'), R(h(''), 'srvis')]);
