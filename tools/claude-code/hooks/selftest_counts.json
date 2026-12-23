@@ -43,6 +43,7 @@
  "pw_quiet.py selftest": 8,
  "pwa_icon.py selftest": 19,
  "pwa_startup.py selftest": 7,
+    "cookbook_check.py selftest": 6,
  "refsite.py selftest": 10,
  "rejected-guard.py selftest": 13,
  "review-remind.sh selftest": 9,
@@ -66,5 +67,5 @@
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
  "xray_selftest.mjs selftest": 44,
- "xreview.py selftest": 76
+ "xreview.py selftest": 77
 }

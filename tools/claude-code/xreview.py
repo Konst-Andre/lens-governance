@@ -526,6 +526,12 @@ def own_gate(a, today=None):
     if n < OWN_MIN:
         raise ValueError(f'{own}: своя картина {n} знаків < {OWN_MIN} — діагноз своїми словами до Sol, не заглушка')
     import hashlib
+    # 23.12.2026 (QR CC-31): /dev/null ховає лише робочу копію — картину з індексу чи HEAD Sol прочитав сам (`git show :файл`)
+    f = Path(own).resolve()
+    for src in ('', 'HEAD'):
+        r = subprocess.run(['git', '-C', str(f.parent), 'show', f'{src}:./{f.name}'], capture_output=True, text=True)
+        if r.returncode == 0 and re.search(rf'Своя картина · {re.escape(dm)}', r.stdout):
+            raise ValueError(f'{own}: своя картина вже в git ({src or "індекс"}) — Sol прочитає її звідти. Спершу Sol, тоді git add; зараз: git restore --staged або картина в інший файл')
     return (f'**Своя картина (до Sol, Sol її не бачив):** `{own}` · sha256 `{hashlib.sha256(text.encode()).hexdigest()[:12]}` · {n} знаків', '')
 
 
@@ -801,6 +807,9 @@ def selftest(_a):
         ownf.write_text(f'## Своя картина · {dm}\nкоротко\n## Інше\n' + 'x' * 400, encoding='utf-8')
         c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: заглушка < 300 знаків (наступний заголовок — межа) — 2', c == 2 and 'заглушка' in o)
         ownf.write_text(f'## Своя картина · {dm}\n' + 'ДІАГНОЗ_АГЕНТА ' * 30, encoding='utf-8')
+        gd = Path(td, 'gd'); gd.mkdir(); gf = gd / 'own.md'; gf.write_text(ownf.read_text(encoding='utf-8'), encoding='utf-8')
+        [subprocess.run(['git', '-C', str(gd), *x], capture_output=True) for x in (['init', '-q'], ['add', 'own.md'])]
+        c, o = go({'no_own': None, 'own': str(gf)}); check('П10 (23.12): картина в індексі git — 2 (Sol читає git сам)', c == 2 and 'вже в git (індекс)' in o)
         c, o = go({'no_own': None, 'own': str(ownf), 'save': str(rep)})
         sent_in = Path(str(argsf) + '.in').read_text()
         check('П10: картина пройшла — Sol її НЕ отримав, у звіті sha256', c == 0 and 'ДІАГНОЗ_АГЕНТА' not in sent_in and 'review.md' not in sent_in
