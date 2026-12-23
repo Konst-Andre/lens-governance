@@ -242,10 +242,33 @@ def post(d):
     except OSError: seen = ''
     # HEAD зрушив саме коміт, а не pull чужого, коли свій сторож зупинив (зловлено наживо 22.12.2026) — каже reflog
     if not h or seen == h or not git('reflog', '-1', '--format=%gs')[1].startswith('commit'): return None
-    L = reach(); open(mk, 'w').write(h)
-    if not L: return None
+    L = reach()
+    if not L: open(mk, 'w').write(h); return None
+    with open(owe_file(d), 'a', encoding='utf-8') as fh: fh.write(f'{h}: ' + ' · '.join(L) + '\n')   # борг до звіту: переживає стиснення (Konst QR CC-31, 23.12.2026)
+    open(mk, 'w').write(h)   # мітка — після боргу: борг не записався → наступний post спробує знову (Sol №7)
     return (f'Коміт ядра {h} — діє: ' + ' · '.join(L) + '. У звіт Konst — рядком «ядро: понесено → куди · діє: …» своїми простими словами (профіль «ЗВІТ»; '
             'чого бракує продуктам — `core_sync.py gaps`); reach.json змінився — у наступний коміт ядра.')
+
+def owe_file(d):
+    return os.path.join(os.environ.get('LENS_MARK_DIR') or tempfile.gettempdir(), f"lens-reach-owe-{re.sub(r'[^A-Za-z0-9-]', '', str(d.get('session_id') or 'nosession'))}")
+
+def stop(d):
+    """Stop: коміти ядра цієї сесії, про які Konst ще не прочитав, ДЕ вони діють → звіт не відпускаємо. Навіщо не лише post(): його рядок приходить у мить
+    коміту, а звіт буває через години й стиснення — нагадування зникало, і Konst питав щосесії «це діятиме для всіх продуктів?» (QR CC-31, 23.12.2026).
+    Борг — файл сесії; закриває рядок звіту «ядро: … діє: …». Коротка відповідь (< 400 знаків) — не звіт: борг чекає.
+    Межі (Sol 23.12): два коміти однією командою — у борзі останній; команда, що впала після коміту, боргу не пише; рядок закриває весь борг — перелік у тексті блоку."""
+    f = owe_file(d); m = str(d.get('last_assistant_message') or '')
+    if not m or not os.path.exists(f): return None
+    hit = f + '.hit'; act = bool(d.get('stop_hook_active'))
+    if not act and os.path.exists(hit): os.remove(hit)   # новий хід
+    if re.search(r'(?im)^[ \t]*(?:[*·•-]+[ \t]+|\d+[.)][ \t]+)?\**ядро:?\**[ \t]*:?.*(?<!не )\bді(?:є|ють)\**[ \t]*:\**[ \t]*[^\s.…]', m):
+        for x in (f, hit):
+            if os.path.exists(x): os.remove(x)
+        return None
+    if len(m) < 400 or (act and os.path.exists(hit)): return None   # раз на хід — за СВОЄЮ позначкою: чужий блок (memory-guard) нашого не гасить (Sol №2)
+    open(hit, 'w').close()
+    return ('Konst не знає, де діють твої зміни ядра. Коміти сесії без такого рядка у звіті:\n' + open(f, encoding='utf-8').read().strip()[-1500:] + '\nДопиши звіт рядком '
+            '«ядро: понесено → що саме · діє: де й відколи (саме, з наступної сесії / на старті / лише після звірки) · чи треба щось робити Konst» — простими словами (профіль «ЗВІТ»).')
 
 def selftest():
     global CORE
@@ -311,6 +334,14 @@ def selftest():
         c('post: продукт — cwd, а коміт ядра через git -C → рядок', 'inner.py' in (post({'tool_name': 'Bash', 'cwd': os.path.join(rt, 'Bare'), 'tool_input': {'command': f'git -C {CORE} commit -m x'}}) or '')); os.remove(os.path.join(d, 'lens-reach-last'))
         p1, p2 = post(J_), post(J_)
         c('post: коміт ядра → рядок «діє», удруге на той самий HEAD — тиша; не коміт — тиша', p1 and 'inner.py' in p1 and p2 is None and post({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}) is None)
+        R9 = 'Зроблено завісу запуску. ' * 30; S_ = lambda m, a=False: stop({'last_assistant_message': m, 'stop_hook_active': a})
+        c('stop: коміт ядра, у звіті нема «діє» → block із переліком; повтор того ж ходу й коротка відповідь — тиша, борг лишається', 'inner.py' in (S_(R9) or '') and S_(R9, True) is None and S_('Так.') is None and S_(R9))
+        S_('Новий хід.'); c('stop: хід уже зупиняв ІНШИЙ гачок (stop_hook_active) → наш однаково каже раз (Sol №2)', S_(R9, True) and S_(R9, True) is None)
+        c('stop: порожнє «діє:» і цитата «> ядро: …» — не закривають (Sol №3)', S_(R9 + '\nядро: x · діє:\nДалі') and S_(R9 + '\n> ядро: приклад · діє: скрізь'))
+        c('stop: «ядро: понесено → xreview.py, пошук для Sol» без «діє:» → block (звіт QR CC-31, 23.12)', S_(R9 + '\nядро: понесено → [`xreview.py`](x), пошук в інтернеті для Sol'))
+        c('stop: «діє» в іншому рядку чи «не діє:» — не закриває', S_(R9 + '\nТема діє: у всіх') and S_(R9 + '\nядро: понесено → x · не діє: ніде'))
+        c('stop: рядок «ядро: … · діє: …» закриває борг, далі тиша', S_(R9 + '\n**ядро:** понесено → xreview.py · діє: у всіх з наступної сесії') is None and S_(R9) is None)
+        open(owe_file({}), 'w').write('x: y\n'); c('stop: рядок у нумерованому списку закриває (Sol №9)', S_(R9 + '\n1. **ядро:** x · діє: скрізь') is None and S_(R9) is None)
         G('reset', '-q', '--soft', 'HEAD~1'); c('post: HEAD зрушив не коміт (pull, reset) → тиша', post(J_) is None); G('commit', '-qm', 'правка')
         W('tools/claude-code/xreview_versions.json', '{}\n'); G('add', '.'); G('commit', '-qm', 'off'); c('reach: вимикач GPT — «саме» (Sol №2)', 'xreview_versions.json' in ' '.join(reach('HEAD', PR)))
         G('checkout', '-qb', 'side'); W('tools/claude-code/hooks/zz.py', 'x\n'); G('add', '.'); G('commit', '-qm', 'гачок'); G('checkout', '-q', '-'); W('reviews/INDEX.md', 'z\n'); G('commit', '-qam', 'інше'); base_ = G('rev-parse', 'HEAD')
@@ -339,5 +370,10 @@ if __name__ == '__main__':
         try: m = post(json.load(sys.stdin))
         except Exception as e: m = None; print(f'core_sync post: {type(e).__name__}: {e}', file=sys.stderr)
         if m: print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': m}}, ensure_ascii=False))
+        sys.exit(0)
+    if cmd == 'stop':
+        try: m = stop(json.load(sys.stdin))
+        except Exception as e: m = None; print(f'core_sync stop: {type(e).__name__}: {e}', file=sys.stderr)
+        if m: print(json.dumps({'decision': 'block', 'reason': m}, ensure_ascii=False))
         sys.exit(0)
     print('core_sync.py reach [<sha>|a..b] [--scan <тека>] | gaps | check|show|seal [<репо>] | selftest'); sys.exit(2)
