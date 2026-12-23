@@ -21,7 +21,7 @@
 | будую чи правлю стенд, харнес, компер, важелі | `kernel/Lens_stagebench_manifest.md` за § (буфер — `kernel/Lens_stagebench_delta_running.md`) |
 | device-тест на синтетичних даних (пісочниця) | `kernel/Lens_sandbox_manifest.md` |
 | варіанти вигляду обрано зараз, код — пізніше (примірка, тека `shots/`) | `tools/claude-code/SHOTS.md` |
-| суджу рендер, стенд, прев'ю, вирок пристрою | `kernel/wsd/Lens_verdict_protocol.md` — номер з маршруту на початку `Work_Standard.md` |
+| суджу рендер, стенд, прев'ю, вирок пристрою; пишу «виправлено» про ваду з телефона (2.19) | `kernel/wsd/Lens_verdict_protocol.md` — номер з маршруту на початку `Work_Standard.md` |
 | пишу детектор, гейт, смоук; патч перед комітом; діагноз помилки | `kernel/wsd/Lens_patch_check_protocol.md`; **спершу — чи нема готового приладу**: `tools/claude-code/CLAUDE_CODE.md` «Що тут лежить» (ядро) і «Прилади продуктів» (зразки інших репо) |
 | шукаю вади в продукті як користувач: обхід без сценарію, пакети ПК / PWA, наскрізний сценарій (E2E) | `tools/tester/TESTER.md` → `tools/tester/explore.py` (конфіг — у репо продукту; `selftest` — зуби); запис у справжні дані — лише за словом Konst |
 | прев'ю для Konst | `tools/PREVIEW.md` — повний текст (у профілі — стиснення); крок «квиток / `gh_commit`» тут = `git push` у `Konst-Andre/sandbox` |
