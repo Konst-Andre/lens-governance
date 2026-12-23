@@ -70,6 +70,10 @@
      (а) НОВИЙ рецепт `A/B/T<N>` без рядка «Іспит рецепту: ДД.ММ.РРРР» → ✗; (б) наявний переписано суттєво (нових фраз ≥ 30 % і ≥ 60), а рядок
      іспиту той самий чи його нема → ✗. Доти правило стерегло лише ⚠ старту (`cookbook_check` п. 7): коміт проходив, а переписаний рецепт
      не бачив ніхто. Свідомо — рядок «іспит: <чому ні>» у повідомленні коміту. Іспит читає файл з диска — коміт перед ним не потрібен.
+  20. «щосесійний файл — лише те, що змінює дії» (Konst QR CC-30, 23.12.2026: «Якого хріна воно туди взагалі попало? Ми ж будували навколо цього
+     якісь там інструменти… чи побудували з дірками») — суд у `commitmsg`: додане в CLAUDE.md · профіль · шаблон · rules/ без paths: читає дешева модель
+     (`always_judge.py`, ≈ $0.003, 5–10 с): переказ загальнішого файла (п. 11 бачить лише дослівне), історія рішення, лічба, що відстане → ✗ з цитатою.
+     Модель недоступна → ⓘ, коміт іде. Свідомо — рядок «щосесійне: лишаю … — чому» у повідомленні коміту.
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -596,6 +600,20 @@ def selftest():
         open(mf, 'w').write('правка\n\nCo-Authored-By: x\n'); say(commitmsg(mf) == 1, 'Д8: хмарна сесія, нема трейлера Claude-Session → ✗')
         open(mf, 'w').write('правка\n\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 0, 'Д8: трейлер є → тиша')
         os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша')
+        # п. 20: суддя щосесійних (підставна модель)
+        cwd = os.getcwd(); os.chdir(d); cmd0 = os.environ.get('LENS_DD_CMD')
+        try:
+            q20 = 'Раніше ми робили інакше, а потім передумали'
+            open(d + '/CLAUDE.md', 'a').write(q20 + ' після довгої розмови\n'); g('add', 'CLAUDE.md')
+            open(d + '/aj.json', 'w').write(json.dumps({'result': json.dumps([dict(n=1, kind='історія', quote=q20, why='x')], ensure_ascii=False)})); os.environ['LENS_DD_CMD'] = f'cat {d}/aj.json'
+            open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 1, 'п. 20: історія в CLAUDE.md → ✗')
+            open(mf, 'w').write('правка\n\nщосесійне: лишаю рядок — без нього правило незрозуміле\n'); say(commitmsg(mf) == 0, 'п. 20: свідомо, рядок «щосесійне: …» → тиша')
+            open(mf, 'w').write('правка\n\nщосесійне:\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 1, 'п. 20: порожнє «щосесійне:» перед трейлером → ✗ (Sol №10)')
+            os.remove(os.path.join(d, '.git', 'always_judge.json')); os.environ['LENS_DD_CMD'] = 'false'
+            open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'п. 20: модель недоступна → коміт іде')
+        finally:
+            os.chdir(cwd); os.environ.pop('LENS_DD_CMD', None); g('reset', '-q', '--hard')
+            if cmd0: os.environ['LENS_DD_CMD'] = cmd0
         if old is not None: os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = old
         # п. 17 «дроби, не стискай» (QR CC-28)
         rows = ['| `t%02d` | %s |' % (i, ('слово%d опис приладу довгий ' % i) * 9) for i in range(60)]; sec = lambda rr: '# D\n\n## Прилади\n\n' + '\n'.join(rr) + '\n'
@@ -819,19 +837,30 @@ def commitmsg(path):
     try: msg = open(path, encoding='utf-8', errors='replace').read()
     except OSError: return 0
     body = '\n'.join(l for l in msg.splitlines() if not l.startswith('#'))
-    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^стиснено:\s*\S.{14,}', body):   # п. 17
+    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^стиснено:[ \t]*\S.{14,}', body):   # п. 17
         try: sq = squeezed(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
         except Exception: sq = []   # збій приладу коміту не валить; зуби — selftest
         if sq:
             print('✗ коміт зупинено (п. 17 «дроби, не стискай»; свідомо — рядок «стиснено: що пішло й чому» у повідомленні коміту):', file=sys.stderr)
             for b in sq[:6]: print('  · ' + b, file=sys.stderr)
             return 1
-    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^іспит:\s*\S.{14,}', body):   # п. 18
+    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^іспит:[ \t]*\S.{14,}', body):   # п. 18
         try: cb = cb_examined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
         except Exception: cb = []
         if cb:
             print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: чому ні» у повідомленні коміту):', file=sys.stderr)
             for b in cb[:6]: print('  · ' + b, file=sys.stderr)
+            return 1
+    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^щосесійне:[ \t]*\S.{14,}', body):   # п. 20
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import always_judge as aj
+            top = git('.', 'rev-parse', '--show-toplevel').strip() or '.'; al, rc = aj.judge(top, aj.staged(top), True)
+        except Exception as e: al, rc = [f'ⓘ суддя щосесійних упав ({type(e).__name__}: {e}) — не судив'], 0
+        for b in al:
+            if b.startswith('ⓘ'): print(b, file=sys.stderr)
+        if rc == 1:
+            print('✗ коміт зупинено (п. 20 «щосесійний файл — лише те, що змінює дії»; прибери чи заміни вказівником; знахідка хибна — рядок «щосесійне: лишаю … — чому» у повідомленні коміту):', file=sys.stderr)
+            for b in [x for x in al if not x.startswith('ⓘ')][:8]: print('  · ' + b, file=sys.stderr)
             return 1
     if not os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'): return 0
     if re.search(r'(?m)^Claude-Session:\s*\S', body) or re.match(r'\s*(Merge|Revert) ', body): return 0

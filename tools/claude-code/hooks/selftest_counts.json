@@ -1,4 +1,5 @@
 {
+ "always_judge.py selftest": 24,
  "audit_class.py selftest": 13,
  "audit_prompts.sh selftest": 5,
  "brief-guard.sh selftest": 20,
@@ -6,7 +7,7 @@
  "clip.py selftest": 15,
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
- "commit_files.py selftest": 99,
+ "commit_files.py selftest": 103,
  "core_sync.py selftest": 31,
  "ctx_watch.py selftest": 53,
  "deadlines.py selftest": 11,
@@ -64,5 +65,5 @@
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
  "xray_selftest.mjs selftest": 44,
- "xreview.py selftest": 72
+ "xreview.py selftest": 76
 }

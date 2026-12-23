@@ -71,12 +71,13 @@ def model_argv(model=MODEL, effort=EFFORT):
     return ['claude', '-p', '--model', model, '--effort', effort, '--tools', '', '--output-format', 'json',
             '--max-turns', '1', '--setting-sources', 'local', '--no-session-persistence']
 
-def ask(text, model=MODEL, effort=EFFORT):
+def ask(text, model=MODEL, effort=EFFORT, timeout=600):
     cmd = os.environ.get('LENS_DD_CMD')
     argv = shlex.split(cmd) if cmd else model_argv(model, effort)
-    r = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=600)
-    try: out = json.loads(r.stdout); res, cost = out.get('result', ''), out.get('total_cost_usd')
-    except ValueError: res, cost = r.stdout, None
+    r = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=timeout)
+    try: out = json.loads(r.stdout); res, cost = out.get('result', ''), out.get('total_cost_usd')   # is_error — збій, не порожній вирок (Sol 23.12 №8)
+    except ValueError: out, res, cost = {}, r.stdout, None
+    if isinstance(out, dict) and out.get('is_error'): return None, cost
     m = re.search(r'\[.*\]', res or '', re.S)
     try: return json.loads(m.group(0)) if m else None, cost
     except ValueError: return None, cost

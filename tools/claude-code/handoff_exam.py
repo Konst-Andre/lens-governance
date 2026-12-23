@@ -501,15 +501,15 @@ def rounds():
 
 def slot(model): return who(model) or 'claude'
 
-# EXAM-2 крок 8 (Р2 · Sol №8): бюджет — 2 раунди на передачу (повний удвох → пакет правок → повний на фінальному знімку). Раунд
-#   рахується, коли хоч один виклик дав відповідь; третій новий раунд — лише з причиною (`--why «…»`, ≥ 10 знаків): без неї моделі не
-#   кличемо (вихід 2), з нею — ⚠ з причиною в рядку й записі раунду. LENS_EXAM_ROUNDS — інший бюджет (selftest).
+# EXAM-2 крок 8 (Р2 · Sol №8): орієнтир — 2 раунди на передачу (повний удвох → пакет правок → повний на фінальному знімку). Раунд
+#   рахується, коли хоч один виклик дав відповідь. Третій і далі НЕ зупиняються (Konst QR CC-30, 23.12.2026: «можемо його ганяти, скільки
+#   нам заманеться… просто головне виміряти») — рядок ⓘ з лічбою й ціною; `--why «…»` — за бажанням, у запис раунду. LENS_EXAM_ROUNDS — інший орієнтир.
 def rounds_done(rd=None): return sum(1 for x in (rounds() if rd is None else rd) if any(c.get('st') == 'готово' for c in x.get('calls', {}).values()))
 def budget(): return int(os.environ.get('LENS_EXAM_ROUNDS') or 2)
 
 def round_join(rs, model, new=False, why=''):
-    """→ (ID раунду, {репо: SHA}, ⚠ бюджету | '') — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде».
-    Понад бюджет без причини → (None, None, відмова)."""
+    """→ (ID раунду, {репо: SHA}, ⓘ орієнтиру | '') — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде».
+    Понад орієнтир — лише рядок ⓘ, раунд іде."""
     cur = {os.path.basename(r): hc.git(r, 'rev-parse', 'HEAD') for r in rs}; qh = qhash(); s = slot(model)
     def fn(rd):
         last = rd[-1] if rd else None; warn = ''
@@ -518,11 +518,8 @@ def round_join(rs, model, new=False, why=''):
         if not join:
             n = rounds_done(rd)
             if n >= budget() and os.environ.get('EXAM_INJECT') != 'budget':
-                if len((why or '').strip()) < 10:
-                    return None, None, (f'⚠ іспит: раунд {n + 1} понад бюджет {budget()} (Р2: повний удвох → пакет правок → повний на фінальному знімку) — '
-                                        'без причини моделі не кличу. Бюджет — не стеля: правило — повторювати до «справжніх 0» (Konst 23.11.2026); були справжні й '
-                                        'виправлено → `--why «у раунді N справжніх K, виправлено»` (≥ 10 знаків)')
-                warn = f'⚠ раунд {n + 1} понад бюджет {budget()} (Р2): {why.strip()[:160]}'
+                usd = sum(c.get('usd') or 0 for x in rd for c in x.get('calls', {}).values())
+                warn = f'ⓘ раунд {n + 1} (орієнтир {budget()}; досі ≈${usd:.3f})' + (f': {why.strip()[:160]}' if (why or '').strip() else '')
             import hashlib
             last = dict(id=f"R{len(rd) + 1}-{hashlib.sha1((json.dumps(cur, sort_keys=True) + qh).encode()).hexdigest()[:7]}",
                         t=time.time(), heads=cur, q=qh, calls={}, **({'why': why.strip()} if warn else {})); rd.append(last)
@@ -544,7 +541,7 @@ def cost_line():
     """Ціна передачі сесії: раунди іспиту ($, кредити Terra) + фонові модельні перевірки ревізії."""
     rd = rounds(); usd = sum(c.get('usd') or 0 for x in rd for c in x.get('calls', {}).values()); cr = sum(c.get('credits') or 0 for x in rd for c in x.get('calls', {}).values())
     bg = bg_checks(); bu = sum(c for _, c in bg.values())
-    return (f'ціна передачі: раундів {rounds_done(rd)} з бюджету {budget()} · іспит ≈${usd:.3f}' + (f' + {cr:.1f} кредитів Terra' if cr else '')
+    return (f'ціна передачі: раундів {rounds_done(rd)} (орієнтир {budget()}) · іспит ≈${usd:.3f}' + (f' + {cr:.1f} кредитів Terra' if cr else '')
             + (' · фонові перевірки ревізії ≈$' + f'{bu:.3f} (' + ' · '.join(f'{k} {n}' for k, (n, _) in bg.items()) + ')' if bg else '')
             + f' · разом ≈${usd + bu:.3f}')
 
@@ -574,7 +571,6 @@ def _run_top(root, model, effort, live, dry, new_round=False, why=''):
     if not rs0 or not subject(rs0): return 'іспит: репо з самері не знайдено', 1
     if live: return _run(root, rs0, model, effort, 'знімок: нема (--live — робоче дерево, незакомічене теж читається)', mb=machine_block(rs0))
     rid, pins, bw = (None, None, '') if dry or os.environ.get('EXAM_INJECT') == 'round' else round_join(rs0, model, new_round, why)   # крок 5: раунд — до знімка
-    if rid is None and bw: return bw, 2   # крок 8: понад бюджет раундів без причини
     mb = machine_block(rs0, pins)   # EXAM-2 крок 3: зі справжніх репо (гілка, печатка) — до знімка; HEAD — закріплений раунду
     try: d, rs, sline = snapshot(rs0, pins)
     except RuntimeError as e:
@@ -1092,8 +1088,8 @@ def selftest():
     run(d, new_round=True)                              # раунд 2
     open(seen, 'w').write('—'); o3, c3 = run(d, new_round=True); called3 = open(seen).read() != '—'
     o4, c4 = run(d, new_round=True, why='стан іспиту зламано: мітка без блоку 6')
-    case('EXAM-2 крок 8: раунд 3 без причини → вихід 2, моделі не кличе; з `--why` — іде з ⚠ і причиною (зуб EXAM_INJECT=budget)',
-         c3 == 2 and 'понад бюджет 2' in o3 and not called3 and c4 == 0 and '⚠ раунд 3 понад бюджет 2' in o4 and 'мітка без блоку 6' in o4 and rounds_done() == 3)
+    case('EXAM-2 крок 8: раунд 3 іде без причини — з ⓘ і ціною; з `--why` причина в рядку (зуб EXAM_INJECT=budget)',
+         c3 == 0 and 'ⓘ раунд 3 (орієнтир 2; досі ≈$' in o3 and called3 and c4 == 0 and 'ⓘ раунд 4 (орієнтир 2' in o4 and 'мітка без блоку 6' in o4 and rounds_done() == 4)
     os.environ['LENS_EXAM_ROUNDS'] = '999'
     cx = os.path.join(d, 'codex_stub.py'); cargv = os.path.join(d, 'codex_argv.txt')
     def cstub(events):
@@ -1113,7 +1109,7 @@ def selftest():
     open(os.path.join(dd_, 'lens-drift-a.txt'), 'w').write('звірка описів (haiku medium): пар 2 · ⚠ 0 · ? 0 · ≈$0.012\n')
     open(os.path.join(dd_, 'lens-kwords-b.txt'), 'w').write('слова Konst (haiku medium): повідомлень 3 · ≈$0.008\n')
     cl = cost_line(); os.environ.pop('LENS_DRIFT_DIR'); shutil.rmtree(dd_, ignore_errors=True)
-    case('EXAM-2 крок 8: ціна передачі — раунди іспиту + фонові перевірки ревізії (doc_drift · konst_words)', 'раундів 3 з бюджету 999' in cl and 'фонові перевірки ревізії ≈$0.020' in cl and 'doc_drift 1 · konst_words 1' in cl and 'іспит ≈$0.0' in cl)
+    case('EXAM-2 крок 8: ціна передачі — раунди іспиту + фонові перевірки ревізії (doc_drift · konst_words)', 'раундів 4 (орієнтир 999)' in cl and 'фонові перевірки ревізії ≈$0.020' in cl and 'doc_drift 1 · konst_words 1' in cl and 'іспит ≈$0.0' in cl)
     os.environ.pop('EXAM_INJECT', None)
     for f_ in (mark_path(), hist_path(), round_path(), tp): os.path.exists(f_) and os.remove(f_)
     # S82: вхід Codex на старті — terra чекає входу Konst (--wait-login); знімок — до очікування

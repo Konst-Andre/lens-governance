@@ -13,12 +13,13 @@
 # Межу перевіряє `canary` (1 виклик Sol low): тимчасове репо з data/ — /tmp і data/ не читає, код читає, Python ✓, запису й мережі нема.
 #   Нова версія Codex: `setup` (хук старту) лише показує «пастка — прожене перший run»; `run` сам ганяє canary до першого виклику.
 # Світ (12.12.2026): developers.openai.com/codex/noninteractive (`--output-schema`, `-o`, `--json`); Trail of Bits «second-opinion».
-# Межі — страховка, не гайки: стеля 5 викликів на сесію (слово Konst «клич Sol» — `--konst`, понад) · тайм-аут 900 с (ізоляція) · 300 с.
+# Межі — страховка, не гайки: лічби викликів нема (Konst 23.12.2026: «користуйся ним навіть більше, ніж з 5 викликів… у ліміті в мене куча»),
+#   межа — залишок ліміту ChatGPT: < 15 % у вікні 5 год чи тижня → exit 6 (слово Konst «клич Sol» — `--konst`; залишок невідомий — іде) · тайм-аут 900 с (ізоляція) · 300 с.
 # Не відправляє (exit 2): секрет · пошта чи телефон у питанні, уривках і замірі · файли тек даних людей (у режимі ізоляції з репо Sol читає
 #   файли --file сам — їхній вміст на секрети не скануємо; --no-repo — лише уривки); відповідь Sol із секретом — не показує й не зберігає (8).
 # ЗАМІР ПЕРШИМ (XMODEL-1 §5 крок 4, «так з підсиленням» Konst 14.12, EquipLens S79; урок S78 р.5 — Sol отримав здогад замість заміру й
 #   підсилив хибну передумову): `run` вимагає `--evidence <файл заміру>` (вивід приладу, кадри, лог) або `--no-evidence "<чому, ≥ 20 знаків>"`;
-#   без жодного — exit 2 до відправлення, у стелю не рахується; причина без заміру — у звіт і предмет рядка reviews/INDEX.md (видно звичку).
+#   без жодного — exit 2 до відправлення, викликом не рахується; причина без заміру — у звіт і предмет рядка reviews/INDEX.md (видно звичку).
 #   Світ (14.12.2026): рамка автора («зміна без вад») знижує виявлення вад рецензентом на 16–93 п.п. (arxiv.org/abs/2603.18740 v1, старші моделі; аудит S79 №4) — тому факти заміру, не діагноз.
 #   Обгортка для агента — навичка ядра tools/claude-code/skills/external-review/SKILL.md (коли кликати — MODELS.md П10).
 # ДВІ КАРТИНИ (П10, Konst 14.12.2026 «кермо Sol не передаєш»; 💡 S79 «так з підсиленням» — машинно): `run` вимагає `--own <файл>` —
@@ -28,7 +29,7 @@
 #                        [--save РЕПО | --no-save] [--subject "предмет"] [--no-repo — лише уривки, без репо]
 #         xreview.py state · setup · selftest (підставний codex) · canary
 # Коди виходу: 0 зауваження · 1 пастка: витік межі, відкат не допоміг — не відправлено · 2 вхід не відправлено · 3 нема входу Codex (codex_login.sh → сповіщення Konst) · 4 ліміт ChatGPT
-#              5 модель недоступна (XREVIEW_MODEL) · 6 стеля · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
+#              5 модель недоступна (XREVIEW_MODEL) · 6 ліміт ChatGPT на межі · 7 інший збій · 8 секрет у відповіді · 9 пастка: Sol не бачить репо
 # ПІДПИСКИ GPT НЕМА (Konst 22.12.2026: «щоб нічого не посипалось, якщо я відміню підписку на gpt»; EquipLens S89): один вимикач на всі
 #   продукти — `xreview.py off "<чому>"` (поле `off` у xreview_versions.json → коміт у main ядра), назад — `on`. Вимкнено → старт не просить
 #   коду входу й не ставить Codex, іспит — лише Haiku, `run` іде до запасного Gemini. Без вимикача те саме робить сам збій: нема входу, ліміт,
@@ -63,7 +64,7 @@ CODEX = os.environ.get('XREVIEW_CODEX', 'codex')
 SPARE = 'gemini-4-hydrogen'   # запасний рецензент (MODELS.md, шпаргалка); ключ — мережевий секрет середовища, вставляє проксі
 SPARE_WAITS = (5, 15, 30)   # с між повторами запасного
 SPARE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-MAX_CHARS, CEILING, TIMEOUT, MAX_FILE = 60_000, 5, 300, 2_000_000
+MAX_CHARS, LEFT_MIN, TIMEOUT, MAX_FILE = 60_000, 15, 300, 2_000_000
 HIDE_DIRS = ('data', 'sources')
 KEEP_ISO = {'shell_tool', 'unified_exec', 'code_mode_host', 'view_image'}   # в ізоляції — лише інструменти, що працюють у пісочниці shell (аудит Sonnet №1)
 TIMEOUT_ISO = 900   # теки даних людей у репо поруч — tmpfs в ізоляції
@@ -416,7 +417,7 @@ def setup(_a):
     elif not model and MODELS_CACHE.exists():   # кешу ще нема (Codex пише його з першим викликом) — типова MODEL, не тривога (S79)
         print(f'⚠ Codex {have}: у кеші моделей нема родини {FAMILY} — звір FAMILY у xreview.py')
     else:
-        print(f'друга думка: Codex {have} · {pretty(model or MODEL)} · вхід ✓ · викликів {len(load_state()["calls"])}/{CEILING} · пастка {"✓" if canary_ok() else "— прожене перший run"} · skill external-review (MODELS.md П10)')
+        print(f'друга думка: Codex {have} · {pretty(model or MODEL)} · вхід ✓ · викликів {len(load_state()["calls"])} · пастка {"✓" if canary_ok() else "— прожене перший run"} · skill external-review (MODELS.md П10)')
     return 0
 
 
@@ -568,15 +569,17 @@ def run(a):
         print(f'✗ вхід не відправлено: {e}'); return 2
     files = (a.file or []) + (getattr(a, 'evidence', None) or [])
     st = load_state()
-    if len(st['calls']) >= CEILING and not a.konst:
-        print(f'✗ стеля: {len(st["calls"])} викликів у сесії (≤ {CEILING} без слова Konst; його слово «клич Sol» — --konst)'); return 6
+    if not a.konst and not gpt_off():
+        lim = chatgpt_limits(); left = [int(x) for x in re.findall(r'залишок (\d+) %', lim)]
+        if left and min(left) < LEFT_MIN and os.environ.get('XREVIEW_INJECT') != 'left':
+            print(f'✗ ліміт на межі (< {LEFT_MIN} %): {lim} — чекай скиду або слово Konst «клич Sol» (--konst)'); return 6
     try:
         prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)), inline=set(getattr(a, 'evidence', None) or []))
     except (ValueError, OSError) as e:
         print(f'✗ вхід не відправлено: {e}'); return 2
     effort = a.effort or ('high' if a.trigger == 'T1' else 'medium')
 
-    def book():   # спроба резервує місце в стелі до відправлення; відмова Sol і запасний після неї — одне місце
+    def book():   # спроба рахується до відправлення; відмова Sol і запасний після неї — один виклик
         if not st.get('open'):
             st['calls'].append({'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'trigger': a.trigger, 'effort': effort, 'secs': None, 'findings': None, 'chars': len(prompt)})
             state_path().write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8'); st['open'] = 1
@@ -645,9 +648,9 @@ def run(a):
 
 def state(_a):
     st, gone = load_state(), gpt_off()
-    if gone: print(f'GPT вимкнено ({gone}) · друга думка — {SPARE} · викликів у сесії {len(st["calls"])}/{CEILING}'); return 0
+    if gone: print(f'GPT вимкнено ({gone}) · друга думка — {SPARE} · викликів у сесії {len(st["calls"])}'); return 0
     ok, line = logged_in()
-    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}/{CEILING}')
+    print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}')
     for c in st['calls']:
         print(f'  {c["t"]} {c["trigger"] or "—"} {c["effort"]} ' + (f'{c["secs"]} с · {c["findings"]} зауважень' if c['secs'] is not None else 'збій після відправлення')
               + f' · {c["chars"]} знаків')
@@ -686,6 +689,7 @@ def chatgpt_limits(timeout=20, tries=2):
         p = subprocess.Popen([CODEX, 'app-server'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except Exception:
         return ''
+    import threading; dog = threading.Timer(timeout, p.kill); dog.start()   # readline без відповіді чекав би вічно
     try:
         p.stdin.write(''.join(json.dumps(m) + '\n' for m in msgs)); p.stdin.flush()
         end = time.time() + timeout
@@ -705,7 +709,7 @@ def chatgpt_limits(timeout=20, tries=2):
     except Exception:
         return ''
     finally:
-        p.kill()
+        dog.cancel(); p.kill()
 
 
 def limits(_a):
@@ -721,6 +725,7 @@ a = sys.argv[1:]
 mode = os.environ.get('FAKE_MODE', 'ok')
 if a[:1] == ['--version']:
     print('codex-cli 0.0.0-fake'); sys.exit(0)
+if a[:1] == ['app-server']: sys.exit(0)   # залишок невідомий
 if a[:2] == ['login', 'status']:
     print('Not logged in' if mode == 'nologin' else 'Logged in using ChatGPT'); sys.exit(1 if mode == 'nologin' else 0)
 open(os.environ['FAKE_ARGS'] + '.in', 'w').write(sys.stdin.read())
@@ -783,13 +788,13 @@ def selftest(_a):
         check('--no-evidence: причина в предметі INDEX і в звіті', 'без заміру: selftest' in (rep / 'reviews' / 'INDEX.md').read_text()
               and any('**Без заміру:** selftest' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))
         n0 = len(load_state()['calls'])
-        c, o = go({'no_evidence': None}); check('без заміру й без причини — 2, у стелю не рахується', c == 2 and 'нема заміру' in o and len(load_state()['calls']) == n0)
+        c, o = go({'no_evidence': None}); check('без заміру й без причини — 2, викликом не рахується', c == 2 and 'нема заміру' in o and len(load_state()['calls']) == n0)
         c, o = go({'no_evidence': 'бо так'}); check('причина < 20 знаків — 2', c == 2)
         meas = Path(td, 'probe.txt'); meas.write_text('круглість 0,68 на 44×44 px\n', encoding='utf-8')
         c, o = go({'no_evidence': None, 'evidence': [str(meas)]})
         sent_in = Path(str(argsf) + '.in').read_text()
         check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
-        c, o = go({'no_own': None}); check('П10: без своєї картини й без причини — 2, у стелю не рахується', c == 2 and 'нема своєї картини' in o and len(load_state()['calls']) == n0 + 1)
+        c, o = go({'no_own': None}); check('П10: без своєї картини й без причини — 2, викликом не рахується', c == 2 and 'нема своєї картини' in o and len(load_state()['calls']) == n0 + 1)
         dm = time.strftime('%d.%m'); ownf = Path(td, 'review.md')
         ownf.write_text(f'## Своя картина · 01.01\n' + 'стара ' * 80, encoding='utf-8')
         c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: картина з чужою датою — 2', c == 2 and f'«Своя картина · {dm}»' in o)
@@ -800,7 +805,7 @@ def selftest(_a):
         sent_in = Path(str(argsf) + '.in').read_text()
         check('П10: картина пройшла — Sol її НЕ отримав, у звіті sha256', c == 0 and 'ДІАГНОЗ_АГЕНТА' not in sent_in and 'review.md' not in sent_in
               and any('sha256' in x.read_text() and 'Sol її не бачив' in x.read_text() for x in (rep / 'reviews' / 'xreview').glob('*.md')))
-        st0 = load_state(); st0['calls'].pop(); state_path().write_text(json.dumps(st0))   # стеля — для перевірок нижче
+        st0 = load_state(); st0['calls'].pop(); state_path().write_text(json.dumps(st0))   # лік — для перевірок нижче
         png = Path(td, 'shot.png'); png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 64)
         c, o = go({'image': [str(png)]})
         sent_in, args = Path(str(argsf) + '.in').read_text(), json.loads(argsf.read_text())
@@ -838,19 +843,23 @@ def selftest(_a):
         c, o = go({'q': 'дзвоніть 0501234567'}); check('телефон без роздільників — 2', c == 2)
         nl = Path(td, 'nl.md'); nl.write_text('abc\n', encoding='utf-8')
         c, o = go({'file': [f'{nl}:2-2']}); check('рядок за кінцевим переносом — 2', c == 2)
-        while len(load_state()['calls']) < CEILING:
-            go({})
-        c, o = go({}); check(f'стеля: {CEILING + 1}-й виклик — 6', c == 6)
-        c, o = go({'konst': True}); check('стеля знімається --konst', c == 0)
+        lim0 = globals()['chatgpt_limits']; L = 'ChatGPT (plus) · 5 год — залишок {} % (скид 04:00) · тиждень — залишок {} % (скид 29.12 10:00)'
+        for _ in range(7): c, o = go({})
+        check('лічби нема: 7-й виклик поспіль іде', c == 0)
+        for a_, b_, want in ((92, 76, 0), (15, 90, 0), (14, 90, 6), (90, 3, 6)):
+            globals()['chatgpt_limits'] = lambda *x, **k: L.format(a_, b_)
+            c, o = go({}); check(f'залишок {a_} % · {b_} % → {want} (зуб: XREVIEW_INJECT=left)', c == want)
+        c, o = go({'konst': True}); check('ліміт на межі, слово Konst (--konst) — іде', c == 0)
+        globals()['chatgpt_limits'] = lim0
         state_path().unlink(missing_ok=True)
         c, o = go({}, 'nologin'); check('нема входу — 3 і вказівка на codex_login.sh', c == 3 and 'codex_login.sh' in o)
-        check('без входу — не рахується в стелю', len(load_state()['calls']) == 0)
+        check('без входу — викликом не рахується', len(load_state()['calls']) == 0)
         c, o = go({'konst': True}, '429'); check('429 — 4', c == 4)
         c, o = go({'konst': True}, 'weekly'); check('«hit your weekly limit» — 4', c == 4)
         c, o = go({'konst': True}, '503'); check('503 з портом 42910 — не ліміт (7)', c == 7)
         c, o = go({'konst': True}, 'nomodel'); check('модель зникла — 5', c == 5)
         c, o = go({'konst': True}, '401'); check('401 з req-429 — вхід (3), не ліміт', c == 3)
-        check('збій після відправлення займає місце в стелі', len(load_state()['calls']) == 5)
+        check('збій після відправлення рахується викликом', len(load_state()['calls']) == 5)
         CODEX = str(Path(td, 'нема')); c, o = go({'konst': True}); check('codex не встановлено — 7, не «вхід»', c == 7 and 'не встановлено' in o)
         # без підписки GPT (S89): вимикач і збій → запасний; зуб — XREVIEW_INJECT=nooff
         CODEX = str(fake); state_path().unlink(missing_ok=True); os.environ['XREVIEW_FALLBACK'] = '1'; asked = []
@@ -858,7 +867,7 @@ def selftest(_a):
         for m, why in (('nologin', 'нема входу'), ('429', 'ліміт'), ('nomodel', 'модель'), ('503', 'збій CLI')):
             c, o = go({'konst': True, 'file': [f'{good}:3-4']}, m)
             check(f'Sol недоступний ({why}) → запасний відповів, код 0, уривок текстом, модель у звіті — запасна', c == 0 and SPARE in o and 'рядок 3' in asked[-1] and f'друга думка: {SPARE}' in o)
-        check('відмова Sol і запасний — одне місце в стелі', len(load_state()['calls']) == 4 and all(x['findings'] == 1 for x in load_state()['calls']))
+        check('відмова Sol і запасний — один виклик', len(load_state()['calls']) == 4 and all(x['findings'] == 1 for x in load_state()['calls']))
         vo = Path(td, 'voff.json'); vo.write_text('{"good": "1.0.0", "bad": {}}'); os.environ['XREVIEW_VERSIONS'] = str(vo); argsf.unlink(missing_ok=True)
         with contextlib.redirect_stdout(io.StringIO()): off(argparse.Namespace(why='підписку скасовано'))
         c, o = go({'konst': True}); check('off: Codex не кликано зовсім, відповів запасний', c == 0 and not argsf.exists() and 'GPT вимкнено' in o)
@@ -938,7 +947,7 @@ def main():
     ow.add_argument('--no-own', metavar='ЧОМУ', help=f'чому своєї картини нема (≥ {NO_EVIDENCE_MIN} знаків) — у звіт і reviews/INDEX.md')
     r.add_argument('--image', action='append', metavar='КАДР', help='кадр у запит Sol (codex exec --image): png/jpg/webp/gif ≤ 10 МБ, ≤ 6, не з data/ · sources/; у звіт — sha256')
     r.add_argument('--trigger', choices=['T1', 'T2', 'T5']); r.add_argument('--effort', choices=['low', 'medium', 'high'])
-    r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — понад стелю')
+    r.add_argument('--konst', action='store_true', help='слово Konst («клич Sol») — попри залишок ліміту')
     r.add_argument('--save', metavar='РЕПО', help='звіт у <репо>/reviews/xreview + рядок reviews/INDEX.md (review_store.py)')
     r.add_argument('--subject', help='предмет для INDEX (типово — початок питання)')
     r.add_argument('--no-save', action='store_true', help='не зберігати звіт (типово — у репо першого --file)')
