@@ -77,7 +77,7 @@ def ask(text, model=MODEL, effort=EFFORT, timeout=600):
     r = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=timeout)
     try: out = json.loads(r.stdout); res, cost = out.get('result', ''), out.get('total_cost_usd')   # is_error — збій, не порожній вирок (Sol 23.12 №8)
     except ValueError: out, res, cost = {}, r.stdout, None
-    if isinstance(out, dict) and out.get('is_error'): return None, cost
+    if r.returncode or isinstance(out, dict) and out.get('is_error'): return None, cost   # ненульовий вихід — теж збій (Sol 24.12 №12)
     m = re.search(r'\[.*\]', res or '', re.S)
     try: return json.loads(m.group(0)) if m else None, cost
     except ValueError: return None, cost

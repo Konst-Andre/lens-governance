@@ -54,7 +54,7 @@ else   # ядра поруч нема або його клон старший з
   done
 fi
 # клас і моделі — у самому рядку (ядро, Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель»); канон — ядро AUDIT_template «Коли і скільки»
-case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → opus high, 1 прохід на файл (≈ \$1,3–3)";; esac
+case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → sonnet high, 1 прохід на файл (≈ \$0,8–1,4)";; esac
 if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
   aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн. ($dmod; файли із зовнішніми фактами — + Haiku medium третім ≈ \$0,2; запуск — лише словом Konst)"
   ah=$(python3 "$AC" hint . $dsha 2>/dev/null); [ -n "$ah" ] && aud="$aud · ⓘ $ah"   # кандидат у клас 0 (ядро audit_class, 25.11.2026)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Аудит інструкцій за класом правки: /doctor prompt-audit моделями, названими явно псевдонімами (завжди найновіша версія).
-# Клас 1 — opus --effort high · клас 2 — ще й sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
+# Клас 1 — sonnet --effort high · клас 2 — opus і sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
 # Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium; Haiku 5.5 — Claude Code ≥ 2.1.293, code.claude.com/docs/en/model-config, 07.12.2026).
 # Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (і місця видалення) та їхні суперечності з рештою файла; повний прохід — AUDIT_template.md п.4.
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
@@ -55,7 +55,8 @@ ap_selftest() {
 }
 case "${1:-}" in dead) dead; exit 0;; selftest) ap_selftest; exit $?;; esac
 cls="${1:-}"; shift || true
-case "$cls" in 1) models="opus";; 2) models="opus sonnet";; *) echo "перший аргумент — клас правки 1 або 2 (клас 0 — без аудиту)"; exit 2;; esac
+case "$cls" in 1) models="sonnet";;   # Konst 14.12: «потрібен опус — опусом, потрібен сонет — сонетом»; складний предмет — AUDIT_MODELS=opus
+  2) models="opus sonnet";; *) echo "перший аргумент — клас правки 1 або 2 (клас 0 — без аудиту)"; exit 2;; esac
 [ -n "${AUDIT_MODELS:-}" ] && models="$AUDIT_MODELS"   # явний вибір моделей (Konst 25.11, EquipLens S45: «вирішиш сам, яку модель» — ліміти); назвати в чаті до запуску
 [ -n "${AUDIT_THIRD:-}" ] && models="$models $AUDIT_THIRD"
 [ $# -ge 1 ] || { echo "вкажіть файл(и)"; exit 2; }

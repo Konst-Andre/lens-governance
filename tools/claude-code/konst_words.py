@@ -66,13 +66,17 @@ def trail(repo, t):
     return ''.join((hc.git(r, 'log', f'--grep=session_{t}', '-p', '--format=%B') if t else '') + hc.git(r, 'diff') for r in rs).lower()
 
 
-def run(repo='.', dry=False, tr=None):
+def run(repo='.', dry=False, tr=None, got=None):
+    """got — (витяг, ціна) з кешу: модель не кличемо, а слід у репо звіряємо заново (аудит 24.12: після коміту з рішенням ⚠ лишався старим)."""
     texts = konst_texts(tr)
     if texts is None: return 'ⓘ журналу сесії нема — слова Konst не перевірено', 0
     if not texts: return 'ⓘ повідомлень Konst у журналі нема', 0
     p = prompt(texts)
     if dry: return f'повідомлень Konst {len(texts)} · запит ≈ {len(p.encode()) * 10 // 34 // 1000} тис. токенів — моделі не кличу', 0
-    ans, cost = ask(p)
+    ans, cost = got or ask(p)
+    if ans is not None and not got:
+        try: json.dump([ans, cost], open(cache_path(texts) + '.json', 'w', encoding='utf-8'), ensure_ascii=False)
+        except OSError: pass
     if ans is None: return '✗ відповідь моделі не JSON — звір слова Konst сам (самері §0)', 1
     if not dd.tail(): return 'ⓘ ключа сесії нема (CLAUDE_CODE_REMOTE_SESSION_ID) — слід у комітах не перевірено', 0   # S75: без ключа всі пункти ставали ⚠ «без сліду»
     joined = dd.norm(' '.join(texts)); tr_text = trail(repo, dd.tail()); L, ok, odd = [], 0, 0
@@ -106,7 +110,10 @@ def auto(repo='.', spawn=True, tr=None):
     if not texts: return None
     cp = cache_path(texts)
     if os.path.isfile(cp):
-        L = open(cp, encoding='utf-8').read().strip().split('\n'); head = L[0] if L else ''
+        out = open(cp, encoding='utf-8').read()
+        try: out = run(repo, tr=tr, got=json.load(open(cp + '.json', encoding='utf-8')))[0]; open(cp, 'w', encoding='utf-8').write(out + '\n')
+        except (OSError, ValueError): pass
+        L = out.strip().split('\n'); head = L[0] if L else ''
         hits = [l for l in L if l.startswith('⚠ ')]
         if hits: return ('⚠', f'{head} → ' + ' · '.join(h[2:90] for h in hits[:4]) + f' (вивід: `{cp}`)')
         return ('ⓘ', head)
@@ -163,6 +170,9 @@ def selftest():
     a1 = auto(d, spawn=False, tr=tr); c('auto: кешу нема → «запущена фоном», не чекає моделі', a1 and 'фоном' in a1[1])
     model([{'msg': 1, 'kind': 'доручення', 'quote': 'ROUTE-1 віддай сесії EquipLens', 'what': 'x', 'keys': ['ROUTE-1']}])
     open(cache_path(ts), 'w').write(run(d, tr=tr)[0]); a2 = auto(d, tr=tr); c('auto: кеш з ⚠ → ⚠ у ревізії', a2 and a2[0] == '⚠')
+    os.remove(fake)   # модель далі недоступна: витяг — лише з кешу
+    open(f'{d}/q.md', 'a').write('`ROUTE-1` — EquipLens\n'); g('commit', '-qam', 'ROUTE-1\n\nClaude-Session: x/session_TEST'); a3 = auto(d, tr=tr)
+    c('auto: рішення закомічено після кешу → ⚠ гасне без нового виклику (аудит 24.12)', a3 and a3[0] == 'ⓘ' and 'зі слідом 1' in a3[1])
     os.environ['LENS_DRIFT_AUTO'] = '0'; c('auto: LENS_DRIFT_AUTO=0 → вимкнено', auto(d, tr=tr) is None)
     for k in ('LENS_KW_CMD', 'LENS_DD_TAIL', 'LENS_DRIFT_DIR', 'LENS_DRIFT_FORCE', 'LENS_DRIFT_AUTO'): os.environ.pop(k, None)
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)

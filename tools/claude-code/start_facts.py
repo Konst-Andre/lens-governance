@@ -76,7 +76,7 @@ def codex_login_line(launch=True):
             f'діє до {t[1] if t else "≈ 15 хв"} (Київ), тапом у застосунку Claude · Terra-іспит стартує сам, щойно вхід є (чекає {LOGIN_WAIT // 60} хв), '
             f'нема — лише Haiku · codex_login.sh не кличеш: новий код скасує цей · підписки GPT більше нема → `xreview.py off "<чому>"`, і старт цього не питатиме'), True
 
-START_MAX = 8          # рядків стартового: шаблон — 4, запас на «Чекає Konst» і продуктове
+START_MAX = 3          # рядків стартового: воно — вказівник (START-2; той самий поріг, що handoff_check 13г)
 MACHINE = {'env_check.sh': 'гейти старту кличе диспетчер', 'ls-remote': 'гілки звіряє start_facts', 'handoff_exam.py run': 'іспит запускає start_facts',
            'xreview.py state': 'Codex звіряє xreview setup', 'git mv': 'витіснення самері називає start_facts', 'codex_login.sh': 'вхід Codex називає xreview setup'}
 
@@ -211,7 +211,7 @@ def sweep_branches(repo, skip=(), on_main=False):
                    f'Lens_GitHub gh_branch (action delete, repo {slug}): ' + ' · '.join(f'`{h}` (expected_head `{sha[:7]}`)' for h, sha in gone[:SWEEP_SHOW])
                    + more + '; не `git push --delete` (класифікатор і git-проксі не пускають); після — git ls-remote')
     for h, n in stray:
-        out.append(f'⚠ гілка поза поточною: `{h}` (+{n} комітів) — злити чи показати Konst')
+        out.append(f'⚠ гілка поза поточною: `{h}` (+{n} комітів) — не зливай сам: показати Konst')
     return out
 
 
@@ -332,7 +332,7 @@ def lint(summary, claude_md=None):
     lines = [l for l in blk.split('\n') if l.strip()]
     out = []
     if len(lines) > START_MAX:
-        out.append(f'⚠ стартове: {len(lines)} рядків > {START_MAX} — шаблон 4 (`tools/claude-code/templates/SUMMARY_template.md` §6)')
+        out.append(f'⚠ стартове: {len(lines)} рядків > {START_MAX} — стартове лише вказівник (`tools/claude-code/templates/SUMMARY_template.md` §6)')
     for k, why in MACHINE.items():
         if k in blk: out.append(f'⚠ стартове: «{k}» — {why}; у стартовому зайве')
     for d in sorted(set(re.findall(r'\(Konst[^)]{0,40}?\d{2}\.\d{2}[^)]*\)', blk))):

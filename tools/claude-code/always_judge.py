@@ -16,7 +16,7 @@
 Запуск:
   python3 always_judge.py staged [<репо>]            — індекс ⟂ HEAD (кличе commit_files.py commitmsg, п. 20)
   python3 always_judge.py commit <sha> [<репо>]      — той самий суд над минулим комітом (заміри, калібрування)
-  python3 always_judge.py full [<репо>]              — увесь CLAUDE.md і .claude/rules/ репо як доданий (старий борг; ≈ $0,02): кандидати агентові
+  python3 always_judge.py full [<репо>]              — увесь CLAUDE.md і .claude/rules/ репо як доданий (без профілю й шаблону; старий борг; ≈ $0,02): кандидати агентові
   python3 always_judge.py text <файл> [<репо>]       — те саме для названого файла
   python3 always_judge.py selftest
 Вихід: 0 — чисто чи нема що судити · 1 — є знахідки · 3 — модель не відповіла."""
@@ -27,10 +27,12 @@ import doc_drift as dd
 import doc_health as dh
 
 MODEL, EFFORT, TIMEOUT = 'haiku', 'medium', 90
-MIN_ADD = 25          # коротше — опечатка, шлях, дата: не судимо; крім лічби (Sol №1: «Тести: 45/45» коротше за поріг)
+MIN_ADD = 25
+STORY = re.compile(r'\b[A-Z]{1,4}-?\d{1,3}\s*:|\b(?:раніше|замінило|було|колись|тепер)\b', re.I)   # коротка історія «CC-16: клас виявився зайнятим» теж іде судді (аудит 24.12 №6)
+# коротше — опечатка, шлях, дата: не судимо; крім лічби (Sol №1: «Тести: 45/45» коротше за поріг)
 COUNT = re.compile(r'\b\d+\s*/\s*\d+\b|\b\d+\s+(?:тест|зуб|пункт|перевір|файл|рядк|випадк)')
 CORE = 'tools/claude-code/'
-RUN = re.compile(r'\b(\d+)/\1\b')   # «45/45» — підсумок прогону: ловить програма, моделі не довіряємо (вона пропускала 2 з 6)
+RUN = re.compile(r'(?<![\d/])(\d{2,})/\1(?![\d/])')   # «45/45» — підсумок прогону: ловить програма, моделі не довіряємо (вона пропускала 2 з 6); дата «5/5/2027» і поріг «3/3» — не лічба (аудит 24.12 №7)
 KINDS = ('копія', 'історія', 'лічба')
 
 def git(top, *a):
@@ -38,13 +40,14 @@ def git(top, *a):
 
 def always(f, text):
     """Чи файл приходить у кожну сесію (той самий перелік, що doc_health M13)."""
+    head = re.match(r'---\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)', text, re.S)   # лише YAML-шапка, не тіло; CRLF теж (аудит 24.12 №11)
     if f in ('CLAUDE.md', CORE + 'PROFILE.md', CORE + 'templates/CLAUDE_template.md'): return True
-    return bool(re.match(r'\.claude/rules/[^/]+\.md$', f)) and not re.match(r'---\n(?:.*\n)*?paths:', text)
+    return bool(re.match(r'\.claude/rules/[^/]+\.md$', f)) and not (head and re.search(r'(?m)^paths:', head[1]))
 
 def body(f, text):
     """Рядки, що справді вантажаться: профіль — лише блок ```text; деінде — без блочних HTML-коментарів (Claude Code їх вирізає)."""
     if f.endswith('PROFILE.md'):
-        m = re.search(r'(?ms)^```text\n(.*?)^```', text); text = m.group(1) if m else ''
+        m = re.search(r'(?ms)^```text\n(.*?)^```', text); text = m.group(1) if m else text   # маркера нема — завантажувач дає весь файл, суддя теж (№17)
     return [l for l in re.sub(r'(?ms)^<!--.*?-->[ \t]*$', '', text).split('\n') if l.strip()]
 
 def added(old, new):
@@ -58,13 +61,13 @@ def added(old, new):
             if op in ('insert', 'replace'): bits.append(' '.join(b[max(0, j1 - 3):j2 + 3]))
         t = ' … '.join(bits)
         if t: out.append((l, t, best))
-    return [x for x in out if len(re.sub(r'\W', '', x[1])) >= MIN_ADD or COUNT.search(x[1])]
+    return [x for x in out if len(re.sub(r'\W', '', x[1])) >= MIN_ADD or COUNT.search(x[1]) or STORY.search(x[1])]
 
-def upper(top, f):
-    """Загальніші щосесійні файли: → [(ім'я, текст)]."""
+def upper(top, f, rev=''):
+    """Загальніші щосесійні файли: → [(ім'я, текст)]. rev — ревізія свого репо (режим commit судить тодішнім текстом, №18); '' — індекс."""
     k = dh._kernel(top); own = bool(k) and os.path.realpath(top) == k; out = []
     def rd(p, base=None):   # у своєму репо — індекс: коміт понесе його, не робочу копію (Sol №6)
-        base = base or k; t = git(base, 'show', ':' + p) if os.path.realpath(base) == os.path.realpath(top) else ''
+        base = base or k; t = git(base, 'show', rev + ':' + p) if os.path.realpath(base) == os.path.realpath(top) else ''
         return '\n'.join(body(p, t or open(os.path.join(base, p), encoding='utf-8').read()))
     if not k or f == CORE + 'PROFILE.md': return []
     out.append(('профіль', rd(CORE + 'PROFILE.md')))
@@ -92,18 +95,18 @@ def prompt(f, items, ups):
         + '=== ДОДАНО ===\n' + '\n\n'.join(f'[{i}] рядок: {l[:1500]}\n    додано: {t[:1500]}' for i, (l, t, _) in enumerate(items, 1)))
 
 norm = lambda s: ' '.join(re.findall(r'\w+', s.lower())) if isinstance(s, str) else ''
-has = lambda q, t: f' {q} ' in f' {t} '   # цілими словами (Sol №5)
+has = lambda q, t: any(f' {q} ' in f' {x} ' for x in (t if isinstance(t, list) else [t]))   # цілими словами (Sol №5)
 
 def sift(ans, items, ups):
     """Лишає тільки знахідки, чиї цитати є дослівно. → (знахідки, відкинуто)."""
     out, bad, U = [], 0, [(n, norm(t)) for n, t in ups]
     for x in ans if isinstance(ans, list) else []:
         try:
-            i = int(x['n']) - 1; l, t, was = items[i]; k, q = x['kind'], norm(x['quote'])
+            i = int(x['n']) - 1; l, t, was = items[i]; k, q = x['kind'], norm(x['quote']); parts = [norm(p) for p in t.split(' … ')]   # склейка двох вставок — не цитата (№10)
             if i < 0: raise IndexError
-        except (KeyError, ValueError, IndexError, TypeError): bad += 1; continue
+        except (KeyError, ValueError, IndexError, TypeError, OverflowError): bad += 1; continue
         # цитата — з доданого й не зі старого рядка: сусідні слова дано лише для контексту (Sol №4)
-        ok = k in KINDS and len(q) >= 3 and has(q, norm(t)) and not has(q, norm(was)) and 'copy-ok' not in l
+        ok = k in KINDS and len(q) >= 3 and has(q, parts) and not has(q, norm(was)) and 'copy-ok' not in l
         home = ''
         if ok and k == 'копія':
             h = norm(x.get('home')); home = next((n for n, u in U if len(h.split()) >= 4 and has(h, u)), ''); ok = bool(home)
@@ -138,7 +141,7 @@ def remember(top, c):
         json.dump(dict(list(c.items())[-300:]), open(t, 'w', encoding='utf-8'), ensure_ascii=False); os.replace(t, f)
     except OSError: pass
 
-def judge(top, pairs, keep=False):
+def judge(top, pairs, keep=False, rev=''):
     """pairs: [(файл, старий текст, новий текст)] → (рядки звіту, код)."""
     lines, rc = [], 0
     for f, old, new in pairs:
@@ -146,17 +149,17 @@ def judge(top, pairs, keep=False):
         if not always(f, old): old = ''   # файл щойно став щосесійним — судимо весь (Sol №2)
         items = added(body(f, old), body(f, new))
         if not items: continue
-        ups = upper(top, f); mem = cached(top) if keep else {}
+        ups = upper(top, f, rev); mem = cached(top) if keep else {}
         # вирок на той самий текст — один: модель не детермінована, і виправлений коміт не має отримати нову знахідку на старому рядку
-        key = lambda it: hashlib.sha1(prompt(f, [it], ups).encode()).hexdigest()[:16]
+        key = lambda it: hashlib.sha1((prompt(f, [it], ups) + '\0' + it[0] + '\0' + it[1]).encode()).hexdigest()[:16]
         ks = [key(it) for it in items]; todo = [it for it, k in zip(items, ks) if k not in mem]
-        got, bad, cost = [x for k in ks for x in mem.get(k, [])], 0, 0
+        det = runs(items); di = {id(items[x['i']]) for x in det}   # лічбу рахує програма над усіма рядками: ні кеш, ні збій моделі її не ховають (№8)
+        got, bad, cost = det + [x for it, k in zip(items, ks) for x in mem.get(k, []) if not (x['kind'] == 'лічба' and id(it) in di)], 0, 0
         if todo:
             ans, cost = ask(prompt(f, todo, ups))
             if ans is None: lines.append(f'ⓘ {f}: суддя щосесійних не відповів — нового не судив'); rc = rc or 3   # відомі знахідки лишаються (Sol №7)
             else:
-                new_, bad = sift(ans, todo, ups); det = runs(todo); di = {x['i'] for x in det}
-                new_ = det + [x for x in new_ if not (x['kind'] == 'лічба' and x['i'] in di)]; got += new_
+                new_, bad = sift(ans, todo, ups); got += [x for x in new_ if not (x['kind'] == 'лічба' and id(todo[x['i']]) in di)]
                 for i, it in enumerate(todo): mem[key(it)] = [x for x in new_ if x['i'] == i]
                 if keep: remember(top, mem)
         for x in got:
@@ -170,9 +173,12 @@ def staged(top):
     fs = [f for f in git(top, 'diff', '--cached', '--no-renames', '--name-only', '--diff-filter=AM', '-z', '--', '*.md').split('\0') if f]
     return [(f, git(top, 'show', 'HEAD:' + f), git(top, 'show', ':' + f)) for f in fs if re.search(r'CLAUDE(_template)?\.md$|PROFILE\.md$|^\.claude/rules/', f)]
 
+EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'   # порожнє дерево git: батько кореневого коміту
 def commit(top, sha):
-    fs = [f for f in git(top, 'diff', '--no-renames', '--name-only', '--diff-filter=AM', '-z', sha + '^', sha, '--', '*.md').split('\0') if f]
-    return [(f, git(top, 'show', f'{sha}^:{f}'), git(top, 'show', f'{sha}:{f}')) for f in fs if re.search(r'CLAUDE(_template)?\.md$|PROFILE\.md$|^\.claude/rules/', f)]
+    if not git(top, 'rev-parse', '--verify', '-q', sha + '^{commit}').strip(): sys.exit(f'✗ ревізії {sha} нема — судити нема чого')   # не «змін нема» (№19)
+    par = sha + '^' if git(top, 'rev-parse', '--verify', '-q', sha + '^').strip() else EMPTY
+    fs = [f for f in git(top, 'diff', '--no-renames', '--name-only', '--diff-filter=AM', '-z', par, sha, '--', '*.md').split('\0') if f]
+    return [(f, git(top, 'show', f'{par}:{f}'), git(top, 'show', f'{sha}:{f}')) for f in fs if re.search(r'CLAUDE(_template)?\.md$|PROFILE\.md$|^\.claude/rules/', f)]
 
 def selftest():
     import tempfile
@@ -228,8 +234,21 @@ def selftest():
         O = 'правило гілки описує актуальний стан тестів'; put(O + '\n'); git(r, 'commit', '-qnm', 'g'); put(O + ' а далі зовсім нове довге речення про збірку\n')
         model([H('актуальний стан тестів')]); c('№4: цитата зі старого контексту → відкинуто', judge(r, staged(r))[1] == 0)
         c('№5: n=0 і збіг усередині слова → відкинуто', sift([H('нове довге', n=0)], [('нове довге', 'нове довге', '')], [])[0] == [] and sift([H('plan flow')], [('x', 'replan flow', '')], [])[0] == [])
-        put(O + '\n' + T + ' зовсім\n'); model([H('Раніше ми робили інакше')]); judge(r, staged(r), True); put(O + '\n' + T + ' зовсім\nНове правило саме для цього репо, довге\n'); model(None)
+        put(O + '\n' + T + ' зовсім\n'); model([H('Раніше ми робили інакше')]); judge(r, staged(r), True); put(O + '\n' + T + ' зовсім\nЩе одне цілком нове правило, якого суддя не бачив\n'); model(None)
         o, rc = judge(r, staged(r), True); c('№7: модель упала на новому рядку → відома знахідка лишається', rc == 1 and any('історія' in x for x in o))
+        c('№16: на збої модель справді кликали', calls() == 1)
+        # аудит 24.12 (reviews/xreview/2026-12-24_пакет-24-12-код-plan-web-…)
+        put(O + '\nCC-16: клас виявився зайнятим\n'); model([H('клас виявився зайнятим')]); c('24.12 №6: коротка історія йде судді', judge(r, staged(r))[1] == 1)
+        c('№7: дата 5/5/2027 і поріг 3/3 — не лічба, 45/45 — лічба', [len(runs([(x, x, '')])) for x in ('Дедлайн 5/5/2027.', 'Поріг 3/3.', 'Тести: 45/45.')] == [0, 0, 1])
+        put(O + '\nТести: 45/45.\n'); model(None); o, rc = judge(r, staged(r)); c('№8: модель упала — програмна лічба лишається', rc == 1 and any('45/45' in x for x in o))
+        z = 'слово ' * 300; put(O + '\n' + z + 'Тести: 45/45.\n'); model([]); a1 = judge(r, staged(r), True)[1]; put(O + '\n' + z + '\n'); c('№9: відмінність після 1500 знаків — не той самий вирок', a1 == 1 and judge(r, staged(r), True)[1] == 0)
+        c('№10: склейка двох вставок — не цитата', sift([H('один два три чотири')], [('x', 'нуль один два … три чотири', '')], [])[0] == [])
+        c('№11: paths: у тілі — щосесійне, у шапці з CRLF — ні', always('.claude/rules/a.md', '---\ndescription: R\n---\npaths: назва\n') and not always('.claude/rules/a.md', '---\r\npaths: src/**\r\n---\r\nx'))
+        c('№13: n = нескінченність → відкинуто, без винятку', sift([H('нове довге', n=float('inf'))], [('нове довге', 'нове довге', '')], []) == ([], 1))
+        c('№17: профіль без маркера блока → судимо весь', body('tools/claude-code/PROFILE.md', 'рядок') == ['рядок'])
+        root = git(r, 'rev-list', '--max-parents=0', 'HEAD').split()[0]; c('№19: кореневий коміт → файл як доданий', [x[0] for x in commit(r, root)] == ['CLAUDE.md'])
+        try: commit(r, 'nema-takoi'); c('№19: ревізії нема → помилка', False)
+        except SystemExit as e: c('№19: ревізії нема → помилка', bool(e.code))
         w(d + '/a.json', json.dumps(dict(result='Request interrupted: []', is_error=True))); c('№8: is_error → 3, у кеш не йде', judge(r, staged(r))[1] == 3)
         c('№9: поле не того типу → відкинуто, без винятку', sift([H('нове довге', kind='копія', home=['a']), H(['x']), 7], [('нове довге', 'нове довге', '')], [('п', 'x')]) == ([], 3))
         w(k + '/CLAUDE.md', 'ядро: у робочій копії\n'); git(d, 'init', '-q', k); git(k, 'add', '-A'); w(k + '/tools/claude-code/PROFILE.md', '```text\nінше\n```\n')
@@ -242,11 +261,11 @@ def selftest():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: sys.exit(selftest())
-    keep = a[:1] == ['staged']
+    keep = a[:1] == ['staged']; rev = ''
     if a[:1] == ['staged']: top = a[1] if len(a) > 1 else '.'; ps = staged(top)
-    elif a[:1] == ['commit'] and len(a) > 1: top = a[2] if len(a) > 2 else '.'; ps = commit(top, a[1])
+    elif a[:1] == ['commit'] and len(a) > 1: top = a[2] if len(a) > 2 else '.'; ps = commit(top, a[1]); rev = a[1]
     elif a[:1] == ['full']:
         top = a[1] if len(a) > 1 else '.'; ps = [(f, '', open(os.path.join(top, f), encoding='utf-8').read()) for f in git(top, 'ls-files', '--', 'CLAUDE.md', '.claude/rules/*.md').split('\n') if f]
     elif a[:1] == ['text'] and len(a) > 1: top = a[2] if len(a) > 2 else '.'; ps = [('CLAUDE.md', '', open(a[1], encoding='utf-8').read())]
     else: print(__doc__); sys.exit(2)
-    out, rc = judge(os.path.abspath(top), ps, keep); print('\n'.join(out) or 'ⓘ щосесійних файлів не змінено'); sys.exit(rc)
+    out, rc = judge(os.path.abspath(top), ps, keep, rev); print('\n'.join(out) or 'ⓘ щосесійних файлів не змінено'); sys.exit(rc)

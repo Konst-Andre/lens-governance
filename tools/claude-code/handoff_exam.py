@@ -118,7 +118,7 @@ def mark_path():
 #   а токени приходять лише в `turn.completed` (кінець ходу) — тому в потоці рахуємо виклики інструментів (`command_execution` …) і рвемо
 #   понад MAX_TURNS (як `--max-turns` Claude), а ціну понад BUDGET після ходу — рвемо, якщо ще йде, і ⚠ у рядку. Світ (17.12.2026):
 #   developers.openai.com/codex/config-advanced — `model_reasoning_effort = "xhigh"`; PR openai/codex#4309 — типи подій і `command_execution`.
-MAX_TURNS = 40
+MAX_TURNS = int(os.environ.get('LENS_EXAM_TURNS') or 40)   # `run --max-turns N` — лише на цей запуск (Sol читає більше: 40 обірвало, 38 зі 120 вистачило — MODELS.md Проба №6)
 CODEX_EFFORT = {'max': 'xhigh'}
 TOOL_ITEMS = ('command_execution', 'mcp_tool_call', 'web_search', 'file_change')
 
@@ -149,8 +149,8 @@ def codex_run(name, text, root, effort='medium'):
         if e.get('type') == 'turn.completed':
             for k in ('input_tokens', 'cached_input_tokens', 'output_tokens'): u[k] = u.get(k, 0) + ((e.get('usage') or {}).get(k) or 0)
         if os.environ.get('EXAM_INJECT') != 'terra' and not cut:
-            if tools > MAX_TURNS: cut = f'стеля ходів {MAX_TURNS} — Terra зупинено'
-            elif cost() > float(BUDGET): cut = f'стеля ${BUDGET} — Terra зупинено'
+            if tools > MAX_TURNS: cut = f'стеля ходів {MAX_TURNS} — {name} зупинено'
+            elif cost() > float(BUDGET): cut = f'стеля ${BUDGET} — {name} зупинено'
             if cut: p.kill()
     p.wait(); killer.cancel(); err.seek(0); stderr = err.read(); err.close()
     i, c, o = u.get('input_tokens', 0), u.get('cached_input_tokens', 0), u.get('output_tokens', 0)
@@ -259,7 +259,7 @@ EXAMINEE = ("Ти — екзаменований новий агент, не п�
             "Уся відповідь — ОДНИМ останнім повідомленням: блоки «## 1» … «## 6» цілком.")
 
 def exam_argv(model, effort):
-    return ['claude', '-p', '--model', model, '--effort', effort, '--output-format', 'stream-json', '--verbose', '--max-turns', '40',
+    return ['claude', '-p', '--model', model, '--effort', effort, '--output-format', 'stream-json', '--verbose', '--max-turns', str(MAX_TURNS),
             '--max-budget-usd', BUDGET, '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence',
             '--append-system-prompt', EXAMINEE, '--permission-mode', 'dontAsk', '--allowedTools', 'Read', 'Grep', 'Glob',
             '--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task']
@@ -1425,6 +1425,7 @@ if __name__ == '__main__':
     if a[:1] == ['run']:
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
+        if '--max-turns' in a: MAX_TURNS = int(a[a.index('--max-turns') + 1]); os.environ['LENS_EXAM_TURNS'] = str(MAX_TURNS)   # і фоновим процесам
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
         why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
