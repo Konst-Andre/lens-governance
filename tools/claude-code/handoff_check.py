@@ -1081,6 +1081,7 @@ def env_lines(repos, budget=None):
 #   Видаляє агент без питання (постійне «так») за процедурою «Видалити гілку на GitHub» `CLAUDE_CODE.md` (git-проксі видалення не пускає, конектор Lens GitHub).
 #   Світ (26.11.2026): `git branch -r --merged main` — та сама перевірка предка (Baeldung «git-remove-merged-branches»); «Automatically delete head branches»
 #   GitHub — лише для злиття через PR, а ми вливаємо fast-forward — не беремо; squash-злиття предком не буде — у нас його нема.
+#   Гілка, названа в `.github/workflows/` main, — робоча гілка бота (QR `qr-data`: щоразу заново від main, на ній прев'ю й PR), не «влита» (QR CC-34, 24.12.2026).
 #   ⚠, не ✗ — переїзд не блокує; мережа не відповіла — ⓘ «не перевірено», не тиша (як (16)). HC_BRANCH=0 — вимкнути; HC_INJECT=branch — зуб selftest.
 def merged_branches(repo, timeout=5):
     """→ [(гілка, sha)] на origin, повністю влиті в origin/main (крім main, поточної й верхівки ≡ main); None — не перевірено."""
@@ -1091,10 +1092,11 @@ def merged_branches(repo, timeout=5):
     if r.returncode: return None
     cur = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD'); base = git(repo, 'rev-parse', '--verify', '-q', 'origin/main') or git(repo, 'rev-parse', '--verify', '-q', 'main')
     if not base: return []
-    out = []
+    out = []; wf = git(repo, 'grep', '-h', '-e', '', base, '--', '.github/workflows')
     for ln in r.stdout.splitlines():
         sha, _, ref = ln.partition('\t'); name = ref.replace('refs/heads/', '', 1)
         if not sha or name in ('main', 'master', cur) or sha == base: continue
+        if re.search(r'(?<![\w./-])' + re.escape(name) + r'(?![\w/-])', wf): continue
         if subprocess.run(['git', '-C', repo, 'cat-file', '-e', sha + '^{commit}'], capture_output=True).returncode:
             try: subprocess.run(['git', '-C', repo, 'fetch', '-q', 'origin', name], capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired: continue
@@ -1546,12 +1548,13 @@ def selftest():
     sh(ob, 'git', 'init', '-q', '--bare', org); sh(ob, 'git', 'clone', '-q', org, wk)
     for c in (('config', 'user.email', 't@t'), ('config', 'user.name', 't'), ('checkout', '-q', '-b', 'main')): sh(wk, 'git', *c)
     open(os.path.join(wk, 'a'), 'w').write('1'); sh(wk, 'git', 'add', '-A'); sh(wk, 'git', 'commit', '-qm', 'a')
-    sh(wk, 'git', 'push', '-q', 'origin', 'main'); sh(wk, 'git', 'push', '-q', 'origin', 'main:old-merged')
+    sh(wk, 'git', 'push', '-q', 'origin', 'main'); sh(wk, 'git', 'push', '-q', 'origin', 'main:old-merged'); sh(wk, 'git', 'push', '-q', 'origin', 'main:bot-data')
+    os.makedirs(os.path.join(wk, '.github/workflows')); open(os.path.join(wk, '.github/workflows/b.yml'), 'w').write('run: git push --force origin bot-data\n# not-old-merged\n'); sh(wk, 'git', 'add', '-A')
     open(os.path.join(wk, 'a'), 'w').write('1b'); sh(wk, 'git', 'commit', '-qam', 'a2'); sh(wk, 'git', 'push', '-q', 'origin', 'main'); sh(wk, 'git', 'push', '-q', 'origin', 'main:fresh')
     sh(wk, 'git', 'checkout', '-q', '-b', 'own'); open(os.path.join(wk, 'b'), 'w').write('2'); sh(wk, 'git', 'add', '-A'); sh(wk, 'git', 'commit', '-qm', 'b'); sh(wk, 'git', 'push', '-q', 'origin', 'own')
     sh(wk, 'git', 'checkout', '-q', '-b', 'sess', 'main'); sh(wk, 'git', 'push', '-q', 'origin', 'sess'); sh(wk, 'git', 'fetch', '-q', 'origin')
     mb = merged_branches(wk); bl = branch_lines([wk])
-    rcases += [('(18) BR-1: влита гілка → лише вона (з власним комітом, main, поточна й свіжа ≡ main — ні)', [n for n, _ in mb] == ['old-merged']),
+    rcases += [('(18) BR-1: влита гілка → лише вона (з власним комітом, main, поточна, свіжа ≡ main і робоча гілка бота з workflows — ні)', [n for n, _ in mb] == ['old-merged']),
                ('(18) рядок ⚠ несе гілку, sha і дію конектора', bool(bl) and bl[0][0] == '⚠' and 'old-merged' in bl[0][1] and 'gh_branch delete' in bl[0][1])]
     # REV-7 Д5б · Ш: ⚠ ревізії через реєстр власників; гачки в tally
     import datetime as _dt
