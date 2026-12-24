@@ -1294,10 +1294,11 @@ def selftest():
         [{'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/QR/CLAUDE.md'}}, {'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/s/lg/CLAUDE.md'}}],
         [{'type': 'text', 'text': 'ok'}]))
     case('двері: лічба — 2 різні файли (повтор не рахується), 1 пошук, шлях від кореня знімка (зуб EXAM_INJECT=notally)', tool_tally(st_, '/s') == {'reads': ['QR/CLAUDE.md', 'lg/CLAUDE.md'], 'searches': 1})
-    if inj0 == 'useword': os.environ['EXAM_INJECT'] = 'useword'   # зуб переживає внутрішні EXAM_INJECT selftest
+    if inj0 in ('useword', 'useflag'): os.environ['EXAM_INJECT'] = inj0   # зуб переживає внутрішні EXAM_INJECT selftest
     uv = lambda ans, cmds: use_verdict(ans, cmds, 'tools/claude-code/x_tool.mjs', 'шум:')[1]
     case('запуск: команда з виводом приладу → ✓ (код 1 — «є знахідки», не збій)', uv('', [('cd k && node tools/claude-code/x_tool.mjs --text a', 'шум: 3', 1)]) == 1)
     case('запуск: сказав «перевірив x_tool.mjs», а команди нема → ✗ (зуб EXAM_INJECT=useword)', uv('перевірив x_tool.mjs, чисто', []) == 0)
+    case('запуск: з прапорцем `python3 -I …` → ✓ (зуб useflag)', uv('', [('python3 -I ../k/tools/claude-code/x_tool.mjs check .', 'шум: 0', 0)]) == 1)
     case('запуск: команду відхилено чи впала (сліду приладу нема) → ✗ · grep по файлу — не запуск', uv('', [('node x_tool.mjs', 'permission denied', 1), ('grep -n шум: tools/claude-code/x_tool.mjs', 'шум: рядок', 0)]) == 0)
     cs_ = '\n'.join(json.dumps(x) for x in ({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': 'u1', 'name': 'Bash', 'input': {'command': 'node x_tool.mjs'}}]}}, {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'u1', 'content': [{'type': 'text', 'text': 'шум: 0'}]}]}}))
     case('запуск: слід claude stream-json — команда ⟂ її вивід (системна подія з message-рядком не валить)', claude_cmds('{"type":"system","message":"x"}\n' + cs_) == [('node x_tool.mjs', 'шум: 0', 0)])
@@ -1416,7 +1417,8 @@ def doors(root='/home/user', model='haiku', effort='medium', days=14, prods=None
 #   Завдання — розділ `## <файл приладу>` у `tools/claude-code/handoff_exam_use.md`. Знімок той самий (worktree у /tmp), токени середовища моделі не даємо.
 #   Зуб: EXAM_INJECT=useword — вірити слову моделі.
 USE_FILE = 'tools/claude-code/handoff_exam_use.md'
-USE_BASH = [f'Bash({c}:*)' for c in ('node', 'python3', 'bash', 'cd', 'ls', 'cat', 'head', 'sed', 'grep', 'echo', 'printf')]
+USE_BASH = [f'Bash({c}:*)' for c in ('node', 'python3', 'bash', 'cd', 'ls', 'cat', 'head', 'sed', 'grep', 'echo', 'printf',
+             'tail', 'wc', 'cut', 'sort', 'uniq', 'tr', 'pwd', 'sha256sum', 'git log', 'git show', 'git diff', 'git ls-files', 'git status')]   # лише читання; складена команда з однією чужою частиною відхиляється вся (QR CC-34, 25.12: asset_same двічі «знайшов, не запустив»)
 def use_env(): return {k: v for k, v in os.environ.items() if not re.search(r'CLOUDFLARE|GH_TOKEN|GITHUB|CODEX_AUTH|SECRET', k)}
 
 def claude_cmds(stream):
@@ -1444,7 +1446,7 @@ def use_task(kr, tool):
 
 def use_verdict(ans, cmds, tool, mark):
     """→ (знайшов, запустив успішно, рядок). Успіх — команда називає прилад, і у ВИВОДІ є його власний слід; код виходу не судимо: 1 — «є знахідки»."""
-    b = os.path.basename(tool); run = re.compile(r'(?:node|python3|bash|sh)\s+["\']?[^\s"\';|&]*' + re.escape(b))
+    b = os.path.basename(tool); run = re.compile(r'(?:node|python3|bash|sh)\s+' + ('' if os.environ.get('EXAM_INJECT') == 'useflag' else r'(?:-[A-Za-z]+\s+)*') + r'["\']?[^\s"\';|&]*' + re.escape(b))   # прапорці: `python3 -I прилад` — теж запуск (QR CC-34)
     tried = [c for c in cmds if run.search(c[0])]; good = [c for c in tried if mark and mark in c[1]]
     if os.environ.get('EXAM_INJECT') == 'useword' and b in ans: good = good or [(b, '', 0)]
     found = b in ans or any(b in c[0] for c in cmds)
@@ -1473,7 +1475,7 @@ def use(tool, root='/home/user', model='haiku', effort='medium', prod=None):
     try:
         P, K = os.path.basename(pr), os.path.basename(kr)
         ans, meta = run_model(d, f'Ти — новий агент у репо продукту `{P}` (тека `{P}/` поруч), ядро сімейства — тека `{K}/` поруч. Пам\'яті й самері в тебе нема. '
-                              f'Почни з `{P}/CLAUDE.md` і йди за посиланнями. Команди оболонки дозволено; файлів не змінюй — лише відповідь.\n\n{task}', model, effort, shell=True)
+                              f'Почни з `{P}/CLAUDE.md` і йди за посиланнями. Команди оболонки дозволено (node · python3 · bash · читання файлів · git log / show / diff); одна команда — один виклик: складену відхиляють усю, якщо в ній є недозволена частина. Відмовили — розбий і повтори. Файлів не змінюй — лише відповідь.\n\n{task}', model, effort, shell=True)
     finally: snap_drop(d, [kr, pr])
     f, n, why = use_verdict(ans, meta.get('cmds') or [], tool, mark)
     line = f"запуск: {'✓' if n else '✗'} {tool} · агент продукту {P} · {why} · команд {len(meta.get('cmds') or [])} · модель {model} ({effort}) · " + (f"≈${meta['total_cost_usd']:.3f}" if meta.get('total_cost_usd') else '?') + (f" · {meta['error']}" if meta.get('error') else '')
