@@ -10,6 +10,8 @@
 # pre — PreToolUse (stdin JSON): Write|Edit — file_path у теці замка → deny; Bash — команда пише в теку замка (> · >> · tee · sed -i · cp · mv · rm ·
 #   install · truncate · open(…'w'/'a') · writeFile · git checkout|stash|restore|reset|pull|merge|rebase|apply|am у корені) → deny. Читання (cat, grep,
 #   git diff / log / commit) не блокується: коміт не міняє вмісту, а сторож дерева продукту судить саме вміст. Свідомо — у команді «# run-guard: ok <чому>».
+# Друге (Konst 24.12.2026, Світло УЗ S4: «чому ти не запустив його з рівнем міркування»): `claude -p` без `--model` чи `--effort` → deny. Правило —
+#   MODELS.md П1; без прапорця CLI мовчки бере своє замовчування. Судить лише саму команду: текст у лапках і тіло heredoc — ні. Прилади (*.py, *.sh) дають рівень самі.
 # selftest — зуби (RUN_GUARD_INJECT=1 — замок не бачиться → ✗).
 D="${LENS_RUN_GUARD_DIR:-/tmp/lens-run-guard}"
 case "${1:-}" in
@@ -17,8 +19,31 @@ case "${1:-}" in
     root="$(cd "${2:-.}" && pwd)"; shift 2; mkdir -p "$D"; f="$D/${LENS_RUN_GUARD_PID:-$PPID}"
     printf '%s\n%s\n%s\n' "$root" "$*" "$(date +%H:%M)" > "$f"; echo "$f"; exit 0 ;;
   pre)
+    IN="$(cat)"
+    MODEL="$(printf '%s' "$IN" | INJ="${RUN_GUARD_INJECT:-}" python3 -c '
+import json, os, re, sys
+try: d = json.load(sys.stdin)
+except Exception: sys.exit(0)
+if d.get("tool_name") != "Bash" or os.environ.get("INJ") == "1": sys.exit(0)
+c, sh, tag = (d.get("tool_input") or {}).get("command") or "", [], None
+if "claude" not in c or "run-guard: ok" in c: sys.exit(0)
+for ln in c.split("\n"):
+    if tag is not None:
+        if ln.strip() == tag: tag = None
+        continue
+    sh.append(ln); m = re.search(r"<<-?\s*[\x27\"]?(\w+)[\x27\"]?", ln)
+    if m: tag = m.group(1)
+S = re.sub(r"\"(?:\\.|[^\"\\])*\"|\x27[^\x27]*\x27", "Q", "\n".join(sh).replace("\\\n", " "))
+for part in re.split(r"\|\|?|&&?(?!\d)|;|\n|\(|\)", S):
+    w = part.split()
+    while w and (re.match(r"\w+=", w[0]) or w[0] in ("nohup", "exec", "env", "time", "do", "then") or (w[0] == "timeout" and len(w) > 1)): w = w[2:] if w[0] == "timeout" else w[1:]
+    if not w or not re.search(r"(^|/)claude$", w[0]) or not any(x in ("-p", "--print") for x in w): continue
+    miss = [k for k in ("--model", "--effort") if not any(x == k or x.startswith(k + "=") for x in w)]
+    if miss: print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Запуск іншої моделі без " + " і ".join(miss) + ": CLI мовчки візьме своє замовчування. Назви модель і рівень міркування явно (MODELS.md П1: перевірка, іспит, огляд — не нижче medium) і тим самим рядком у чаті до запуску. Свідомо — «# run-guard: ok <чому>» (Konst 24.12.2026)."}}, ensure_ascii=False)); break
+')"
+    [ -n "$MODEL" ] && { printf '%s\n' "$MODEL"; exit 0; }
     [ -d "$D" ] || exit 0
-    INJ="${RUN_GUARD_INJECT:-}" D="$D" python3 -c '
+    printf '%s' "$IN" | INJ="${RUN_GUARD_INJECT:-}" D="$D" python3 -c '
 import json, os, re, sys
 try: d = json.load(sys.stdin)
 except Exception: sys.exit(0)
@@ -111,6 +136,12 @@ p='docs/D.md'; open(p,'w').write('див. tools/gates_v1.sh; echo x > site/a')
 EOF" 0
     t "Bash: cp -r site /tmp/копія (читання) → можна"   Bash "cp -r site /tmp/site_old" 0
     t "Bash: cd <корінь> && sed -i tools/… з чужого cwd → deny" Bash "cd $R && sed -i s/a/b/ tools/x.py" 1 "$T"
+    t "claude -p без --effort (Світло УЗ S4) → deny"    Bash "cat k.md | timeout 90 claude -p --model claude-haiku-5-5 > /tmp/x.txt" 1
+    t "claude -p без --model → deny"                    Bash "cd /tmp && claude -p 'текст' --effort medium" 1
+    t "claude -p з обома, перенос рядка → можна"        Bash "claude -p --model haiku \\
+  --effort=medium --tools ''" 0
+    t "«claude -p» лише в тексті (grep, коміт) → можна" Bash "grep -n 'claude -p' docs/D.md; git commit -qm \"гачок
+claude -p без рівня\"" 0
     kill $SP 2>/dev/null; wait $SP 2>/dev/null
     t "процес прогону помер → замок геть, правка можна" Edit "$R/site/tools/ae_rules.js" 0
     [ -e "$LENS_RUN_GUARD_DIR/$SP" ] && echo "  ✗ мертвий замок лишився" || { n=$((n+1)); ok=$((ok+1)); echo "  ✓ мертвий замок прибрано"; }
