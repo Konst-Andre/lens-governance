@@ -52,9 +52,9 @@ def work_tree(repo):
     try:
         if os.path.exists(os.path.join(gd, 'index')):
             shutil.copy2(os.path.join(gd, 'index'), tmp)
-            # копія індексу — на 2 с старша: файл наприкінці секунди S, індекс уже в S+1 → git вважає запис свіжим і зміст не звіряє, а час зміни (ctime) у хмарі вимкнено
-            # (/root/.gitconfig: core.trustctime=false, checkstat=minimal). Замір 25.12.2026: 22 втрати на ≈ 8100 проб → 0 на ≈ 8500. Зуб GS_INJECT=racy
-            if os.environ.get('GS_INJECT') != 'racy': m = os.stat(tmp).st_mtime_ns - 2 * 10**9; os.utime(tmp, ns=(m, m))
+            # копія індексу — з 1970-го, тож git звіряє ЗМІСТ кожного файла, не час: файл наприкінці секунди S, індекс уже в S+1 → git вважає запис свіжим і зміст не звіряє, а час зміни (ctime) у хмарі вимкнено
+            # (/root/.gitconfig: core.trustctime=false, checkstat=minimal). Замір 25.12.2026: 22 втрати на ≈ 8100 проб; запас 2 с під навантаженням ревізії ще губив 1 з 40; ціна змісту — QR 0,29 с, ядро 0,06 с. Зуб GS_INJECT=racy
+            if os.environ.get('GS_INJECT') != 'racy': os.utime(tmp, (1, 1))
             # copy2: час індексу — інакше git не звіряє зміст щойно записаного файла (git-scm.com/docs/racy-git; S89: 19 правок зі 150 губилось)
         else: os.remove(tmp)
         env = dict(os.environ, GIT_INDEX_FILE=tmp)

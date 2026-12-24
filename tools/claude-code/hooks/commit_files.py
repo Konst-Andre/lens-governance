@@ -74,6 +74,9 @@
      якісь там інструменти… чи побудували з дірками») — суд у `commitmsg`: додане в CLAUDE.md · профіль · шаблон · rules/ без paths: читає дешева модель
      (`always_judge.py`, ≈ $0.003, 5–10 с): переказ загальнішого файла (п. 11 бачить лише дослівне), історія рішення, лічба, що відстане → ✗ з цитатою.
      Модель недоступна → ⓘ, коміт іде. Свідомо — рядок «щосесійне: лишаю … — чому» у повідомленні коміту.
+  21. ресурс без джерела (ASSET-1, QR CC-34 25.12.2026; Konst: «ти міг би просто зіпсувати мою роботу» — агент стиснув чужі марки й не сказав): нова
+     картинка, шрифт, звук, документ або вшите base64, якого нема ні в HEAD, ні в `tools/asset_sources.json` → рядок від `asset_same.py staged()`;
+     лише в pre-commit (індекс). До дати SHADOW приладу — ⚠, коміт іде (тінь); з неї — ✗. Ліки — одна команда `asset_same.py add` (у рядку).
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -593,6 +596,11 @@ def selftest():
         g('checkout', 'HEAD', '--', 'lens/a.md'); open(d + '/lens/a.md', 'a').write('ок\n'); g('add', 'lens/a.md')
         say(precommit(d) == 0, 'Д2: чиста правка в індексі → тиша')
         open(d + '/notes2.txt', 'w').write('x'); g('add', 'notes2.txt')
+        import base64 as b6
+        os.makedirs(d + '/lens/shots/q', exist_ok=True); open(d + '/lens/shots/q/m.json', 'w').write('{"a":"' + b6.b64encode(os.urandom(400)).decode() + '"}'); subprocess.run(['git', '-C', d, 'add', 'lens/shots/q/m.json'], check=True)
+        os.environ['LENS_ASSET_DAY'] = '2026-12-25'; say(precommit(d) == 0, 'п. 21: ресурс без джерела в тіні → ⚠, коміт іде')
+        os.environ['LENS_ASSET_DAY'] = '2027-01-02'; say(precommit(d) == 1, 'п. 21: після тіні → ✗ (вшите base64 у shots/ теж)')
+        os.environ.pop('LENS_ASSET_DAY'); subprocess.run(['git', '-C', d, 'rm', '-qf', 'lens/shots/q/m.json'], check=True)
         say(precommit(d) == 0, 'Д2: новий файл у корені вже в індексі → тиша (намір судить гачок до команди)')
         g('rm', '-q', '--cached', 'notes2.txt'); os.remove(d + '/notes2.txt'); g('checkout', 'HEAD', '--', 'lens/a.md')
         # REV-7 Д8: commit-msg — трейлер Claude-Session у хмарній сесії
@@ -692,6 +700,15 @@ def precommit(top):
     """git pre-commit: те саме, що check(), але по зібраному індексу — після `git add` і правок тієї ж команди."""
     if os.environ.get('LENS_PRECOMMIT_OFF') == '1': return 0   # свідомий обхід — лише руками, рядком у самері
     bad = check(top, PRE)
+    if os.environ.get('HOOK_INJECT') != '1':   # п. 21
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import asset_same, datetime
+            res = asset_same.staged(top); day = os.environ.get('LENS_ASSET_DAY') or datetime.date.today().isoformat()
+        except Exception as e: res, day = [], ''; print(f'ⓘ п. 21 (ресурс без джерела) не судив: {type(e).__name__}: {e}', file=sys.stderr)
+        if res and day >= asset_same.SHADOW: bad += ['п. 21: ' + x for x in res]
+        elif res:
+            print(f'⚠ п. 21: ресурс без джерела (до {asset_same.SHADOW} лише попереджаю, далі — зупинка коміту):', file=sys.stderr)
+            for x in res[:6]: print('  · ' + x, file=sys.stderr)
     if bad:
         print('✗ коміт зупинено сторожем файлів (git pre-commit, REV-7 Д2 — індекс, не стан до команди):', file=sys.stderr)
         for b in bad[:8]: print('  · ' + b, file=sys.stderr)
