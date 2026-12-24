@@ -33,7 +33,7 @@
  "Lens_validate.py selftest": 6,
  "live_refs.py selftest": 5,
  "memory-guard.sh selftest": 29,
- "plan-web.sh selftest": 74,
+ "plan-web.sh selftest": 80,
  "port_same.py selftest": 9,
  "postcompact_check.py selftest": 16,
  "precompact_guard.sh selftest": 22,
