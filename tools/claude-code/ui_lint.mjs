@@ -900,7 +900,8 @@ if (a[0] === 'selftest') {
     return [(ok ? '✓' : '✗') + ` №46 вади Sol: чужа в сегменті · oklch · зовнішня мова у вкладеній → ✗ ×2 теми, своя вкладена — тиша (${g.map(x => x.where).join(' | ') || '0'})`, !ok]; });
   for (const [k0, html] of Object.entries(DEFECTS)) T.push(async () => { const k = k0.trim();   // пробіл у ключі — другий зразок тієї самої вади
    
-    const hit = (await R(html, 'd' + Object.keys(DEFECTS).indexOf(k), k.trim() === 'наведення' ? 1280 : 390, k.trim() === 'чуже правило' ? '.isl' : '')).some(x => x.kind === k.trim() && x.lvl !== 'ⓘ');
+    const hit = (await R(html, 'd' + Object.keys(DEFECTS).indexOf(k0),   /* k0, не k: зразки однієї вади писали в той самий файл, і паралельний підміняв сторінку між темами (плаваючий ✗, QR CC-33) */
+      k.trim() === 'наведення' ? 1280 : 390, k.trim() === 'чуже правило' ? '.isl' : '')).some(x => x.kind === k.trim() && x.lvl !== 'ⓘ');
     return [(hit ? '✓' : '✗') + ` підкинуто «${k}» → спіймано`, !hit]; });
   // UIL-18 (AE S139): профіль ПК — 1920 зі смугою прокрутки (окремий браузер без --hide-scrollbars; як на Windows); мобільна ширина — тиша
   const BP = await (await pw()).chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
