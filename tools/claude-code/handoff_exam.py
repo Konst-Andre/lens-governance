@@ -91,9 +91,9 @@ def duo_ok():
     if v == 'off' and os.environ.get('EXAM_INJECT') == 'duooff': return codex_ok()   # зуб: як до аудиту S87 №4
     return v == '1' if v in ('0', '1', 'off') else codex_ok()
 
-def duo_down():
-    """Мітка DUO на поточному HEAD каже «недоступна» (збій codex записав прилад)."""
-    w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = DUO
+def duo_down(name=None):
+    """Мітка другої моделі (DUO чи запасної Terra) на поточному HEAD каже «недоступна» (збій codex записав прилад)."""
+    w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = name or DUO
     try: return bool(_meta(open(mark_path(), encoding='utf-8').read().split('\n')).get('unavailable'))
     except OSError: return False
     finally: os.environ['LENS_EXAM_WHO'] = w0 if w0 is not None else ''
@@ -127,7 +127,7 @@ def duo_tail(root, effort, why, code):
     """S86: `run` без --model — після Haiku ще Terra в тому ж раунді. → (додаток виводу, код). Аудит S87 №1: Terra недоступна → код за Haiku."""
     if not duo_ok(): return f'\nⓘ {DUO}: недоступна (нема codex чи входу) — іспит лише Haiku', code
     l0 = gpt_left(); m2 = second(l0); turns(m2); o2, c2 = run(root, m2, effort, why=why); add = f'\n\n═══ {m2} ═══\n' + (f'ⓘ ліміт ChatGPT < {LEFT_MIN} % — {m2} замість {DUO}; вирок — verdict <файл> --model {m2}\n' if m2 != DUO else '') + o2 + left_line(l0)
-    if m2 == DUO and duo_down() and os.environ.get('EXAM_INJECT') != 'duocode': return add + f'\nⓘ {DUO}: недоступна на цьому HEAD — код виходу за Haiku', code
+    if duo_down(m2) and os.environ.get('EXAM_INJECT') != 'duocode': return add + f'\nⓘ {m2}: недоступна на цьому HEAD — код виходу за Haiku', code
     return add, max(code, c2)
 
 def who(model):
@@ -621,6 +621,11 @@ def _run_top(root, model, effort, live, dry, new_round=False, why=''):
             t1 = time.time()
             while time.time() - t1 < wl and not codex_ok(): time.sleep(float(os.environ.get('LENS_EXAM_WAIT_STEP') or 10))
             if not codex_ok(): fin = 'пропущено'; return f'іспит {model}: вхід Codex не зроблено за {int(wl)} с — іспит лише основною моделлю (мітки {model} нема)', 0
+            if os.environ.get('LENS_EXAM_SPARE') and who(model) == DUO and second() != DUO and os.environ.get('EXAM_INJECT') != 'latespare':   # до входу залишок невідомий: `second` на старті бачив [] → Sol (аудит sonnet 25.12)
+                if rid: round_set(rid, model, st='пропущено')
+                sline += f'\nⓘ ліміт ChatGPT < {LEFT_MIN} % — {SPARE} замість {model}; вирок — verdict <файл> --model {SPARE}'
+                model = SPARE; os.environ['LENS_EXAM_WHO'] = who(model); turns(model)   # попередню мітку повертає run()
+                if rid: round_set(rid, model, t=time.time())
             if rid: round_set(rid, model, st='йде')
         try: krows = key_rows(open(os.path.join(subject(rs0), KEY), encoding='utf-8').read())
         except OSError: krows = None
@@ -638,6 +643,7 @@ def _run_top(root, model, effort, live, dry, new_round=False, why=''):
 def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     repo = subject(rs)
     qs = questions(); t0 = time.time()
+    spare = who(model) == SPARE != DUO and second() == SPARE   # Terra зараховується замість Sol лише за нестачі ліміту, не за ручний `--model terra`
     ans, meta = run_model(root, prompt(root, repo, rs, qs, mb), model, effort)
     k = unclear(ans); ok = complete(ans, qs) and not meta.get('is_error')   # EXAM-2 крок 1: помилка моделі — іспит неповний, не ✓
     km = key_misses(ans, krows) if krows else []
@@ -645,7 +651,9 @@ def _run(root, rs, model, effort, sline, krows=None, mb='', rid=None):
     kt = (' · ключ передачі: ' + (f'пропущено {len(km)} — ' + ' · '.join(km[:4]) if km else f'✓ {len(krows)} з {len(krows)}')) if krows else (' · ключа нема (ⓘ — `.claude/handoff_key.md`)' if krows is None else '')
     ax = aside6(ans); at = (' (поза лічбою: ' + ' · '.join(f'{t} {n}' for t, n in ax.items()) + ')') if ax else ''
     line = (f"іспит {heads_short(rs)} · незрозуміло {k}{at}" + kt) if ok and k is not None else 'іспит неповний (модель не дала всі блоки)'
-    rmeta = dict(round=rid, q=qhash(), ans=ahash(ans)) if rid else {}   # крок 5: мітка знає свій раунд і хеш відповіді
+    rmeta = dict(round=rid, q=qhash(), ans=ahash(ans)) if rid else {}
+    if spare: rmeta['spare'] = True
+    # крок 5: мітка знає свій раунд і хеш відповіді
     if who(model) and meta.get('is_error'):   # S86: збій codex — Terra недоступна на цьому HEAD, печатку не блокує (причина — з виводу)
         why_ = ' '.join(str(meta.get('error') or 'код виходу ≠ 0').split())[-120:]
         line = f'іспит {heads_short(rs)} · недоступна: {why_}'; rmeta['unavailable'] = True
@@ -854,12 +862,16 @@ def state(rs):
                     line += f' · {name}: недоступна на цьому HEAD ({er}) — печатка за Haiku'; continue
                 if not o2:
                     os.environ['LENS_EXAM_WHO'] = SPARE
-                    if name != SPARE and _state1(rs)[0]: line += f' · {name}: замість неї {SPARE} (ліміт ChatGPT)'; continue   # її K додає власна мітка
+                    try: sm = _meta(open(mark_path(), encoding='utf-8').read().split('\n')) if name != SPARE else {}
+                    except OSError: sm = {}
+                    if (sm.get('spare') or os.environ.get('EXAM_INJECT') == 'anyspare') and name != SPARE and _state1(rs)[0]:   # її K додає власна мітка
+                        line += f' · {name}: замість неї {SPARE} (ліміт ChatGPT)' + (' — недоступна, печатка за Haiku' if sm.get('unavailable') else ''); continue
                     if duo_ok(): k = None; line += f' · {name}: не складала на цьому HEAD — `handoff_exam.py run` (без --model — удвох)'
                     else: line += f' · ⓘ {name}: недоступна (нема codex чи входу) — лише Haiku'
                     continue
             if o2 and gpt_off(): line += f' · ⓘ {name}: GPT вимкнено — мітка не судиться'; continue   # Sol №6: стара мітка без вироків не тримає печатку
             if not o2: continue
+            if ex and duo_down(name) and os.environ.get('EXAM_INJECT') != 'sparedown': continue   # збій codex — не «незрозуміло None»: печатку не тримає (як Sol, S86)
             k = None if k is None or k2 is None else k + k2
             line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
         if k != 0 and line.startswith('іспит ✓'): line = 'іспит' + line[len('іспит ✓'):]   # друга модель знайшла K > 0 — основна «✓» не каже за обох
@@ -1173,6 +1185,27 @@ def selftest():
     finally:
         g['codex_ok'] = _co; os.environ.pop('LENS_EXAM_WAIT_LOGIN'); os.environ.pop('LENS_EXAM_WAIT_STEP')
     for f in (tp, tp + '.false.jsonl', mark_path()): os.path.exists(f) and os.remove(f)
+    # QR CC-34 · аудит sonnet 25.12: заміна Sol → Terra — вибір після входу · лише за нестачі ліміту · збій Terra печатку не тримає
+    _gl, inj1 = g['gpt_left'], os.environ.pop('EXAM_INJECT', None); DUO = 'sol'; low = [90, 5]; hc_ok = {'v': False}
+    def lim(): return low if hc_ok['v'] else []
+    def okc(): v = hc_ok['v']; hc_ok['v'] = True; return v   # перше питання — входу ще нема, друге — є
+    if inj0 in ('latespare', 'anyspare', 'sparedown'): os.environ['EXAM_INJECT'] = inj0
+    try:
+        os.environ.update(LENS_EXAM_DUO='1', LENS_EXAM_SPARE='1', LENS_EXAM_WAIT_LOGIN='5', LENS_EXAM_WAIT_STEP='0.05'); g['gpt_left'] = lim; g['codex_ok'] = okc
+        run(d, model='haiku'); os.environ['LENS_EXAM_WHO'] = 'sol'; sp = mark_path(); os.environ['LENS_EXAM_WHO'] = ''
+        hc_ok['v'] = False; ol, cl_ = run(d, model='sol')
+        case('аудит 25.12 №1: вхід з’явився після старту, ліміт < 15 % → складає Terra, мітки Sol нема (зуб EXAM_INJECT=latespare)', cl_ == 0 and os.path.exists(tp) and not os.path.exists(sp) and 'terra замість sol' in ol)
+        s1 = state(rs); case('аудит 25.12: Terra за нестачі ліміту — зарахована замість Sol, K — число', 'замість неї terra' in s1[2] and s1[1] is not None)
+        ml = open(tp, encoding='utf-8').read().split('\n') if os.path.exists(tp) else ['', '', '{}', '']; mj = _meta(ml)
+        open(tp, 'w', encoding='utf-8').write('\n'.join([ml[0], 'іспит x · недоступна: ліміт', json.dumps(dict(mj, spare=True, unavailable=True))] + ml[3:]))
+        s2 = state(rs); case('аудит 25.12 №2: Terra замість Sol теж упала — печатка за Haiku, K не None (зуб EXAM_INJECT=sparedown)', s2[1] is not None and 'недоступна, печатка за Haiku' in s2[2])
+        low = [90, 80]; g['codex_ok'] = lambda: True; os.path.exists(tp) and os.remove(tp); run(d, model='terra')
+        s3 = state(rs); case('аудит 25.12 №3: ліміту вдосталь, Terra запущено руками — Sol не замінює (зуб EXAM_INJECT=anyspare)', s3[1] is None and 'не складала' in s3[2])
+    finally:
+        g['gpt_left'], g['codex_ok'], DUO = _gl, _co, 'terra'; os.environ['LENS_EXAM_DUO'] = 'off'
+        for v_ in ('LENS_EXAM_SPARE', 'LENS_EXAM_WAIT_LOGIN', 'LENS_EXAM_WAIT_STEP', 'EXAM_INJECT'): os.environ.pop(v_, None)
+        if inj1 is not None: os.environ['EXAM_INJECT'] = inj1
+    for f in (tp, tp + '.false.jsonl', mark_path(), round_path()): os.path.exists(f) and os.remove(f)
     # знімок HEAD (S56): незакомічене не бачить; прибирання; dry-run; вирок після нового коміту — на коміті мітки
     open(os.path.join(r, 'dirty.md'), 'w').write('НЕЗАКОМІЧЕНЕ')
     open(stub, 'w').write(f"import sys,os,json\nopen({seen!r},'w').write(os.getcwd()+'\\n'+str(os.path.exists('Prod/dirty.md'))+'\\n'+str(os.path.exists('Prod/h')))\n"
@@ -1471,6 +1504,7 @@ if __name__ == '__main__':
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
         why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
         l0 = gpt_left() if who(model) and '--dry-run' not in a else []; asked = model
+        if '--spare' in a: os.environ['LENS_EXAM_SPARE'] = '1'   # для вибору після очікування входу (_run_top)
         if '--spare' in a and who(model) == DUO: model = second(l0); print(f'ⓘ ліміт ChatGPT < {LEFT_MIN} % — {model} замість {DUO}; вирок — verdict <файл> --model {model}' if model != asked else '', end='\n' if model != asked else '')
         turns(model)
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (os.environ.get('LENS_EXAM_TURNS'), model, asked, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
