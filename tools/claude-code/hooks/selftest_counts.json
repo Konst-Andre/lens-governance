@@ -52,7 +52,7 @@
  "route_check.py selftest": 23,
  "route_page.py selftest": 7,
  "rules-guard.py selftest": 24,
- "run-guard.sh selftest": 16,
+ "run-guard.sh selftest": 20,
  "secret-guard.sh selftest": 13,
  "shots_check.py selftest": 16,
  "shots_same.py selftest": 3,
