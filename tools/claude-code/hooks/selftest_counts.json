@@ -57,7 +57,7 @@
  "shots_check.py selftest": 22,
  "shots_same.py selftest": 3,
  "signs.py selftest": 14,
- "start_facts.py selftest": 44,
+ "start_facts.py selftest": 45,
  "syn_selftest.py selftest": 11,
  "ui-guard.sh selftest": 50,
  "text_noise.mjs selftest": 27,

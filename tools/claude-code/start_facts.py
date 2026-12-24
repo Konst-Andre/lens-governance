@@ -33,7 +33,8 @@ BRANCH = re.compile(r'Гілка харнеса — `([^`]+)`')
 SID = re.compile(r'`session_(\w+)`')
 RULE = 'правило «гілка розійшлась / брудне» — tools/claude-code/CLAUDE_CODE.md рядок start_facts.py'   # №10: один дім правила дій
 EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
-EXAM2 = ('sol', '≈ $0,44 · ≈ 11 кредитів Codex, 243–248 с (заміри 24.12; проба замість terra — `EXAM-4`)')   # друга модель іспиту (S82), коли є codex і вхід
+_DUO = re.search(r"(?m)^DUO = .*'(\w+)'", (Path(__file__).parent / 'handoff_exam.py').read_text(encoding='utf-8')).group(1)   # один перемикач — DUO в handoff_exam.py
+EXAM2 = (os.environ.get('LENS_EXAM_SECOND') or _DUO, {'sol': '≈ $0,36–0,44 · 9–11 кредитів Codex, ≈ 1 % тижня ChatGPT, 202–248 с (заміри 24.12; проба — `EXAM-4`)', 'terra': '≈ $0,08 · ≈ 2 кредити Codex, 86–89 с (заміри S82)'}.get(_DUO, ''))   # друга модель іспиту (S82), коли є codex і вхід
 
 def codex_ok():
     try:
@@ -198,6 +199,7 @@ def sweep_branches(repo, skip=(), on_main=False):
         if sha in (head, main):
             continue
         if keep and (on_main or anc(sha, head)) and any(anc(sha, k) for k in keep):
+            if os.environ.get('START_INJECT') != 'alive' and hc.branch_alive(str(repo), h, sha, main): continue   # аудит sonnet 24.12: старт радив прибрати живу гілку паралельної сесії
             gone.append((h, sha))
         else:
             stray.append((h, git(repo, 'rev-list', '--count', f'{main if on_main else head}..{sha}').stdout.strip() or '?'))
@@ -371,6 +373,7 @@ def selftest():
         ok, bad = (ok + 1, bad) if cond else (ok, bad + 1); print(('✓ ' if cond else '✗ ') + name)
     def sh(d, *c): subprocess.run(c, cwd=d, check=True, capture_output=True)
     keep = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID')
+    os.environ['GIT_COMMITTER_DATE'] = '2026-11-01T10:00:00Z'   # гілки фікстур — старі (branch_alive); жива — свій кейс
     xv = os.environ.get('XREVIEW_VERSIONS'); os.environ['XREVIEW_VERSIONS'] = os.path.join(tempfile.gettempdir(), 'lens-nema.json')   # S89: справжній вимикач GPT тестів не міняє
     with tempfile.TemporaryDirectory() as td:
         orig = Path(td, 'origin.git'); sh(td, 'git', 'init', '-q', '--bare', str(orig))
@@ -484,10 +487,14 @@ def selftest():
                 sh(k, 'git', 'init', '-q', '-b', 'main'); sh(k, 'git', 'config', 'user.email', 't@t'); sh(k, 'git', 'config', 'user.name', 't')
                 sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k\n\nClaude-Session: https://claude.ai/code/session_OLD')
                 ok_ = Path(tdb, 'k.git'); sh(tdb, 'git', 'init', '-q', '--bare', str(ok_)); sh(k, 'git', 'remote', 'add', 'origin', str(ok_))
-                sh(k, 'git', 'push', '-q', 'origin', 'main:claude/k-old'); (k / 'k2.txt').write_text('2'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k2')
+                sh(k, 'git', 'push', '-q', 'origin', 'main:claude/k-old')
+                os.environ['GIT_COMMITTER_DATE'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()); (k / 'k1.txt').write_text('1'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k1')
+                sh(k, 'git', 'push', '-q', 'origin', 'main:claude/k-live'); os.environ['GIT_COMMITTER_DATE'] = '2026-11-01T10:00:00Z'
+                (k / 'k2.txt').write_text('2'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k2')
                 sh(k, 'git', 'push', '-q', 'origin', 'main')
                 out = start(Path(tdb, 'root2'), launch=False)
                 t('ядро (а): сесія ядра — «нове самері ядра» у sessions/Lens_gov/, без S<N>', any('сесія ядра — нове самері' in l and 'sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_' in l for l in out))
+                t('QR CC-34 гілки: влита, але молодша за 2 доби (жива паралельна сесія) — не радимо прибрати (зуб START_INJECT=alive)', not any('`claude/k-live`' in l for l in out))
                 t('S85 гілки ядра: предок origin/main — ⓘ з командою конектора', any(l.startswith('ⓘ') and 'origin/main' in l and '`claude/k-old`' in l and 'gh_branch' in l for l in out))
                 a = Path(tdb, 'root2', 'AE'); (a / 'docs' / 'summary').mkdir(parents=True); (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').write_text('# AE\n')
                 sh(a, 'git', 'init', '-q', '-b', 'main'); sh(a, 'git', 'config', 'user.email', 't@t'); sh(a, 'git', 'config', 'user.name', 't')
