@@ -35,7 +35,7 @@ HERE = os.environ['PG_SELF']
 CLAIM = re.compile(r"(?<![«\"„])(?<!не )(?<!не\s\s)можна\s+(?:робити\s+|запускати\s+)?/compact", re.I)   # у лапках — цитата правила, не заява (хибне S146, хід 11: стартове цитувало сторож)
 MISS = re.compile(r"пропуск Konst", re.I)
 OPEN = re.compile(r"(?<!«)НЕ ЗРОБЛЕНО:")   # мітка — з двокрапкою; згадка правила «НЕ ЗРОБЛЕНО» в лапках — не обіцянка (хибне S146, хід 9)
-HASH = re.compile(r"`([0-9a-f]{7,40})`")
+HASH = re.compile(r"`(?:[A-Za-z][\w-]*[@:])?([0-9a-f]{7,40})`")   # і `Репо@sha` · `Репо:sha` — чинна адреса ядра (хибне QR CC-34, 24.12: виправлене читалось як незроблене)
 TEETH = re.compile(r"зуб|selftest|--inject|INJECT|чек-лист", re.I)
 SAID = re.compile(r"не зроблено", re.I)
 env = lambda k, d: os.environ.get(k) or d
@@ -669,6 +669,8 @@ def selftest():
     case('новий з хешем, якого нема в git → block', lambda: row('| 14.11 | **пропуск Konst** — `deadbee` selftest |\n'), 'ок', True)
     case('новий з хешем, що є, без зуба → block', lambda: row(f'| 14.11 | **пропуск Konst** — виправлено `{fix}` |\n'), 'ок', True)
     case('новий з хешем, що є, і зубом → тиша', lambda: row(f'| 14.11 | **пропуск Konst** — виправлено `{fix}`, selftest 5/5 |\n'), 'ок', False)
+    case('QR CC-34: виправлено `Репо@sha` і зуб → тиша (була хибна зупинка)', lambda: row(f'| 24.12 | **пропуск Konst** — виправлено `QR-Lens@{fix}`: `--inject` ✗ |\n'), 'ок', False)
+    case('`Репо@sha`, якого нема в git → block', lambda: row('| 24.12 | **пропуск Konst** — виправлено `QR-Lens@deadbee`, selftest |\n'), 'ок', True)
     case('новий «НЕ ЗРОБЛЕНО», звіт мовчить → block', lambda: row('| 14.11 | **пропуск Konst** — НЕ ЗРОБЛЕНО: чому · коли |\n'), 'Готово.', True)
     case('новий «НЕ ЗРОБЛЕНО», звіт каже «не зроблено» → тиша', lambda: row('| 14.11 | **пропуск Konst** — НЕ ЗРОБЛЕНО: чому · коли |\n'), 'Що ти побачиш: …\nне зроблено: центр — наступний хід', False)
     case('«не зроблено» лише в кінці довгого звіту → block', lambda: row('| 14.11 | **пропуск Konst** — НЕ ЗРОБЛЕНО: x |\n'), 'а' * 1600 + ' не зроблено', True)
