@@ -30,7 +30,12 @@ YES = re.compile(r"(?<![\w'’])(приймаю|прийнято|беремо|з
 ASIS = re.compile(r"(?<![\w'’])(як є|дослівно|без підсилення)(?![\w'’])", re.I)
 NOIDEA = re.compile(r"(?<![\w'’])(не треба|не потрібн\w*|не варто|хай (?:за)?лиш\w*|відкида\w*|не приймаю|не беремо)(?![\w'’])", re.I)   # SYN-1 звірка 09.12: голе «Так» + відмова / питання про 💡 — не прийняття (хибні 06.12 S63 · 07.12 PRO15-1 ×4)
 QNOIDEA = re.compile(r"(?<![\w'’])(?:за)?питання(?![\w'’])[^\n]*\?|(?<![\w'’])чи\s[^?\n]{0,80}(?:пропозиц\w*|💡|записан\w*)[^?\n]*\?", re.I)   # питання — лише з «?» (аудит sonnet 09.12: «Питання по Д3 — потім» — не відмова)
-SERVICE = re.compile(r"\s*(Stop hook feedback|<system-reminder>|<command-|<local-command|<task-notification>|\[SYSTEM NOTIFICATION)")   # EquipLens S68 (09.12.2026, хибне): сповіщення фонової задачі — не слово Konst («ICON-1» з виводу env_check дав нагадування про іконку)
+SERVICE = re.compile(r"\s*(Stop hook feedback|<system-reminder>|<command-|<local-command|<task-notification>|\[SYSTEM NOTIFICATION|<agent-message|Another Claude session sent)")   # EquipLens S68 (09.12.2026, хибне): сповіщення фонової задачі — не слово Konst («ICON-1» з виводу env_check дав нагадування про іконку)
+REMIND = re.compile(r"</?system-reminder[^>]*>")
+def service(txt):
+    """Не слово Konst: службове або звіт субагента, хай і загорнутий у <system-reminder id=…> (хибне ×3, Світло УЗ S4, 24.12.2026)."""
+    rest = re.sub(r"<system-reminder[^>]*>.*?</system-reminder[^>]*>", "", txt, flags=re.S)
+    return not REMIND.sub("", rest).strip() or bool(SERVICE.match(REMIND.sub("", rest)))
 
 def last_report(path, tail=4_000_000):
     """Текст останньої відповіді агента (між двома повідомленнями людини) — з хвоста розмови: журнал може мати 10+ МБ."""
@@ -44,7 +49,7 @@ def last_report(path, tail=4_000_000):
         except Exception: continue
         m = e.get('message') or {}; role = m.get('role') or e.get('type'); c = m.get('content')
         txt = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text') if isinstance(c, list) else ''
-        if role == 'user' and txt and not e.get('isMeta') and not SERVICE.match(txt):   # відгук гачка Stop — не межа звіту (S145: різав звіт з 💡 навпіл)
+        if role == 'user' and txt and not e.get('isMeta') and not service(txt):   # відгук гачка Stop — не межа звіту (S145: різав звіт з 💡 навпіл)
             if cur: last = '\n'.join(cur); cur = []
         elif role == 'assistant' and isinstance(c, list):
             cur += [x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text']
@@ -62,7 +67,7 @@ def turn(path, tail=4_000_000):
         except Exception: continue
         m = e.get('message') or {}; role = m.get('role') or e.get('type'); c = m.get('content')
         txt = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text') if isinstance(c, list) else ''
-        if role == 'user' and txt and not e.get('isMeta') and not SERVICE.match(txt): prompt, prev, cur = txt, '\n'.join(cur), []
+        if role == 'user' and txt and not e.get('isMeta') and not service(txt): prompt, prev, cur = txt, '\n'.join(cur), []
         elif role == 'assistant' and isinstance(c, list): cur += [x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text']
     return prompt, prev
 
@@ -89,7 +94,7 @@ LIKE = re.compile(r"(?<![\w'’])(подобається|кайф\w*|супер|
 UIW = re.compile(r"(?<![\w'’])(щит\w*|шіт\w*|екран\w*|кнопк\w*|картк\w*|плитк\w*|анімац\w*|іконк\w*|вигляд\w*)(?![\w'’])", re.I)
 def like(p, r):
     """Konst хвалить крок з інтерфейсом (не 💡) → одне питання про рецепт. «не подобається» і похвала процесу («мерч зробив») — тиша."""
-    if os.environ.get('KM_INJECT') == 'nolike' or SERVICE.match(p) or CUE.search(p): return None
+    if os.environ.get('KM_INJECT') == 'nolike' or service(p) or CUE.search(p): return None
     m = LIKE.search(p)
     if not m or re.search(r"(?<![\w'’])не\s+$", p[:m.start()], re.I) or not UIW.search(p) or not UIW.search(r or ''): return None
     return "Konst прийняв вигляд — " + RCP
@@ -153,7 +158,7 @@ ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|app
 
 def word(d):
     p = d.get('prompt') or ''
-    if SERVICE.match(p): return None
+    if service(p): return None
     md = os.environ.get('LENS_MARK_DIR', '/tmp'); sid = re.sub(r'\W', '', str(d.get('session_id') or 'x'))[:40]
     out = []
     for key, rx, msg in WORDS:
@@ -246,6 +251,8 @@ def selftest():
           ('слово: «значки табів після політу двоять» → тиша (елемент UI, хибне S63)', {'session_id': 'w4', 'prompt': 'значки табів після політу починають двоїти'}, False),
           ('слово: «значок застосунку з табами» → нагадування (є слово застосунку)', {'session_id': 'w5', 'prompt': 'значок застосунку як у табів'}, True),
           ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False),
+          ('слово: звіт субагента в <system-reminder id=…> з «ICON-1» → тиша (хибне Світло УЗ S4)', {'session_id': 'w6c', 'prompt': '<system-reminder>\n<tools-used>Grep</tools-used>\n</system-reminder>\n<system-reminder id="a6">\nAnother Claude session sent a message while you were working:\n<agent-message from="a1">ICON-1: незрозуміло, чого бракує</agent-message>\n</system-reminder id="a6">'}, False),
+          ('слово: службова вставка, а тоді слово Konst з «ICON-1» → нагадування', {'session_id': 'w6d', 'prompt': '<system-reminder>\nдата\n</system-reminder>\nподивись, що з іконкою ICON-1'}, True),
           ('слово: сповіщення з шапкою «[SYSTEM NOTIFICATION» і «незрозуміло» в команді → тиша (хибне QR CC-28)', {'session_id': 'w6b', 'prompt': '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event\n<task-notification>\n<summary>grep незрозуміло</summary>'}, False)]
     wc += [('прогрів: «прогрій на 6» → нагадування про правило', {'session_id': 'w7', 'prompt': 'прогрій на 6'}, True),
            ('прогрів: «розігрій вікно на ранок» → нагадування', {'session_id': 'w8', 'prompt': 'розігрій вікно на ранок'}, True),
