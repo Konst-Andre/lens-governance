@@ -128,6 +128,7 @@ CITE = re.compile(r"«[^«»\n]{0,300}»")   # крок іспиту без ла
 
 def run(d):
     p = d.get('prompt') or ''
+    if service(p) and os.environ.get('KM_INJECT') != 'svc': return None   # «не те» в команді фонової задачі — не слово Konst (хибне QR CC-34, 25.12.2026; word і yes це вже мали)
     if START.search(p) and os.environ.get('KM_INJECT') != 'start': p = CITE.sub('«»', p)
     p = STEP.sub('', TERM.sub('«»', NAME.sub('«»', p)))
     hits = sorted({m.group(1).lower() for m in CUE.finditer(p)
@@ -172,6 +173,7 @@ def word(d):
 def selftest():
     cases = [('«капсула прилипла до краю» → нагадування', 'подивись, капсула прилипла до краю картки', True),
              ('«знову технічний текст» → нагадування', 'знову технічний текст у кнопці', True),
+             ('сповіщення фонової задачі з «не те» в команді → тиша (хибне QR CC-34; зуб KM_INJECT=svc)', '[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n<summary>rep("не те саме — ✗")</summary>', False),
              ('похвала → тиша', 'Адмінку оновив, працює кайф, дякую', False),
              ('звичайне доручення → тиша', 'роби 2.2, делегую', False),
              ('«не видно» навіть з похвалою, але дві вказівки → нагадування', 'супер, але іконку не видно і текст обрізаний', True),

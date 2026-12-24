@@ -34,6 +34,14 @@ X"; do
     got=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"selftest%s" % sys.argv[2],"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$cmd" "$n$$" | bash "$0" stand | grep -c 'Пункти: 1)')
     [ "$got" = "$want" ] && ok=$((ok+1)) || echo "✗ видача: «$cmd» → $got, очікував $want"
   done
+  # коміт: білд перенесено в archive/ без зміни → тиша; новий .html → нагадування (зуб RR_INJECT=arch)
+  ar=$(mktemp -d); G="git -C $ar -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null"; git -C "$ar" init -q; mkdir -p "$ar/archive"; seq 1 60 > "$ar/b67.html"; $G add -A; $G commit -qm x
+  for c in "0|$G mv b67.html archive/b67.html" "1|cp $ar/archive/b67.html $ar/b68.html"; do
+    n=$((n+1)); want="${c%%|*}"; ${c#*|}; $G add -A; $G commit -qm "y$n"
+    got=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"selftest%s" % sys.argv[2],"cwd":sys.argv[3],"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "cd $ar && git commit -m x" "$n$$" "$ar" | bash "$0" post | grep -c 'без позначки огляду')
+    [ "$got" = "$want" ] && ok=$((ok+1)) || echo "✗ коміт: «$c» → $got, очікував $want"
+  done
+  rm -rf "$ar"
   rm -rf "$sb" "$ot" "$td"; rm -f "$junk"
   echo "review-remind selftest: $ok/$n"; [ "$ok" = "$n" ]; exit
 fi
@@ -66,8 +74,9 @@ if mode == "post":
         if os.path.exists(mark): continue
         # видалення в shots/ (прийнята примірка прибирається, SHOTS.md) — не UI-правка, як і у воротах ui-review-gate (хибне AE S95: 12 файлів fit_*.css);
         # статус розбирається в коді з --name-status (практика libcamera checkstyle), не --diff-filter
-        ui = [l.split("\t")[-1] for l in g("show", "--name-status", "--format=", sha).splitlines()
-              if "\t" in l and re.search(r"\.(html?|css)$", l, re.I) and not (l.startswith("D\t") and re.search(r"(^|/)shots/", l.split("\t")[-1]))]
+        ui = [l.split("\t")[-1] for l in g("show", "-M", "--name-status", "--format=", sha).splitlines()
+              if "\t" in l and re.search(r"\.(html?|css)$", l, re.I) and not (l.startswith("D\t") and re.search(r"(^|/)shots/", l.split("\t")[-1]))
+              and not (l.startswith("R100\t") and re.search(r"(^|/)archive/", l.split("\t")[-1]) and os.environ.get("RR_INJECT") != "arch")]   # старий білд в архів байт у байт — як archived() воріт (хибне QR CC-34, 25.12.2026)
         if not ui: continue
         open(mark, "w").close()
         import glob

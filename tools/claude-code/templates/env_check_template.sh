@@ -73,6 +73,8 @@ if [ -f "$CC/doc_prune.py" ]; then python3 "$CC/doc_prune.py" . --dry ${ENV_INJE
 # примірка — тека <документація>/shots/ (lens-governance:tools/claude-code/SHOTS.md): ✗ знімок без рядка · жива без знімків · файли після «прийнято»; ⚠ вік, вага, без накладки.
 # Теки нема — рядок «теки shots/ нема» (продукт без UI-рішень наперед — так і є).
 if [ -f "$CC/shots_check.py" ]; then python3 "$CC/shots_check.py" . || fail=1; else echo "примірка: — (ядра поруч нема: $K)"; fi
+# перенесені ресурси (ASSET-1): копія ⟂ файл із коміту джерела; списку tools/asset_sources.json нема — ⓘ
+if [ -f "$CC/asset_same.py" ]; then as=$(python3 "$CC/asset_same.py" check . 2>&1) || fail=1; printf '%s\n' "$as" | grep '^✗' | head -4; printf '%s\n' "$as" | tail -1; fi
 # версія застосунку B · rev (VER-1, lens-governance:tools/claude-code/VERSIONS.md) — лише репо з інтерфейсом; параметри свого продукту:
 #   --code <файл коду застосунку> --re '<мітка: група B, група rev>' [--name '<шлях файлу білда з групою B>']
 # if [ -f "$CC/version_check.py" ]; then python3 "$CC/version_check.py" . --code <файл> --re '<регулярка>' ${ENV_INJECT:+--inject} || fail=1; else echo "версія: — (ядра поруч нема: $K)"; fi
