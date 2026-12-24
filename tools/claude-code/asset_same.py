@@ -118,6 +118,7 @@ def judge(top, it):
     if it.get('made'):
         return ('✓', f'{f}: зроблено тут — {it["made"][:80]}') if any(True for _ in files(top, f)) else ('✗', f'{f}: файла нема, а рядок у списку є')
     if mine is None: return '✗', f'{f}: файла нема, а рядок у списку є'
+    if INJ() == 'env': return '✗', f'{f}: зуб env — рядок навмисно червоний'
     kind = it.get('kind', 'bytes'); repo, _, path = it['from'].partition(':'); d = it.get('derived')
     src_top = source(top, repo); src = None
     if src_top:
