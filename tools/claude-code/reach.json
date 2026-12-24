@@ -78,6 +78,30 @@
   "seal": false,
   "tools": []
  },
+ "equiplens": {
+  "auto": true,
+  "date": "24.12.2026",
+  "frame": true,
+  "seal": true,
+  "tools": [
+   "Lens_validate.py",
+   "audit_class.py",
+   "cf_budget.sh",
+   "core_sync.py",
+   "deadlines.py",
+   "doc_health.py",
+   "doc_prune.py",
+   "gate_stamp.py",
+   "port_same.py",
+   "profile_check.sh",
+   "pwa_icon.py",
+   "route_check.py",
+   "shots_check.py",
+   "version_check.py",
+   "warn_owner.py",
+   "webkit_ensure.sh"
+  ]
+ },
  "qr-lens": {
   "auto": true,
   "date": "23.12.2026",
