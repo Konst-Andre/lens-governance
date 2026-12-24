@@ -122,7 +122,7 @@
  },
  "svitlo-uz": {
   "auto": true,
-  "date": "22.12.2026",
+  "date": "24.12.2026",
   "frame": true,
   "seal": true,
   "tools": [
@@ -135,7 +135,8 @@
    "profile_check.sh",
    "route_check.py",
    "shots_check.py",
-   "warn_owner.py"
+   "warn_owner.py",
+   "xray.js"
   ]
  }
 }
