@@ -89,13 +89,44 @@ EOF" "копія сайту в /tmp через змінну теки → тиш�
   tb 1 "echo '<b>x</b>' > site/index.html" "пошук є, кукбука нема → стоп"
   echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"grep -n щит kernel/cookbook/Lens_cookbook_INDEX.md\"}}" | bash "$0" mark
   tb 1 "echo '<b>x</b>' > site/index.html" "лише індекс, рецепта не відкрито → стоп (RECIPE-1 крок 2)"
-  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"sed -n 864,889p kernel/cookbook/Lens_iOS_cookbook_3_material.md\"}}" | bash "$0" mark
-  tb 0 "echo '<b>x</b>' > site/index.html" "прочитано том кукбуку (не індекс) → тиша (дубль AE S95)"
-  rm -f "/tmp/lens-ui-$S"; G='f=$(grep -l A18 kernel/cookbook/Lens*cookbook_[1-5]*.md); sed -n 1,9p \"$f\"'
-  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$G\"},\"tool_response\":{\"stdout\":\"нічого\"}}" | bash "$0" mark
-  tb 1 "echo '<b>x</b>' > site/index.html" "том маскою, рецепта у виводі нема → стоп (зуби S6)"
-  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$G\"},\"tool_response\":{\"stdout\":\"## A18. Bottom sheet\"}}" | bash "$0" mark
-  tb 0 "echo '<b>x</b>' > site/index.html" "том маскою, рецепт у виводі → тиша (хибне svitlo-uz S6)"
+  # mk <команда> <вивід-команда>: справжній вивід іде в tool_response — судимо текст рецепта, не назву файла (svitlo-uz S6)
+  CB="$(cd "$(dirname "$0")/../../.." && pwd)/kernel/cookbook"
+  mk() { rm -f "/tmp/lens-ui-$S"; bash -c "$2" 2>/dev/null | python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]},"tool_response":{"stdout":sys.stdin.read()}}))' "$S" "$1" | bash "$0" mark; }
+  A18="sed -n '/^## A18\\./,/^## A19\\./p' $CB/Lens_iOS_cookbook_2_navigation.md"
+  mk "$A18" "$A18"
+  tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано за назвою тома → тиша (дубль AE S95)"
+  mk "f=\$(grep -l A18 kernel/cookbook/Lens*.md); sed -n 1,9p \"\$f\"" "$A18"
+  tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано маскою чи змінною → тиша (хибне svitlo-uz S6)"
+  mk "git add kernel/cookbook/Lens_iOS_cookbook_2_navigation.md" "true"
+  tb 1 "echo '<b>x</b>' > site/index.html" "том лише названо (git add) → стоп (зуби S6)"
+  mk "grep -h '^## ' kernel/cookbook/Lens*cookbook_[1-5]*.md" "grep -h '^## ' $CB/Lens*cookbook_[1-5]*.md"
+  tb 1 "echo '<b>x</b>' > site/index.html" "самі заголовки рецептів → стоп (зуби S6)"
+  mk "grep -n Safari kernel/cookbook/Lens_iOS_cookbook_*.md" "grep -n Safari $CB/Lens_iOS_cookbook_*.md"
+  tb 1 "echo '<b>x</b>' > site/index.html" "греп слова по томах → стоп (проба Sonnet)"
+  mk "cat docs/index.html" "$A18"
+  tb 1 "echo '<b>x</b>' > site/index.html" "той самий код у файлі продукту → стоп (проба Sonnet)"
+  mk "cat kernel/cookbook/Lens_iOS_cookbook_1_platform.md" "cat $CB/Lens_iOS_cookbook_1_platform.md | tail -c +2000 | sed 1,9d | (printf '%2000s\n' x; cat)"
+  tb 1 "echo '<b>x</b>' > site/index.html" "том цілком: агент бачить лише початок → стоп"
+  mk "sed -n 540,570p kernel/cookbook/Lens_iOS_cookbook_1_platform.md | cut -c1-80" "sed -n 540,570p $CB/Lens_iOS_cookbook_1_platform.md | cut -c1-80"
+  tb 0 "echo '<b>x</b>' > site/index.html" "середина рецепта, рядки обрізано → тиша (проба Sonnet)"
+  rm -f "/tmp/lens-ui-$S"; bash -c "$A18" | python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"agent_id":"a1","tool_name":"Bash","tool_input":{"command":"sed -n 1,9p cookbook/x"},"tool_response":{"stdout":sys.stdin.read()}}))' "$S" | bash "$0" mark
+  tb 1 "echo '<b>x</b>' > site/index.html" "рецепт прочитав субагент, не я → стоп (проба Sonnet)"; rm -f "/tmp/lens-ui-$S-agent-a1"
+  mk "head -16 kernel/cookbook/Lens_iOS_cookbook_2_navigation.md" "head -16 $CB/Lens_iOS_cookbook_2_navigation.md"
+  tb 1 "echo '<b>x</b>' > site/index.html" "вступ тому, рецепта ще нема → стоп (Sol №1)"
+  mk "sed -n 80,109p kernel/cookbook/Lens_cookbook_delta_running.md" "sed -n 80,109p $CB/Lens_cookbook_delta_running.md"
+  tb 0 "echo '<b>x</b>' > site/index.html" "рецепт із лотка → тиша (Sol №3)"
+  rd() { rm -f "/tmp/lens-ui-$S"; bash -c "$A18" | python3 -c 'import json,sys; t=sys.stdin.read(); g=sys.argv[2]=="Grep"; print(json.dumps({"session_id":sys.argv[1],"tool_name":sys.argv[2],"tool_input":{"path":"cookbook/x","-A":20} if g else {"file_path":"cookbook/x"},"tool_response":{"content":t} if g else {"file":{"content":t}}}))' "$S" "$1" | bash "$0" mark; }
+  rd Read; tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано через Read → тиша (Sol №10)"
+  rd Grep; tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано через Grep з контекстом → тиша (Sol №10)"
+  mk "cat kernel/cookbook/Lens_cookbook_INDEX.md" "cat $CB/Lens_cookbook_INDEX.md"
+  tb 1 "echo '<b>x</b>' > site/index.html" "увесь індекс прочитано, рецепта ні → стоп (зуби S6)"
+  rm -f "/tmp/lens-ui-$S"
+  tb 1 "python3 -c \"from pathlib import Path; t = Path('site/index.html'); t.write_text('x')\"" "запис через змінну Path → стоп (Sol №8)"
+  tb 0 "cp site/style.css style.bak" "копія .css в інший файл → тиша (Sol №9)"
+  mk "$A18" "$A18"; rm -f "/tmp/lens-ui-$S-step"
+  tb 1 "echo 'a{}' > site/style.css" ".css на новому кроці без пошуку → стоп (Sol №6)"
+  echo "{\"session_id\":\"$S\",\"tool_name\":\"WebSearch\",\"tool_input\":{\"query\":\"q\"},\"tool_response\":{\"results\":[]}}" | bash "$0" mark
+  tb 1 "echo 'a{}' > site/style.css" "пошук без жодного джерела → стоп (Sol №5)"
   rm -f "/tmp/lens-ui-$S" "/tmp/lens-ui-$S-web" "/tmp/lens-ui-$S-step"
   tb 0 "python3 - <<X
 repo=open('worker/ae-proxy.js',encoding='utf-8').read()
@@ -126,6 +157,7 @@ mode = sys.argv[1]
 d = json.load(sys.stdin)
 sid = re.sub(r"[^A-Za-z0-9_-]", "", str(d.get("session_id") or "nosession"))
 mark = f"/tmp/lens-ui-{sid}"
+recipe = mark + ("-agent-" + re.sub(r"[^A-Za-z0-9_-]", "", str(d["agent_id"])) if d.get("agent_id") else "")   # субагент має той самий session_id, але свій контекст: його читання — не моє
 ti = d.get("tool_input") or {}
 tool = d.get("tool_name", "")
 raw = json.dumps(ti, ensure_ascii=False)
@@ -156,14 +188,51 @@ def segs(cmd):
             p = os.path.expanduser(m.group(1).strip("\"\x27")); cur = os.path.normpath(p if os.path.isabs(p) else os.path.join(cur, p)); continue
         res.append((re.sub(DEVNULL, "", s), cur))
     return res
+def byvar(cmd):   # шлях у змінній: t = Path(\x27a.html\x27); t.write_text(…) · f = \x27a.html\x27; open(f, \x27w\x27) (Sol №8)
+    return [(x, cur) for g, cur in segs(cmd) for v, x in re.findall(r"\b(\w+)\s*=\s*(?:[\w.]*Path\(\s*)?[\x27\x22]([^\x27\x22\n]+\.\w+)[\x27\x22]", g)
+            if re.search(r"\b" + v + r"\.write_(?:text|bytes)\(|\bopen\(\s*" + v + r"\s*,\s*(?:mode\s*=\s*)?[\x27\x22][wax]", cmd)]
 def absp(x, cur): x = os.path.expanduser(x); return os.path.normpath(x if os.path.isabs(x) else os.path.join(cur, x))
 def tmp(x, cur): return absp(x, cur).startswith("/tmp/")   # робочі файли (scratchpad теж під /tmp) — не код репо
+def reads(cmd):   # чи є в команді читач файла: grep без контексту, git, ls, wc показують уламки, не рецепт (проба Sonnet 24.12: 20 грепів з 20 відкривали ворота)
+    for seg in re.split(r"&&|\|\||;|\n", cmd):
+        w = re.sub(r"^\s*(?:(?:do|then|else|time|[({])\s+|[A-Za-z_]\w*=(?:\x22[^\x22]*\x22|\x27[^\x27]*\x27|[^\s\x22\x27$]*)\s+)*", "", seg).split("|")[0]
+        if re.match(r"(?:cat|sed|awk|head|tail|nl|bat|less|cut|fold|python3?|node|perl)\b", w): return True
+        if re.match(r"(?:grep|egrep|rg)\b", w) and re.search(r"\s-[a-zA-Z]*[ABC]\s*\d|--context|--after|--before", w): return True
+    return False
+def recipe_read(resp):
+    def texts(x):
+        if isinstance(x, str): yield x
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("stdout", "content", "text", "file", "output"): yield from texts(v)   # лише те, що бачить агент, не службові поля
+        elif isinstance(x, list):
+            for v in x: yield from texts(v)
+    if "cookbook" not in raw: return False   # HTML продукту має той самий код, що й рецепт, — це не читання рецепта
+    if tool == "Bash" and not reads(str(ti.get("command", ""))): return False
+    if tool == "Grep" and not any(ti.get(k) for k in ("-A", "-B", "-C", "context")): return False
+    out = "\n".join(texts(resp))
+    if tool == "Bash" and (len(out) > 30000 or isinstance(resp, dict) and resp.get("persistedOutputPath")): out = out[:2000]   # завеликий вивід агент бачить лише коротким початком
+    import glob
+    cb = os.path.join(sys.argv[2], "kernel/cookbook/")
+    for f in glob.glob(cb + "*cookbook_[1-9]_*.md") + glob.glob(cb + "*cookbook_delta_running.md"):
+        text = open(f, encoding="utf-8").read(); one = r"(?m)^(?=##+ (?:[ABT]|К-)\d)"
+        text = "".join(re.split(one, text)[1:])   # вступ тому до першого рецепта — не рецепт (Sol №1)
+        # 40 знаків, а не 60: `cut -c1-80` ріже байти, і кирилиці лишається близько 40
+        body = [l.strip()[:40] for l in text.split("\n") if len(l.strip()) >= 40 and not l.startswith("#")]
+        hits = [i for i, l in enumerate(body) if l in out]
+        if any(hits[k + 2] - hits[k] == 2 for k in range(len(hits) - 2)): return True
+        for sec in re.split(one, text):   # короткий рецепт: заголовок і його рядки разом, або все тіло без заголовка (Sol №2)
+            ls = [l.strip() for l in sec.split("\n")[1:] if len(l.strip()) >= 12 and not l.startswith("#")]
+            n = sum(l[:40] in out for l in ls)
+            if ls and (sec.split("\n")[0].strip()[:40] in out and n >= min(3, len(ls)) or n == len(ls) and sum(map(len, ls)) >= 120): return True
+    return False
 if mode == "mark":
     # «кукбук» — індекс АБО сам том (AE S95: том A117 прочитано цілком, а гачок бачив лише індекс → дубль-стоп; рецепт — у томі, індекс — лише маршрут)
     # RECIPE-1 крок 2 (Konst 22.12.2026: нагадування «раз на сесію… дуже дивно»): індекс — маршрут, не рецепт; рахується лише ТОМ. Позначку знімає стиснення контексту (postcompact_check.py): рецепта в контексті вже нема.
-    # Том названо маскою чи змінною (`Lens*cookbook_[1-5]*.md`, svitlo-uz S6 24.12) — імені в команді нема, тож віримо виводу: у ньому заголовок самого рецепта.
-    if re.search(r"cookbook/Lens_(?!cookbook_INDEX)\w*cookbook\w*\.md", raw) or re.search(r"cookbook/Lens[\w*?]*[*?\[][^\s;|&]*\.md", str(ti.get("command", ""))) and re.search(r"##+ [ABT]\d+(\.\d+)?\. ", json.dumps(d.get("tool_response"), ensure_ascii=False)):
-        open(mark, "w").close()
+    # Доказ — ТЕКСТ рецепта у виводі, не назва файла в команді (svitlo-uz S6 24.12, питання Konst «чи не залишив ти дірок»): за назвою зараховувались `git add` і `wc` тома,
+    #   а том, відкритий маскою, — ні. Тепер: ≥ 3 рядки тіла тома поспіль або заголовок рецепта з його рядками — у tool_response; самі заголовки, перелік файлів чи розсип грепу — не читання.
+    if recipe_read(d.get("tool_response")):
+        open(recipe, "w").close()
     if "shots/README.md" in raw:
         open(mark + "-shots", "w").close()   # примірки репо переглянуто (SHOTS.md §5 «у роботі»)
     if tool == "Bash" and re.search(r"\bgit\b[^;&|]*\bcommit\b", str(ti.get("command", ""))) and os.path.exists(mark + "-step"):
@@ -177,7 +246,7 @@ if mode == "mark":
             r = subprocess.run(["git", "-C", os.path.expanduser(x), "log", "-1", "--format=%ct"], capture_output=True, text=True)
             if r.stdout.strip().isdigit() and time.time() - int(r.stdout.strip()) < 120: fresh = True; break
         if fresh or os.environ.get("UIG_INJECT") == "1": os.remove(mark + "-step")
-    if tool in ("WebSearch", "WebFetch"):
+    if tool in ("WebSearch", "WebFetch") and not (tool == "WebSearch" and d.get("tool_response") and "http" not in json.dumps(d["tool_response"])):   # пошук без жодного джерела — не пошук (Sol №5)
         open(web, "w").close(); open(mark + "-step", "w").close()
         with open(mark + "-q", "a", encoding="utf-8") as f: f.write(str(ti.get("query") or ti.get("url") or "") + " " + str(ti.get("prompt") or "")[:200] + "\n")
     sys.exit(0)
@@ -191,14 +260,14 @@ TOPICS = [   # (назва, слова в коді, слова в запиті �
 code = ""
 if tool in ("Write", "Edit"):
     fp = str(ti.get("file_path", ""))
-    if re.search(r"\.(html?|m?js|ts|toml|py|sh)$", fp, re.I) and "tools/claude-code/hooks/" not in fp and not fp.startswith("/tmp/"): code = str(ti.get("content") or ti.get("new_string") or "")
+    if re.search(r"\.(html?|css|m?js|ts|toml|py|sh)$", fp, re.I) and "tools/claude-code/hooks/" not in fp and not fp.startswith("/tmp/"): code = str(ti.get("content") or ti.get("new_string") or "")
 elif tool == "Bash":
     cmd = str(ti.get("command", ""))
     # ціль запису — шлях після p='…' / open('…' / > / tee / sed -i; код — лише коли серед цілей є файл коду поза /tmp (правка .md через python — не код; хибне QR CC-8)
     # open: лише з режимом запису w/a/x (читання open без режиму — не запис; хибне S90 AE). Тут без апострофів: код у bash-лапках
-    tg = [(x, cur) for s, cur in segs(cmd) for x in re.findall(TG, s)]
+    tg = [(x, cur) for s, cur in segs(cmd) for x in re.findall(TG, s)] + byvar(cmd)
     # гачки ядра — свій цикл (selftest), не код продукту; шлях — справжній після cd (AE S103: з теки гачків «… > memory-guard.sh» вважався кодом)
-    if "tools/claude-code/hooks/" not in cmd and any(re.search(r"\.(html?|m?js|ts|toml|py|sh)$", x, re.I) and not tmp(x, cur) and not os.path.dirname(absp(x, cur)).endswith("tools/claude-code/hooks") for x, cur in tg): code = cmd
+    if "tools/claude-code/hooks/" not in cmd and any(re.search(r"\.(html?|css|m?js|ts|toml|py|sh)$", x, re.I) and not tmp(x, cur) and not os.path.dirname(absp(x, cur)).endswith("tools/claude-code/hooks") for x, cur in tg): code = cmd
 if code:
     qs = open(mark + "-q", encoding="utf-8").read() if os.path.exists(mark + "-q") else ""
     miss = [(nm, rc, qw) for nm, cw, qw, rc in TOPICS if re.search(cw, code, re.I) and not re.search(qw, qs, re.I)]
@@ -213,7 +282,7 @@ if code:
             "permissionDecisionReason": "Тема коду — " + "; ".join("«" + nm + "»: " + rc + " (запит пошуку має збігтися з /" + qw + "/)" for nm, rc, qw in miss) + ". Спершу рецепт / зразок, тоді пошук ззовні саме про цю тему (WebSearch / WebFetch) — "
             "як це роблять сьогодні, що в рецепті застаріло, чого ми не бачимо; зважити й скласти план — тоді код (тема → рецепт → інтернет → план; пошук про іншу тему цю не покриває)."}}, ensure_ascii=False))
         sys.exit(0)
-need = [x for x, f in (("кукбук", mark), ("пошук ззовні", web)) if not os.path.exists(f)]
+need = [x for x, f in (("кукбук", recipe), ("пошук ззовні", web)) if not os.path.exists(f)]
 # AE S101 → S129 (кандидат журналу «Відкриті кандидати»): skip «крок не вирішує форму» (правка .html лише в тексті промпту в <script>) знімав пошук, а кукбук — ні → стоп.
 #   Крок, що не вирішує форму, рецепта теж не потребує; причина skip — у журналі -skips (той самий слід, що для пошуку).
 if os.path.exists(mark + "-step") and open(mark + "-step", encoding="utf-8").read().startswith("skip:"): need = []
@@ -225,11 +294,13 @@ elif tool == "Bash":
     # UI — коли ЦІЛЬ запису .html/.css поза /tmp (ті самі цілі, що в «Крок» вище), або cp/mv, у ТОМУ Ж сегменті якого .html/.css, а ціль — не /tmp.
     # Було: .html будь-де + ознака запису будь-де → хибне S90 AE 18.10: grep site/index.html поруч із json.load(open('settings.json')) · правка env_check.sh, що лише згадує index.html;
     #   cp будь-де + .html будь-де → хибне AE S103: «cp -r site $OUT/x» в одному рядку, «--html site/index.html» в іншому.
-    hit = False
+    hit = any(ui.search(x) and not tmp(x, cur) for x, cur in byvar(cmd))
     for s, cur in segs(cmd):
         if any(ui.search(x) and not tmp(x, cur) for x in re.findall(TG, s)): hit = True
         m = re.search(r"\b(cp|mv)\b(.*)", s)
-        if m and ui.search(m.group(2)) and m.group(2).split() and not tmp(m.group(2).split()[-1].strip("\"\x27"), cur): hit = True
+        to = m.group(2).split()[-1].strip("\"\x27") if m and m.group(2).split() else ""
+        # ціль із розширенням судимо за нею самою: `cp style.css style.bak` — не правка вигляду (Sol №9)
+        if to and ui.search(to if re.search(r"\.\w+$", to) else m.group(2)) and not tmp(m.group(2).split()[-1].strip("\"\x27"), cur): hit = True
 else:
     hit = False
 if hit and not need and not os.path.exists(mark + "-shots"):
@@ -258,4 +329,4 @@ if hit and need:
         + "Рецепт — наш найкращий результат на свою дату, фундамент, а не стеля: знайшов краще — зроби краще й онови рецепт. "
         "Без цього кроку правка UI повторює вже розв\u2019язане сімейством або йде проти рецепта (HOOK-1)."}}, ensure_ascii=False))
 sys.exit(0)
-' "$mode"
+' "$mode" "$(cd "$(dirname "$0")/../../.." && pwd)"
