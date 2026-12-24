@@ -31,20 +31,8 @@ x=$(echo "$gate" | grep -oE '✗ [0-9]+' | grep -oE '[0-9]+'); [ "${x:-1}" -gt 0
 last=$(grep -E "^(\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}|\*\*[0-9]{2}\.[0-9]{2}\.20[0-9]{2})" kernel/Lens_AUDIT.md 2>/dev/null | grep -v AUDIT_SINCE | sed -E "s/^\| (20[0-9]{2}-[0-9]{2}-[0-9]{2}).*/\1/; s/^\*\*([0-9]{2})\.([0-9]{2})\.(20[0-9]{2}).*/\3-\2-\1/" | sort | tail -1)   # найновіший повний аудит: рядок таблиці «| рррр-мм-дд» або абзац «**дд.мм.рррр» (ядро — абзацами з 26.11); запис «лише змінене» (AUDIT_SINCE) не лічиться — 30 днів — строк повного проходу (ядро 07.12.2026)
 if [ -n "$last" ]; then days=$(( ( $(date +%s) - $(date -d "$last" +%s) ) / 86400 )); [ "$days" -gt 30 ] && aud="аудит правил: $days дн. — ПОРА" || aud="аудит правил: $days дн. тому"; else aud="аудит правил: журналу нема"; fi
 AUDITF="kernel/Lens_AUDIT.md"
-INSTR="CLAUDE.md tools/claude-code/PROFILE.md tools/claude-code/REPO_FRAME.md tools/claude-code/ADOPT.md tools/claude-code/CLAUDE_CODE.md tools/claude-code/templates tools/cloudflare/CLOUDFLARE.md kernel/wsd tools/PREVIEW.md tools/claude-code/SHOTS.md tools/claude-code/VERSIONS.md tools/claude-code/ACCOUNT_MOVE.md kernel/Lens_stagebench_manifest.md"
-# AUD-6 (ядро SYN1_0912, 09.12.2026): борг — ПО ФАЙЛАХ; обчислення — `tools/claude-code/audit_class.py debt` (правила й зуб — там):
-# запис журналу знімає борг лише з файлів, названих у його заголовку; без переліку — з усіх (як AUD-2 · AUD-4 19.10.2026).
-debt=0; dfiles=""; oldest=""; dsha=""
-dl=$(python3 tools/claude-code/audit_class.py debt . "$AUDITF" $INSTR 2>/dev/null)
-if [ -n "$dl" ]; then debt=$(echo "$dl" | grep -c .); dsha=$(echo "$dl" | cut -f1 | tr '\n' ' '); dfiles=$(echo "$dl" | cut -f4 | tr '\n' ' ')
-  oldest=$(echo "$dl" | cut -f2 | sort -n | head -1); dcl=$(echo "$dl" | cut -f3 | sort -n | tail -1)
-  ah=$(python3 tools/claude-code/audit_class.py hint . $dsha 2>/dev/null); fi   # ⓘ «кандидат у клас 0» — як шаблон (аудит sonnet 09.12: dsha був мертвий)
-# клас і моделі — у самому рядку (Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель — пройде час, теж забуду»); канон — AUDIT_template «Коли і скільки»
-case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → sonnet high, 1 прохід на файл (≈ \$0,8–1,4)";; esac
-if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
-  aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн. ($dmod; файли із зовнішніми фактами — + Haiku medium третім ≈ \$0,2; запуск — лише словом Konst)"
-  [ -n "${ah:-}" ] && aud="$aud · ⓘ $ah"
-  { [ "$nf" -ge 5 ] || [ "$age" -ge 7 ]; } && aud="$aud — ПОРА пакет за класом (lens-governance:tools/claude-code/templates/AUDIT_template.md)"; fi
+# борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує сам прилад (24.12.2026: ручний список не бачив MODELS.md, VOICE.md, skills/)
+aud="$aud$(python3 tools/claude-code/audit_class.py line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт --gov: $gate · $aud"
 echo "$gout" | awk '/^\[G[0-9]+\]/{h=$0} /^  ⚠/{sub(/^[[:space:]]+/,""); sub(/^⚠ /,""); print "⚠ гейт: " h " — " $0}' | cut -c1-300   # текст ⚠ гейта окремим рядком — власника шукає warn_owner
 bash tools/claude-code/profile_check.sh   # профіль: звідки в цій сесії (як git config --show-origin) — з репо (LENS_PROFILE=1) чи з налаштувань; ACC-1 (ACCOUNT_MOVE.md)

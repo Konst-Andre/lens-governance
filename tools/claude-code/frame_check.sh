@@ -14,7 +14,7 @@ set -u
 KDIR="$(cd "$(dirname "$0")/../../kernel" && pwd)"   # queue_open — одна мірка черги (CQ-1)
 LENS_PRODUCTS=" EquipLens stock-check QR-Lens Drive-Lens PharmaLens KPI-Lens "   # реєстр — kernel/Lens_INDEX.md §5
 
-SHARED_TOOLS="doc_health.py shots_check.py core_sync.py"   # core_sync — печатка ядра (07.12.2026, аудит sonnet: без цього продукт зі старим env_check печатки не отримає й не дізнається; ядру — не треба, воно джерело); спільні інструменти ядра для env_check кожного репо (DOC-1, 10.10.2026; примірка — SHOTS.md, QR CC-9 11.10.2026: інструмент, про який продукт не знає, не працює). Виклик, не копія — копії розходяться (практика reusable workflows, earthly.dev · GitHub Docs, 11.10.2026)
+SHARED_TOOLS="doc_health.py shots_check.py core_sync.py audit_class.py"   # core_sync — печатка ядра (07.12.2026, аудит sonnet: без цього продукт зі старим env_check печатки не отримає й не дізнається; ядру — не треба, воно джерело); спільні інструменти ядра для env_check кожного репо (DOC-1, 10.10.2026; примірка — SHOTS.md, QR CC-9 11.10.2026: інструмент, про який продукт не знає, не працює). Виклик, не копія — копії розходяться (практика reusable workflows, earthly.dev · GitHub Docs, 11.10.2026)
 
 # DOC-1 M1 (AE S134, Konst: «щоб інші проєкти отримали те саме, і неадаптовані теж»): вага CLAUDE.md — знаками, не лише рядками. frame_check проходить
 #   КОЖНЕ репо сесії на старті (і неадаптоване, чий env_check doc_health не кличе) — тому перевірка тут; поріг — той самий, що в doc_health (одне число).

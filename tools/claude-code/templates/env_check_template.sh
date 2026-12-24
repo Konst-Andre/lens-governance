@@ -33,32 +33,10 @@ printf '%s\n' "$gout" | awk '/^\[/{h=$0} /^[[:space:]]+⚠/{sub(/^[[:space:]]+/,
 case "$gate" in *"✗ 0"*) ;; *) fail=1 ;; esac   # ✗ гейта продукту — exit 1
 last=$(grep -E "^(\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}|\*\*[0-9]{2}\.[0-9]{2}\.20[0-9]{2})" "$AUDITF" 2>/dev/null | grep -v AUDIT_SINCE | sed -E "s/^\| (20[0-9]{2}-[0-9]{2}-[0-9]{2}).*/\1/; s/^\*\*([0-9]{2})\.([0-9]{2})\.(20[0-9]{2}).*/\3-\2-\1/" | sort | tail -1)   # найновіший повний аудит: рядок таблиці «| рррр-мм-дд» або абзац «**дд.мм.рррр» (ядро — абзацами з 26.11); запис «лише змінене» (AUDIT_SINCE) не лічиться — 30 днів — строк повного проходу (ядро 07.12.2026)
 if [ -n "$last" ]; then days=$(( ( $(date +%s) - $(date -d "$last" +%s) ) / 86400 )); [ "$days" -gt 30 ] && aud="аудит правил: $days дн. — ПОРА" || aud="аудит правил: $days дн. тому"; elif grep -qE "^\| [0-9]" "$AUDITF" 2>/dev/null; then aud="⚠ аудит правил: дата верхнього рядка журналу не ISO рррр-мм-дд — нагадування «30 днів» не бачить її (EquipLens S38)"; else aud="аудит правил: журналу нема"; fi
-INSTR="CLAUDE.md"                # файли інструкцій репо (skills, профіль у репо — дописати)
-# AUD-2 · AUD-4 (19.10.2026): борг пакетного аудиту — коміти в інструкціях, яких не зняв запис журналу аудиту (AUD-6: по файлах; без ядра поруч — усе після останнього коміту журналу; той самий день теж видно).
-# Не борг: позначка «аудит: клас 0» / «за аудитом» у будь-якому рядку повідомлення (будь-який регістр першої літери; без -i — grep не зводить кирилицю без UTF-8 локалі, LANG порожній у хмарі, 12.12.2026) · межа неглибокого клону — $GIT_DIR/shallow,
-# по одному коміту в рядку; без батька її дифф «додає» всі файли (git-scm.com/docs/shallow, 18.10.2026; AE S90 — хибні 22 файли).
-# «ПОРА» — ≥ 5 файлів у борзі або найстаріший коміт боргу ≥ 7 дн. (числа — пропозиція AUD-4 08.10, «так» Konst 19.10; переглянути після 2–3 пакетів).
+# борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує прилад ядра (AUD-6 · 24.12.2026: свого списку й лічби продукт не тримає)
 AC="${K:-$([ -d ../lens-governance ] && echo ../lens-governance || echo /tmp/lens-governance)}/tools/claude-code/audit_class.py"
-debt=0; dfiles=""; oldest=""; dsha=""
-if [ -f "$AC" ] && grep -q '^def debt' "$AC"; then   # AUD-6 (ядро, 09.12.2026): борг по файлах — запис журналу знімає борг лише з файлів, названих у заголовку (без переліку — з усіх)
-  dl=$(python3 "$AC" debt . "$AUDITF" $INSTR 2>/dev/null)
-  if [ -n "$dl" ]; then debt=$(echo "$dl" | grep -c .); dsha=$(echo "$dl" | cut -f1 | tr '\n' ' '); dfiles=$(echo "$dl" | cut -f4 | tr '\n' ' ')
-    oldest=$(echo "$dl" | cut -f2 | sort -n | head -1); dcl=$(echo "$dl" | cut -f3 | sort -n | tail -1); fi
-else   # ядра поруч нема або його клон старший за AUD-6 — старий лічильник: усе після останнього коміту журналу
-  shallow="$(git rev-parse --git-path shallow)"; jc=$(git log -1 --format=%H -- "$AUDITF" 2>/dev/null); debt=0; dfiles=""; oldest=""
-  [ -n "$jc" ] && for h in $(git rev-list "$jc"..HEAD -- $INSTR 2>/dev/null); do
-    grep -qx "$h" "$shallow" 2>/dev/null && continue
-    git show -s --format=%B "$h" | grep -qE '(А|а)удит: клас 0|(З|з)а аудитом' && continue
-    debt=$((debt+1)); dsha="${dsha:-} $h"; dfiles="$dfiles $(git show --name-only --format= "$h" -- $INSTR | tr '\n' ' ')"; oldest=$(git show -s --format=%ct "$h")
-    acl=$(git show -s --format=%B "$h" | grep -oE '(А|а)удит: клас [12]' | grep -oE '[12]' | head -1); [ "${acl:-1}" -gt "${dcl:-0}" ] && dcl=${acl:-1}
-  done
-fi
-# клас і моделі — у самому рядку (ядро, Konst 07.12.2026: «не пам'ятаю, на якому класі яка модель»); канон — ядро AUDIT_template «Коли і скільки»
-case "${dcl:-1}" in 2) dmod="клас 2 → opus high, потім sonnet high (≈ \$2–4 на файл)";; *) dmod="клас 1 → sonnet high, 1 прохід на файл (≈ \$0,8–1,4)";; esac
-if [ "$debt" -gt 0 ]; then nf=$(printf '%s\n' $dfiles | sort -u | grep -c .); age=$(( ( $(date +%s) - oldest ) / 86400 ))
-  aud="$aud · ⚠ борг аудиту: $debt коміт(ів), $nf файл(ів), найстаріший $age дн. ($dmod; файли із зовнішніми фактами — + Haiku medium третім ≈ \$0,2; запуск — лише словом Konst)"
-  ah=$(python3 "$AC" hint . $dsha 2>/dev/null); [ -n "$ah" ] && aud="$aud · ⓘ $ah"   # кандидат у клас 0 (ядро audit_class, 25.11.2026)
-  { [ "$nf" -ge 5 ] || [ "$age" -ge 7 ]; } && aud="$aud — ПОРА пакет за класом (lens-governance:tools/claude-code/templates/AUDIT_template.md)"; fi
+if grep -q '^def line' "$AC" 2>/dev/null; then aud="$aud$(python3 "$AC" line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
+else aud="$aud · ⚠ борг аудиту не лічено: ядра поруч нема або його клон старий"; fi
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт: $gate · $aud"
 K=../lens-governance; [ -d "$K" ] || K=/tmp/lens-governance; [ -f "$K/tools/claude-code/profile_check.sh" ] && bash "$K/tools/claude-code/profile_check.sh"   # профіль: з репо (LENS_PROFILE=1) чи з налаштувань акаунта — lens-governance:tools/claude-code/ACCOUNT_MOVE.md п.1-а / 1-б
 
