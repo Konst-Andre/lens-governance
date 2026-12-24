@@ -62,9 +62,10 @@ try:
             w = r['sum']['requests']; p50, p99 = r['quantiles']['cpuTimeP50'] / 1000.0, r['quantiles']['cpuTimeP99'] / 1000.0
             c = cpu.setdefault(n, [0, 0.0, 0.0]); c[0] += w; c[1] += p50 * w; c[2] = max(c[2], p99)   # p50 — зважене за запитами між зрізами
     lim = float(L.get('workers_cpu_ms', 0) or 0)
+    for n, k in bad.items(): warn.append(f'✗ ТРИВОГА cloudflare: {n} — {k} відмов через CPU за 7 дн. (exceededCpu) · ліки — CLOUDFLARE.md §1 «CPU — порядок лікування»')   # і коли успішних запусків нема зовсім (аудит Sol 24.12)
+    if bad and not cpu: parts.append(f'✗ CPU 7 дн.: відмов {sum(bad.values())}, успішних запусків нема')
     if cpu and lim:
         med = {n: c[1] / c[0] for n, c in cpu.items() if c[0]}
-        for n, k in bad.items(): warn.append(f'✗ ТРИВОГА cloudflare: {n} — {k} відмов через CPU за 7 дн. (exceededCpu) · ліки — CLOUDFLARE.md §1 «CPU — порядок лікування»')
         for n, m in sorted(med.items(), key=lambda kv: -kv[1]):
             pc = 100.0 * m / lim + inj
             if pc >= alarm: warn.append(f'⚠ ТРИВОГА cloudflare: CPU {n} — типовий запит p50 {m:.1f} мс із {lim:.0f} ({pc:.0f}%), p99 {cpu[n][2]:.1f} мс, відмов {bad.get(n, 0)} за 7 дн. · ліки — CLOUDFLARE.md §1 «CPU — порядок лікування»')

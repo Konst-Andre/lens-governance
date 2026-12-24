@@ -15,21 +15,23 @@ openpyxl — ліберальний читач: він резолвить те, 
 
 ВИКОРИСТАННЯ
     python3 Lens_xlsx_strict.py <file.xlsx> [--quiet]
+    python3 Lens_xlsx_strict.py selftest          → зуби: по одній ваді на копії справного пакета
 Код виходу: 0 — чисто · 1 — є ✗ · 2 — файл не читається.
 
 ЩО ПЕРЕВІРЯЄ (S1…S9)
     S1  кожен Override у [Content_Types].xml вказує на наявну частину
-    S2  кожна частина .xml у пакеті має оголошений Content-Type
-    S3  кожен r:id у workbook.xml / worksheets/*.xml резолвиться у своєму .rels
+    S2  кожна частина .xml у пакеті має оголошений Content-Type; книга, аркуші, таблиці, стилі — свій (не загальний application/xml)
+    S3  кожен r:id у workbook.xml / worksheets/*.xml резолвиться у своєму .rels, а ціль кожного внутрішнього зв'язку є в пакеті
     S4  кожен s="N" у клітинках < count(cellXfs)
     S5  кожен dxfId / dataDxfId / headerRowDxfId / totalsRowDxfId резолвиться в <dxfs>
     S6  кожен numFmtId >= 164 у cellXfs оголошений у <numFmts>
-    S7  ширина table@ref == count(tableColumns); імена колонок унікальні й непорожні
+    S7  ширина table@ref == count(tableColumns); імена колонок унікальні,
+        непорожні й ≡ тексту клітинок заголовка
     S8  table@ref не виходить за worksheet@dimension
     S9  ⚠ формульні клітинки без кешованого <v> — прев'ю-переглядачі покажуть порожньо
     S10 ⚠ пакет складено без стиснення (method=0) — файл важить у рази більше
 """
-import sys, re, zipfile
+import sys, re, zipfile, posixpath
 from xml.etree import ElementTree as ET
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
@@ -59,6 +61,24 @@ def col_to_num(c):
     return n
 
 
+def num_to_col(n):
+    s = ''
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def text(c, shared):
+    """Текст клітинки: спільний рядок, рядок на місці або значення."""
+    v = c.find('m:v', NS)
+    if c.get('t') == 's' and v is not None:
+        return shared[int(v.text)] if int(v.text) < len(shared) else None
+    if c.get('t') == 'inlineStr':
+        return ''.join(x.text or '' for x in c.iter('{%s}t' % NS['m']))
+    return v.text if v is not None else None
+
+
 def parse_ref(ref):
     """'A1:P250' -> (1,1,16,250)"""
     m = re.match(r'^([A-Z]+)(\d+):([A-Z]+)(\d+)$', ref or '')
@@ -73,7 +93,13 @@ def rels_path(part):
     return part[:i + 1] + '_rels/' + part[i + 1:] + '.rels'
 
 
+def target(part, tgt):
+    """Ціль зв'язку → частина пакета: `/xl/…` — від кореня, решта — від теки частини-власника."""
+    return tgt.lstrip('/') if tgt.startswith('/') else posixpath.normpath(posixpath.join(posixpath.dirname(part), tgt))
+
+
 def main(path, quiet=False):
+    RES.clear()
     try:
         z = zipfile.ZipFile(path)
     except Exception as e:
@@ -91,7 +117,10 @@ def main(path, quiet=False):
     miss = sorted(p for p in overrides if p not in names)
     (ok if not miss else bad)('S1', 'Override → наявна частина', ', '.join(miss))
 
-    undeclared = []
+    typed = {o.get('PartName').lstrip('/'): o.get('ContentType') or '' for o in ct.findall('ct:Override', NS)}
+    dtype = {d.get('Extension').lower(): d.get('ContentType') or '' for d in ct.findall('ct:Default', NS)}
+    undeclared = [n + ' (тип загальний)' for n in sorted(names) if re.match(r'xl/(workbook|styles|worksheets/[^/]+|tables/[^/]+)\.xml$', n)
+                  and 'spreadsheetml' not in typed.get(n, dtype.get('xml', '')) and (n in typed or 'xml' in dtype)]
     for n in sorted(names):
         if n.endswith('/'):
             continue
@@ -114,6 +143,11 @@ def main(path, quiet=False):
             rid = el.get(RID)
             if rid and rid not in known:
                 dangling.append('%s → %s' % (part, rid))
+    for rp in sorted(n for n in names if n.endswith('.rels')):
+        part = rp.replace('_rels/', '', 1)[:-5] if rp.startswith('_rels/') else rp.replace('/_rels/', '/')[:-5]
+        for rel in xml(rp).findall('pr:Relationship', NS):
+            if rel.get('TargetMode') != 'External' and not rel.get('Target', '').startswith('#') and target(part, rel.get('Target', '')) not in names:
+                dangling.append('%s: %s → %s (частини нема)' % (rp, rel.get('Id'), rel.get('Target')))
     (ok if not dangling else bad)('S3', 'r:id резолвиться у .rels', ', '.join(dangling))
 
     # ---------- styles ----------
@@ -138,7 +172,7 @@ def main(path, quiet=False):
     # ---------- S4 · s="N" ----------
     over = []
     for part in sorted(n for n in names if n.startswith('xl/worksheets/') and n.endswith('.xml')):
-        for s in set(re.findall(r'\ss="(\d+)"', z.read(part).decode('utf8', 'replace'))):
+        for s in {c.get('s') for c in xml(part).iter('{%s}c' % NS['m']) if c.get('s')}:   # парсером, не регуляркою: s='9' в одинарних лапках — теж індекс
             if int(s) >= n_xf:
                 over.append('%s: s=%s (cellXfs=%d)' % (part, s, n_xf))
     (ok if not over else bad)('S4', 's="N" < count(cellXfs)', '; '.join(over))
@@ -146,8 +180,7 @@ def main(path, quiet=False):
     # ---------- S5 · dxfId ----------
     bad_dxf = []
     for part in sorted(n for n in names if n.endswith('.xml')):
-        body = z.read(part).decode('utf8', 'replace')
-        for attr, val in re.findall(r'(\w*[Dd]xfId)="(\d+)"', body):
+        for attr, val in ((a, v) for el in xml(part).iter() for a, v in el.attrib.items() if re.fullmatch(r'\w*[Dd]xfId', a) and v.isdigit()):
             if int(val) >= dxf_n:
                 bad_dxf.append('%s: %s=%s (dxfs=%d)' % (part, attr, val, dxf_n))
     (ok if not bad_dxf else bad)('S5', 'dxfId резолвиться в <dxfs>', '; '.join(bad_dxf))
@@ -159,6 +192,9 @@ def main(path, quiet=False):
         d = xml(part).find('m:dimension', NS)
         if d is not None:
             sheet_dim[part] = parse_ref(d.get('ref'))
+    shared = []
+    if 'xl/sharedStrings.xml' in names:
+        shared = [''.join(x.text or '' for x in si.iter('{%s}t' % NS['m'])) for si in xml('xl/sharedStrings.xml').findall('m:si', NS)]
     # таблиця → аркуш через .rels
     tbl_owner = {}
     for part in sheet_dim:
@@ -166,8 +202,8 @@ def main(path, quiet=False):
         if rp in names:
             for rel in xml(rp).findall('pr:Relationship', NS):
                 tgt = rel.get('Target', '')
-                if 'tables/' in tgt:
-                    tbl_owner['xl/' + tgt.replace('../', '')] = part
+                if target(part, tgt).startswith('xl/tables/'):
+                    tbl_owner[target(part, tgt)] = part
     for part in sorted(n for n in names if n.startswith('xl/tables/') and n.endswith('.xml')):
         t = xml(part)
         ref = parse_ref(t.get('ref'))
@@ -187,6 +223,13 @@ def main(path, quiet=False):
         if len(set(nm)) != len(nm):
             t_err.append('%s: неунікальні імена колонок' % part)
         owner = tbl_owner.get(part)
+        if owner and t.get('headerRowCount') != '0':
+            cells = {c.get('r'): c for c in xml(owner).iter('{%s}c' % NS['m'])}
+            for i, want in enumerate(nm[:width]):
+                c = cells.get(num_to_col(ref[0] + i) + str(ref[1]))
+                got = text(c, shared) if c is not None else None
+                if want and (got is None or re.sub(r'\s+', ' ', got) != re.sub(r'(_x000[aAdD]_|\s)+', ' ', want)):
+                    t_err.append('%s: колонка «%s» ≠ клітинці заголовка «%s»' % (part, want, got))
         dim = sheet_dim.get(owner)
         if dim and (ref[0] < dim[0] or ref[1] < dim[1] or ref[2] > dim[2] or ref[3] > dim[3]):
             d_err.append('%s: ref за межами dimension аркуша %s' % (part, owner))
@@ -225,7 +268,51 @@ def main(path, quiet=False):
     return 1 if n_bad else 0
 
 
+def selftest():
+    import io, os, tempfile, contextlib
+    M, R, P = NS['m'], NS['r'], NS['pr']
+    SS = 'application/vnd.openxmlformats-officedocument.spreadsheetml.'
+    base = {
+        '[Content_Types].xml': f'<Types xmlns="{NS["ct"]}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+            + ''.join(f'<Override PartName="/xl/{p}.xml" ContentType="{SS}{k}+xml"/>' for p, k in (('workbook', 'sheet.main'), ('styles', 'styles'), ('worksheets/sheet1', 'worksheet'), ('tables/table1', 'table'))) + '</Types>',
+        '_rels/.rels': f'<Relationships xmlns="{P}"><Relationship Id="rId1" Type="t" Target="xl/workbook.xml"/></Relationships>',
+        'xl/workbook.xml': f'<workbook xmlns="{M}" xmlns:r="{R}"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels': f'<Relationships xmlns="{P}"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="t" Target="/xl/styles.xml"/></Relationships>',
+        'xl/styles.xml': f'<styleSheet xmlns="{M}"><cellXfs count="1"><xf numFmtId="0"/></cellXfs></styleSheet>',
+        'xl/worksheets/sheet1.xml': f'<worksheet xmlns="{M}" xmlns:r="{R}"><dimension ref="A1:B2"/><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>SKU</t></is></c><c r="B1" t="inlineStr"><is><t>К-сть</t></is></c></row><row r="2"><c r="A2" s="0"><v>1</v></c><c r="B2"><v>2</v></c></row></sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>',
+        'xl/worksheets/_rels/sheet1.xml.rels': f'<Relationships xmlns="{P}"><Relationship Id="rId1" Type="t" Target="../tables/table1.xml"/></Relationships>',
+        'xl/tables/table1.xml': f'<table xmlns="{M}" id="1" name="T" displayName="T" ref="A1:B2"><tableColumns count="2"><tableColumn id="1" name="SKU"/><tableColumn id="2" name="К-сть"/></tableColumns></table>'}
+    W, S, RL, T = 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml', 'xl/worksheets/_rels/sheet1.xml.rels', 'xl/tables/table1.xml'
+    cases = [('справний пакет → чисто', None, {}),
+             ('ціль аркуша — відсутня частина, шлях від кореня', 'S3', {W: ('worksheets/sheet1.xml', '/xl/worksheets/missing.xml')}),
+             ('таблиця за межами аркуша, шлях від кореня', 'S8', {RL: ('../tables/', '/xl/tables/'), T: ('A1:B2', 'A1:B3')}),
+             ("стиль, якого нема, в одинарних лапках", 'S4', {S: ('s="0"', "s='999'")}),
+             ('стиль, якого нема, у подвійних', 'S4', {S: ('s="0"', 's="999"')}),
+             ('аркуш без свого типу', 'S2', {'[Content_Types].xml': ('/xl/worksheets/sheet1.xml', '/xl/workbook.xml')}),
+             ('назва колонки ≠ клітинці заголовка', 'S7', {T: ('name="SKU"', 'name="Sku1"')}),
+             ('dxfId в одинарних лапках без стилю', 'S5', {T: ('id="1" name="T"', "id=\"1\" dataDxfId='7' name=\"T\"")})]
+    good = 0
+    for name, code, mut in cases:
+        fd, p = tempfile.mkstemp('.xlsx'); os.close(fd)
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            for k, v in base.items():
+                if k in mut:
+                    assert mut[k][0] in v, name
+                    v = v.replace(*mut[k])
+                z.writestr(k, v)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = main(p, True)
+        os.unlink(p); red = {r[1] for r in RES if r[0] == 'bad'}
+        okay = (rc, red) == (0, set()) if code is None else rc == 1 and red == {code}
+        good += okay
+        print('%s %s%s' % ('✓' if okay else '✗', name, '' if code is None else ' → %s' % code) + ('' if okay else ' (маємо %s)' % sorted(red)))
+    print('─── xlsx_strict selftest: %d/%d ───' % (good, len(cases)))
+    return 0 if good == len(cases) else 1
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['selftest']:
+        sys.exit(selftest())
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)

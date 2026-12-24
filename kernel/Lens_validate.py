@@ -834,7 +834,9 @@ def g27(root):
         ids = re.findall(r'`(' + nid + r')`', cells[1])
         for a, lo, hi in re.findall(r'`(\d+)\.(\d+)`–`\d+\.(\d+)`', cells[1]):
             ids += [f'{a}.{x}' for x in range(int(lo), int(hi) + 1)]
-        for n in ids:
+        for n in dict.fromkeys(ids):
+            if n in routed:
+                fail(f'{n} — у двох рядках таблиці маршруту: дім має бути один')
             routed[n] = home.group(1) if home else '?'
     homes = sorted({h for h in routed.values() if h != '?'})
     have = {}

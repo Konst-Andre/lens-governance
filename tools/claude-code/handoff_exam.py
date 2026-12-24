@@ -51,7 +51,7 @@ import handoff_check as hc   # одна правда: репо сесії, HEAD,
 
 def questions(path=QFILE):
     t = open(path, encoding='utf-8').read()
-    return [(m.group(1), m.group(2).strip()) for m in re.finditer(r'(?ms)^## (\d+)\n(.*?)(?=^## \d+\n|\Z)', t)]
+    return [(m.group(1), m.group(2).strip()) for m in re.finditer(r'(?ms)^## (\d+)\.?[ \t]*\n(.*?)(?=^## \d+\.?[ \t]*\n|\Z)', t)]
 
 # Іспит удвох (Konst EquipLens S82 15.12.2026: «Хаукі працює разом з Терою… вбудуй»; заміри S82 — Terra 86–89 с · ≈ $0,08 · ≈ 2 кредити, справжніх 2–4 з 3–5;
 #   Haiku 141–167 с · $0,14–0,17, справжніх 3 з 7): Claude — `claude -p`, моделі Codex — `codex exec --json` (вихід переводиться в той самий вигляд).

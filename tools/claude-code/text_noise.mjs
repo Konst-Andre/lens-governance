@@ -32,7 +32,7 @@ const cut = t => t.length > 90 ? t.slice(0, 88) + '…' : t;
 // blocks: [{ t, win, dlg, act, item }] — текст блоку · номер вікна · вікно це чи сторінка · дія (кнопка) · пункт списку / заголовок
 export function judge(blocks) {
   const out = [], W = {};
-  for (const b of blocks) { const t = b.t.replace(/\s+/g, ' ').trim(); if (!/[А-ЯІЇЄҐа-яіїєґ]{2}/.test(t)) continue;
+  for (const b of blocks) { const t = b.t.replace(/\s+/g, ' ').trim(); if (!/[А-ЯІЇЄҐа-яіїєґ]{2}/.test(t)) { const m = t.match(/\b(?:[A-Z]\w*Error|Exception|HTTP \d{3}|undefined|NaN)\b/); if (m) out.push({ kind: 'код помилки', t, msg: `«${cut(m[0])}» — сира помилка англійською: людині — що сталося й що зробити` }); continue; }
     for (const [r, k] of MACH) { const m = noq(t).match(r); if (m) out.push({ kind: k, t, msg: `«${m[0]}» — скажи словом людини або прибери` }); }
     const code = CODE.map(r => noq(t).match(r) || t.replace(/\$\{[^}]*\}/g, '«…»').match(r)).find(Boolean);
     if (code) out.push({ kind: 'код помилки', t, msg: `«${cut(code[0].trim())}» — людині код нічого не каже: що сталося й що зробити; причину — у консоль` });
@@ -99,6 +99,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     say(judgeSource('<p id="n">Помилка 404</p><!-- <p>Помилка 500</p> --><script>"Помилка 500"</script>', true).length === 1, 'зуби --src: HTML — лише видима розмітка');
     say(!judgeSource('<button class="a" type="button" aria-label="Світла тема для дня і для вулиці і ще чогось довгого, що тут написано дуже-дуже довго поспіль"><svg></svg><span>Світла</span></button>', true).length, '--src: атрибути тега — не текст');
     say(!judge(w('# Натисни', '# Обери', '# Додай', '# Відкрий', '# Скопіюй')).length, 'кнопки-дії — не наказовий тон'); say(!judge(w('Далі «Відкрий», «Натисни», «Додай», «Скопіюй»')).length, 'написи в лапках — не наказ'); say(!judge(w('Він встиг додати данину, апігарно')).length, 'частина іншого слова — тиша');
+    say(k([{ t: 'TypeError: x is undefined' }]).includes('код помилки') && k([{ t: 'QR Lens' }, { t: 'Strepsils 24' }]).length === 0, 'сира помилка англійською без кирилиці → код помилки; назва латиницею — тиша (аудит 24.12)');
     console.log(`─── text_noise selftest: ${ok}/${n} ───`); process.exit(ok === n ? 0 : 1); }
   if (a[0] === '--src') { const js = a.includes('--json'), F = a.slice(1).filter(x => x !== '--json').flatMap(p => judgeSource(readFileSync(p, 'utf8'), /\.html?$/.test(p)).map(f => ({ ...f, at: p.split('/').pop() + ':' + f.ln, file: p })));
     if (js) { process.stdout.write(JSON.stringify(F)); process.exit(0); }
