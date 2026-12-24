@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ctx_watch.py · гачок ядра (чернетка FAB-2 AE S140 `AE-Simulator:docs/fab/drafts/ctx_watch.py` → перенесено AE S141, «так» Konst 12.11.2026, В-352)
 # живе доки: діє правило «ревізія на порозі, стиснення — автоматичне» (`tools/claude-code/CLAUDE_CODE.md` «Практики»; /compact агент не просить — Konst 21.11, підтверджено 24.11) і поріг контексту нічної зміни (`tools/claude-code/NIGHT_SHIFT.md` §3);
-#   виклик — диспетчер `hooks/lens-hooks.sh` (UserPromptSubmit · PostToolUse Bash після `git commit` · SessionStart compact).
+#   виклик — диспетчер `hooks/lens-hooks.sh` (UserPromptSubmit · PostToolUse: після `git commit` — завжди, після будь-якого інструмента — на перетині порога · SessionStart compact).
 # Що робить: лічить контекст із журналу сесії й каже, коли пора ревізія — раніше, ніж Claude Code стисне сам. Нічого не блокує («тінню», FAB-2 рядок 4).
 #   контекст = остання відповідь основної гілки: usage.input + cache_read + cache_creation (формула statusline). Звірено AE S141: 371 612 проти
 #     preTokens 371 723, які Claude Code записав на стисненні; get_session → context_usage у ту саму мить казав 158 731 — відстає, для порогів не годиться.
@@ -247,10 +247,23 @@ def revise():
                 'python3 <ядро>/tools/claude-code/handoff_check.py revision):\n' + '\n'.join(new[:60]) + ('\n' if new else '') + seal)
     except Exception as e: return f' · ревізія сама не запустилась ({type(e).__name__}) — python3 <ядро>/tools/claude-code/handoff_check.py revision'
 
+def step_mark():
+    """Мітка «на якому контексті поріг уже сказано» — своя на сесію."""
+    return os.path.join(os.environ.get('LENS_MARK_DIR') or '/tmp', 'lens-ctxstep-' + re.sub(r'\W', '', os.environ.get('CLAUDE_CODE_SESSION_ID') or 'x'))
+
 def hook(inp, now=None):
     ev = inp.get('hook_event_name') or 'UserPromptSubmit'
-    if ev == 'PostToolUse' and 'git commit' not in str((inp.get('tool_input') or {}).get('command', '')): return ''
-    n = numbers(inp.get('transcript_path', ''))
+    n = numbers(inp.get('transcript_path', '')); sm = step_mark()
+    if ev == 'PostToolUse' and 'git commit' not in str((inp.get('tool_input') or {}).get('command', '')):
+        # Світло УЗ S7 24.12.2026: поріг 315 тис. перетнуто між комітами й повідомленнями (о 20:29), сторож озвався аж на 382 тис. (20:33) — на ревізію вже не лишилось місця.
+        #   Тепер поріг ловить будь-який інструмент: перший раз — на перетині, далі — кожні REV_COST (25 тис.), щоб не шуміти. Зуб: CW_INJECT=gap — стара тиша.
+        if os.environ.get('CW_INJECT') == 'gap' or not n['last'] or n['ctx'] < n['r']: return ''
+        try: said = int(open(sm).read())
+        except (OSError, ValueError): said = 0
+        if said and n['ctx'] < said + REV_COST: return ''
+    if ev != 'SessionStart' and n['last'] and n['ctx'] >= n['r']:
+        try: open(sm, 'w').write(str(n['ctx']))
+        except OSError: pass
     if ev == 'SessionStart':
         if inp.get('source') != 'compact': return ''
         b, k = getattr(read, 'boundary', {}), lambda x: f'{x // 1000} тис.'
@@ -259,6 +272,7 @@ def hook(inp, now=None):
         else: v = (f"Після стиснення № {n['comp']} ({b.get('trigger', '?')}): контекст {k(b.get('preTokens', 0))} → {k(b.get('postTokens', 0))} (лише переказ; разом із постійною базою ≈ {k(b.get('postTokens', 0) + BASE)}, точне — у рядку ctx_watch після першої відповіді) · " if b else 'Після стиснення: ')
         v += \
             f"наступне стиснення на {k(n['t'])}, ревізія на {k(n['r'])} (ctx_watch). Перша відповідь — звір переказ із самері §0 і допиши в §1 рядок «стиснення N: переказ ✓ / що загубив»." + cap(n)
+        if os.path.exists(sm): os.remove(sm)   # після стиснення поріг знову скаже з першого перетину
         try: os.remove(_hc().rev_mark())   # REV-1: мітка «ревізію зроблено» — до стиснення; після нього для ручного /compact потрібна нова
         except (OSError, ImportError): pass
         try:   # REV-8 Р3 (Sol 5): після стиснення перший звіт порога — знову повний, з CHECKLIST (раніше — лише дельта назавжди)
@@ -287,7 +301,7 @@ def selftest():
         nonlocal bad, total; print(('✓ ' if ok else '✗ ') + name); bad += not ok; total += 1
     case('поріг стиснення: W 450 тис. → 395 600, W 1 млн → 901 600 (обидва = autocompact_state.threshold, AE S141)',
          limits(E)[1] == 395_600 and limits({'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE': '92'})[1] == 901_600)
-    os.environ.update(E, LENS_ROOT=f'{d}/empty', LENS_REV_MARK=f'{d}/revmark')   # REV-1: тест не ганяє ревізію справжніх репо й не ставить справжню мітку
+    os.environ.update(E, LENS_ROOT=f'{d}/empty', LENS_REV_MARK=f'{d}/revmark', LENS_MARK_DIR=d)   # REV-1: тест не ганяє ревізію справжніх репо й не ставить справжню мітку
     v = lambda p, ev='UserPromptSubmit', ago=0: verdict(numbers(p), T0 + ago, ev)
     case('120 тис., повідомлення Konst — інформаційний рядок (маркер без виклику інструмента)', (v(tr('a', [a(120_000)])) or '').startswith('контекст 120 тис. · 26% вікна'))
     case('120 тис. після коміту — тиша', v(tr('a2', [a(120_000)]), 'PostToolUse') is None)
@@ -306,7 +320,12 @@ def selftest():
     case('300 тис., пауза 70 хв — ⚠ кеш холодний', (v(tr('g', [a(300_000, ago=4200)])) or '').startswith('⚠ кеш холодний'))
     case('кеш 5 хв (кредити), пауза 6 хв — ⚠ кеш холодний', (v(tr('h', [a(300_000, ago=360, h1=False)])) or '').startswith('⚠ кеш холодний'))
     case('після коміту (PostToolUse): ⓘ мовчить, ⚠ каже', v(tr('i', [a(260_000)]), 'PostToolUse') is None and (v(tr('j', [a(330_000)]), 'PostToolUse') or '').startswith('⚠'))
-    case('PostToolUse не коміт — тиша', hook({'hook_event_name': 'PostToolUse', 'tool_input': {'command': 'ls'}, 'transcript_path': tr('k', [a(330_000)])}) == '')
+    ls = lambda nm, c: hook({'hook_event_name': 'PostToolUse', 'tool_input': {'command': 'ls'}, 'transcript_path': tr(nm, [a(c)])}, T0)
+    case('не коміт, під порогом (300 тис.) — тиша', ls('k0', 300_000) == '')
+    case('перетин порога між комітами (не коміт, 330 тис.) — ⚠ одразу (S7: мовчав до 382 тис.)', '⚠ контекст 330 тис.' in ls('k', 330_000))
+    case('повтор без приросту 25 тис. — тиша; з приростом — ⚠ знову', ls('k2', 340_000) == '' and '⚠ контекст 356 тис.' in ls('k3', 356_000))
+    hook({'hook_event_name': 'SessionStart', 'source': 'compact', 'transcript_path': tr('k4', [a(120_000)])})
+    case('після стиснення поріг скаже знову з першого перетину', '⚠ контекст 330 тис.' in ls('k5', 330_000))
     case('PostToolUse коміт — JSON з additionalContext', '"additionalContext"' in hook({'hook_event_name': 'PostToolUse', 'tool_input': {'command': 'git commit -m y'}, 'transcript_path': tr('l', [a(330_000)])}, T0))
     case('журналу нема — тиша', hook({'transcript_path': f'{d}/none.jsonl'}) == '')
     p = tr('m', [a(370_000), {'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 371_723, 'postTokens': 14_494}}])

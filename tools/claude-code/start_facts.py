@@ -198,6 +198,8 @@ def sweep_branches(repo, skip=(), on_main=False):
         if sha in (head, main):
             continue
         if keep and (on_main or anc(sha, head)) and any(anc(sha, k) for k in keep):
+            ct = git(repo, 'log', '-1', '--format=%ct', sha).stdout.strip()
+            if ct.isdigit() and time.time() - int(ct) < float(os.environ.get('START_YOUNG_S') or 2 * 86400): continue   # верхівка < 2 діб — може бути жива паралельна сесія; та сама межа, що handoff_check (18) (аудит 24.12)
             gone.append((h, sha))
         else:
             stray.append((h, git(repo, 'rev-list', '--count', f'{main if on_main else head}..{sha}').stdout.strip() or '?'))
@@ -390,6 +392,7 @@ def selftest():
         sh(r, 'git', 'checkout', '-qb', 'claude/stray'); (r / 's.txt').write_text('s'); sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', 's')
         sh(r, 'git', 'push', '-q', 'origin', 'claude/stray'); sh(r, 'git', 'push', '-q', 'origin', 'main:claude/fresh')   # fresh ≡ main — жива паралельна сесія
         sh(r, 'git', 'checkout', '-q', 'main'); sh(r, 'git', 'checkout', '-qb', 'claude/new'); sh(r, 'git', 'push', '-q', 'origin', 'claude/new')
+        os.environ['START_YOUNG_S'] = '0'   # далі фікстури — «старі» гілки
         try:
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_BBB'
             global codex_ok; _ck = codex_ok; codex_ok = lambda: True   # S82: є codex і вхід — Terra другою
@@ -488,6 +491,9 @@ def selftest():
                 sh(k, 'git', 'push', '-q', 'origin', 'main')
                 out = start(Path(tdb, 'root2'), launch=False)
                 t('ядро (а): сесія ядра — «нове самері ядра» у sessions/Lens_gov/, без S<N>', any('сесія ядра — нове самері' in l and 'sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_' in l for l in out))
+                del os.environ['START_YOUNG_S']
+                t('аудит 24.12: влита гілка, але верхівка < 2 діб — може бути жива сесія, видаляти не радимо', not any('claude/k-old' in l for l in sweep_branches(k, on_main=True)))
+                os.environ['START_YOUNG_S'] = '0'
                 t('S85 гілки ядра: предок origin/main — ⓘ з командою конектора', any(l.startswith('ⓘ') and 'origin/main' in l and '`claude/k-old`' in l and 'gh_branch' in l for l in out))
                 a = Path(tdb, 'root2', 'AE'); (a / 'docs' / 'summary').mkdir(parents=True); (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').write_text('# AE\n')
                 sh(a, 'git', 'init', '-q', '-b', 'main'); sh(a, 'git', 'config', 'user.email', 't@t'); sh(a, 'git', 'config', 'user.name', 't')
