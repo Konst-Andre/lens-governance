@@ -67,8 +67,9 @@ def exam():
 if EXAM: exam()
 def table():                                 # §2 індексу: рядки «Роблю… | Дивлюсь | Том» — те, що читає агент
     T = open(cb + '/Lens_cookbook_INDEX.md', encoding='utf-8').read(); return T[T.index('## §2 '):T.index('## §3 ')]
-ID = r'(?<![\w.])[ABT]\d+(?:\.\d+)?(?:-б)?(?!\w)'
+ID = r'(?<![\w.])(?:[ABT]\d+(?:\.\d+)?(?:-б)?|К-\d+)(?!\w)'   # К-17 — запис лотка (Lens_cookbook_delta_running.md)
 LINE = re.compile(r'(?m)^[^\w\n]*(\d+)[ \t]*[:.](.*)$')
+def tray(): return set(re.findall(r'(?<![\w-])К-\d+(?!\w)', open(cb + '/Lens_cookbook_delta_running.md', encoding='utf-8').read()))
 def haiku(q):
     r = subprocess.run(['claude', '-p', '--model', 'haiku', '--effort', 'medium', '--tools', '', '--output-format', 'json', '--max-budget-usd', '0.4', '--setting-sources', 'local',
                         '--disable-slash-commands', '--no-session-persistence'], input=q, capture_output=True, text=True, timeout=240)
@@ -83,7 +84,7 @@ def hit(gold, g):                            # g — відповідь (None �
     return (int(not g),) * 2 if gold == ['-'] else (int(g[:1] == gold[:1] or bool(g) and g[0] in gold), int(bool(set(g) & set(gold))))
 def teeth():                                 # зуби без моделі: розбір відповіді й лічба влучань (Sol 23.12.2026: вигаданий номер ішов за «порожньо»)
     P = lambda a: {int(m.group(1)): re.findall(ID, m.group(2))[:3] for m in LINE.finditer(a)}
-    C = [('вигаданий номер лишається у відповіді', P('1: A99999') == {1: ['A99999']}), ('«-б» не зрізано', P('2. A89-б, B3.1') == {2: ['A89-б', 'B3.1']}),
+    C = [('запис лотка не губиться', P('1: К-17, A18.1') == {1: ['К-17', 'A18.1']}), ('вигаданий номер лишається у відповіді', P('1: A99999') == {1: ['A99999']}), ('«-б» не зрізано', P('2. A89-б, B3.1') == {2: ['A89-б', 'B3.1']}),
          ('порожній рядок ≠ пропущений', P('1:\n3: A5') == {1: [], 3: ['A5']}), ('пропущений рядок — не влучання і для «-»', hit(['-'], None) == (0, 0)),
          ('«-»: порожньо ✓, вигаданий номер ✗', hit(['-'], []) == (1, 1) and hit(['-'], ['A99999']) == (0, 0)), ('третій у списку — влучив, але не першим', hit(['A24'], ['A1', 'A2', 'A24']) == (0, 1))]
     for n, ok in C: print('✓' if ok else '✗', n)
@@ -93,7 +94,7 @@ def find():
     from concurrent.futures import ThreadPoolExecutor
     if '--exam' not in args:
         A, c = ask([' '.join(args[1:])], table()); G = A.get(1, [])
-        print(' · '.join(f'{k} (том {heads[k][0]})' if k in heads else f'{k} (нема в кукбуці)' for k in G) or 'рецепта не знайдено', f'· haiku medium ≈${c:.3f}'); sys.exit(0)
+        print(' · '.join(f'{k} (том {heads[k][0]})' if k in heads else f'{k} (лоток: kernel/cookbook/Lens_cookbook_delta_running.md)' if k in tray() else f'{k} (нема в кукбуці)' for k in G) or 'рецепта не знайдено', f'· haiku medium ≈${c:.3f}'); sys.exit(0)
     S = [l.split('\t') for l in open(os.path.join(root, 'tools/claude-code/cookbook_find.tsv'), encoding='utf-8').read().split('\n') if l and l[0] != '#']
     bad = [s for s in S if len(s) != 4 or s[1] != '-' and any(k not in heads for k in s[1].split())]
     if bad: sys.exit(f'✗ cookbook_find.tsv: рядок не з 4 полів чи рецепта нема в томах: {bad[:3]}')
@@ -134,9 +135,18 @@ for i, l in enumerate(I, 1):                 # 3. мапа §3 ↔ заголо�
 for k, (v, i) in idx.items():
     if k not in heads: out('✗', f'індекс:{i} → {k}: заголовка нема в жодному томі')
     elif heads[k][0] != v: out('✗', f'індекс:{i} → {k}: том {v}, а лежить у томі {heads[k][0]}')
-whole = '\n'.join(I)
+for k in sorted(set(re.findall(r'(?<![\w-])К-\d+(?!\w)', table())) - tray()): out('✗', f'індекс §2 → {k}: запису нема в лотку (Lens_cookbook_delta_running.md) — змерджено? став номер рецепта')
+whole = '\n'.join(I); whole = whole[whole.index('## §3 '):]   # лише мапа: згадка в §2 — не повна адреса (аудит 24.12: A139 без §3 проходив)
+def toms(l):                                 # рядок §2: томи колонки ⟂ томи названих рецептів → зайві в колонці
+    cells = [x.strip() for x in re.split(r'(?<!\\)\|', l)[1:-1]]
+    if len(cells) != 3: return set()
+    ks = [k for k in re.findall(ID, cells[1]) if k in heads]; col = set(re.findall(r'\*\*(\d)\*\*', cells[2]))
+    return col - {heads[k][0] for k in ks} if ks else set()
+for i, l in enumerate(I, 1):
+    if l.startswith('|') and I.index('## §2 Задача → запис → том') < i <= next(j for j, x in enumerate(I) if x.startswith('## §3 ')) and toms(l):
+        out('✗', f'індекс:{i} → том {", ".join(sorted(toms(l)))} у колонці §2, а названі рецепти — в інших томах')
 for k, (v, i) in heads.items():
-    if k not in idx and not re.search(r'`' + re.escape(k) + r'[`\s(]', whole): out('⚠', f'{k} (том {v}:{i}) — індекс не згадує ніде')
+    if k not in idx and k.split('.')[0] not in idx and not re.search(r'`' + re.escape(k) + r'[`\s(]', whole): out('⚠', f'{k} (том {v}:{i}) — індекс не згадує ніде')
 wsd = {}                                     # 4. номери wsd → де вони сьогодні
 for f in glob.glob(root + '/kernel/wsd/*.md') + [root + '/kernel/Lens_excel_protocol.md']:
     for l in open(f, encoding='utf-8'):

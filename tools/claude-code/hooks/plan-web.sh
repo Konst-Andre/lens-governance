@@ -35,15 +35,15 @@
 #   план називає в бектиках механізм рушія з переліку ENGINE, якого нема в назвах рецептів індексу кукбуку → ця назва мусить бути в самому запиті
 #   (WebSearch, WebFetch, агент), або рядок «механізм не новий: <чому>». Чому лише індекс і лише в бектиках: слово zoom траплялось у кукбуці й до A139, але про інше (Pinch-zoom).
 #   Шукає сам агент або Haiku; Sonnet — не типово (Konst 24.12: «навіщо тобі там це робити, якщо ти можеш самостійно»). Механізму нема в переліку, а він підвів — допиши в ENGINE.
-# Зуби: bash plan-web.sh selftest — 64 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
+# Зуби: bash plan-web.sh selftest — 74 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
 python3 - "$mode" <<'PY'
 import json, re, sys, os, tempfile
 PLAN = re.compile(r"(^|\n)\s*(#+\s*)?(\*\*)?\s*(План\b|Мікроскоп\b)", re.I)
-SKIP = re.compile(r"практики не знайшов\w*\s*\(?\s*запит|(?<![«“\"])крок не вирішує форму", re.I)   # «практики не знайшов» — лише з запитами; фраза в лапках — згадка, не виняток (Sol №4)
-NOTFORM = re.compile(r"(?<![«“\"])крок не вирішує форму", re.I)
+NOTFOUND = re.compile(r"практики не знайшов\w*\s*\(?\s*запит\w*\s*:\s*[^\s)…]", re.I)   # лише з непорожнім переліком запитів (Sol №4; аудит 24.12 №1) — і лише коли запит у ході справді був
+NOTFORM = re.compile(r"(^|\n)[\s*_>·-]*крок не вирішує форму", re.I)   # власним рядком про весь план: фраза всередині пункту — про підкрок, не про план (аудит 24.12)
 P10 = re.compile(r"(^|\n)[\s*·-]*[ПP]10[\s*_]*:", re.I)   # рядок «П10: Sol — так / ні, чому» (skill external-review, XMODEL-1 §5 крок 4)
 XRUN = re.compile(r"xreview\.py\s+run\b")
 RECIPE = re.compile(r"(?<![\w-])[AАBВ]\d{1,3}(\.\d+)?(?![\w])")
@@ -61,8 +61,14 @@ ENGINE = '''zoom env( 100vh dvh svh lvh sticky backdrop-filter mask-image clip-p
  visualviewport innerheight getboundingclientrect elementfrompoint webgl webgpu offscreencanvas createimagebitmap serviceworker pushmanager setappbadge
  apple-touch-startup-image display-mode navigator.standalone resizeobserver intersectionobserver requestidlecallback wakelock clipboard storage.persist
  indexeddb broadcastchannel deviceorientation navigator.vibrate navigator.share webcodecs speculationrules'''.split()
-NOTNEW = re.compile(r"механізм\w*\s+не\s+нов\w+\s*[:—–-]\s*\S.{7,}", re.I)
-def has(name, text): return re.search(r"(?<![\w-])" + re.escape(name) + (r"" if name.endswith('(') else r"(?![\w-])"), text) is not None
+NOTNEW = re.compile(r"механізм\w*((?:[\s,і]*`[^`\n]+`)*)\s+не\s+нов\w+\s*[:—–-]\s*\S.{7,}", re.I)
+def excused(msg, nu):
+    """«механізм `x` не новий: …» знімає лише названий; без назви — лише коли неспитаний механізм один (аудит 24.12 №4)."""
+    ms = NOTNEW.findall(msg)
+    if any(not m.strip() for m in ms) and len(nu) == 1: return []
+    named = ticks(' '.join(ms)); return [n for n in nu if not has(n, named)]
+UNITS = {'dvh', 'svh', 'lvh'}   # одиниця живе разом із числом: `100svh` (аудит 24.12 №3)
+def has(name, text): return re.search((r"(?<![a-z_-])" if name in UNITS else r"(?<![\w-])") + re.escape(name) + (r"" if name.endswith('(') else r"(?![\w-])"), text) is not None
 def unasked(msg, uses):
     """Механізми рушія з плану (у бектиках), яких нема ні в назвах рецептів, ні в жодному запиті цього ходу."""
     code = ticks(msg)
@@ -70,23 +76,27 @@ def unasked(msg, uses):
     return [n for n in ENGINE if has(n, code) and not has(n, INDEX_TXT) and not has(n.rstrip('('), asked)]
 WP = re.compile(r"(?:^|\n)[\s*_>·-]*світ\s*⟂\s*план\b([^\n]*)", re.I)   # лише на початку рядка: згадка в реченні — не звірка
 WEBASK = re.compile(r"https?://|пошук|шукай|пошукай|знайди в (?:світі|інтернеті)|\bweb\b|search|release notes", re.I)
+NOWEB = re.compile(r"\b(?:не|без|no|not|without)\s+(?:[\w']+\s+){0,2}?(?:web\s*search|web|search|пошук\w*|шукай|інтернет\w*)", re.I)   # заборона шукати — не розвідка (аудит 24.12 №2)
 def outward(i):
     """Звернення назовні: пошук, сторінка або агент, якому доручено саме світ (локальний підрахунок файлів — ні; Sol №2–3)."""
     n, d = i.get('name'), i.get('input') or {}
-    return n in ('WebSearch', 'WebFetch') or n in ('Agent', 'Task') and (d.get('subagent_type') == 'web-fetch' or bool(WEBASK.search(str(d.get('prompt', '')))))
+    return n in ('WebSearch', 'WebFetch') or n in ('Agent', 'Task') and (d.get('subagent_type') == 'web-fetch' or bool(WEBASK.search(NOWEB.sub(' ', str(d.get('prompt', ''))))))
 def asks(uses): return ' '.join(json.dumps(i.get('input') or {}, ensure_ascii=False) for i in uses if outward(i)).lower()
 def unchecked(msg, uses):
     """Чого бракує звірці готового плану зі світом; None — звірено. Пошуки одним паралельним пучком — один прохід."""
     rows = WP.findall(msg); n = len({i.get('_m') for i in uses if outward(i)})
     if not rows: return 'нема рядка «світ ⟂ план: …»'
     if n < 2: return f'проходів назовні в ході {n}, а треба два: до плану і про готовий план (паралельний пучок — один)'
-    a = asks(uses)
+    a = asks(uses); out = [i for i in uses if outward(i)]
+    late = asks([i for i in out if i.get('_m') != out[0].get('_m')]); told = []
     for r in rows:
         head = re.split(r"\s[—–-]\s", r, maxsplit=1); names = re.findall(r"`([^`\n]+)`", head[0])
         if not names: return 'у рядку «світ ⟂ план» нема назви рішення в бектиках до тире'
         if not re.search(r"взяв|взяла|беру|беремо|відкинув|відкинула|відкидаю|відкидаємо|не беремо", r, re.I): return 'у рядку «світ ⟂ план» нема висновку «взяв … · відкинув …»'
         miss = [x for x in names if not has(x.lower(), a)]
         if miss: return 'у запитах ходу нема ' + ', '.join('`' + x + '`' for x in miss[:3])
+        told += names
+    if not any(has(x.lower(), late) for x in told): return 'назви рішень є лише в першому проході — готовий план у світ не ходив'
     return None
 LAT = str.maketrans('АВ', 'AB')
 def recipes(msg):
@@ -180,7 +190,8 @@ def plan_gates(d, msg):
                for i in x['message']['content'] if isinstance(i, dict) and i.get('is_error')}   # невдалий пошук — не пошук (Sol №2)
     uses = [dict(i, _m=(x.get('message') or {}).get('id') or k) for k, x in enumerate(turn) if x.get('type') == 'assistant'
             for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use' and not (i.get('id') and i['id'] in bad_ids)]
-    web = SKIP.search(msg) or any(outward(i) for i in uses)
+    asked_out = any(outward(i) for i in uses); skip = NOTFORM.search(msg) or (NOTFOUND.search(msg) and asked_out)
+    web = skip or asked_out
     # Ворота «П10» (XMODEL-1 §5 крок 4, Konst 14.12 EquipLens S78–S79: Sol кличуть лише за нагадуванням Konst): план вирішує форму,
     #   а в ході нема ні виклику xreview (Bash `xreview.py run` чи навичка external-review), ні рядка «П10: …» → нагадати одним рядком.
     sol = NOTFORM.search(msg) or P10.search(msg) or any(
@@ -188,20 +199,21 @@ def plan_gates(d, msg):
         or (i.get('name') == 'Skill' and 'external-review' in str((i.get('input') or {}).get('skill', ''))) for i in uses)
     if not web:
         R.append("Ворота «план без світу» (профіль ЦИКЛ п.4, HOOK-2.5): у відповіді план / мікроскоп, а в цьому ході жодного пошуку ззовні. "
-            "Якщо крок вирішує форму (теки, імена, формат і дім даних, інструмент, протокол, API, UI-патерн) — пошукай і допиши три рядки: "
-            "практика · що беремо · що не беремо і чому + джерело з датою; для елемента інтерфейсу — 2–3 варіанти на вибір Konst. "
-            "Шукав і нічого — «практики не знайшов (запити: …)». Крок не вирішує форму — одним рядком скажи це й заверши.")
-    elif not SKIP.search(msg):
+            "Якщо крок вирішує форму (теки, імена, формат і дім даних, інструмент, протокол, API, UI-патерн) — два окремі проходи: до плану (практика, вади) "
+            "і про готовий план (його рішення за назвою), тоді рядок «світ ⟂ план: `<назва, як у запиті>` — взяв … · відкинув … і чому» + джерело з датою; для елемента інтерфейсу — 2–3 варіанти на вибір Konst. "
+            "Шукав і нічого — «практики не знайшов (запити: <які>)»: діє лише після справжнього запиту. Пошук недоступний — так і напиши Konst. "
+            "Крок не вирішує форму — власним рядком «крок не вирішує форму: <чому>» і заверши.")
+    elif not skip:
         why = unchecked(msg, uses)
         if why:
             R.append(f"Ворота «план не звірено зі світом» (профіль ЦИКЛ п.4, Konst 24.12): {why}. Готовий план — ще раз у світ, про що б він не був: пошукай його головні рішення "
                 "за назвою (що кажуть проти, чи є краще), тоді рядок «світ ⟂ план: `<назва, як у запиті>` — взяв … · відкинув … і чому» + джерело з датою. "
-                "Дрібниця — «крок не вирішує форму».")
-        nu = [] if NOTNEW.search(msg) else unasked(msg, uses)
+                "Дрібниця — власним рядком «крок не вирішує форму: <чому>».")
+        nu = excused(msg, unasked(msg, uses))
         if nu:
             R.append(f"Ворота «механізм не спитано» («розвідка до плану», Konst 24.12): план стоїть на {', '.join('`' + n + '`' for n in nu[:4])}, а жоден запит цього ходу "
                 "цієї назви не містить і рецепта про неї в кукбуці нема. Пошукай саме її: вади й зміни в Safari та Chrome за два роки (release notes, bugs.webkit.org), "
-                "— сам або Haiku, — і допиши в план, що це міняє. Уже міряли чи не вирішує крок — рядок «механізм не новий: <чому>».")
+                "— сам або Haiku, — і допиши в план, що це міняє. Уже міряли чи не вирішує крок — рядок «механізм `<назва>` не новий: <чому>».")
     if not sol:
         R.append("Ворота «П10» (tools/claude-code/MODELS.md П10, skill external-review): план вирішує форму, а в цьому ході нема другої думки Sol "
             "(xreview.py run --evidence <замір>) і нема рядка «П10: …». Допиши рядок «П10: Sol — так (клич skill external-review до «так» Konst) "
@@ -231,7 +243,11 @@ def selftest():
     cases = [('план без пошуку → block', D(plan, [U, T('Bash')]), True),
              ('план з WebSearch у цьому ході → тиша', D(plan, [U, T('WebSearch'), T('Bash')]), False),
              ('пошук лише в МИНУЛОМУ ході не рахується → block', D(plan, [U, T('WebSearch'), U, T('Bash')]), True),
-             ('«практики не знайшов (запити: …)» → тиша', D(plan + '\nпрактики не знайшов (запити: x)', [U]), False),
+             ('«практики не знайшов (запити: …)» → тиша', D(plan + '\nпрактики не знайшов (запити: x)', [U, TI('WebSearch', {'query': 'x'})]), False),
+             ('аудит 24.12 №1: «практики не знайшов (запити: x)» без жодного запиту → block', D(plan + '\nпрактики не знайшов (запити: x)', [U]), True),
+             ('аудит 24.12 №1: «(запити: )» порожньо → block', D(plan + '\nпрактики не знайшов (запити: )', [U, TI('WebSearch', {'query': 'x'})]), True),
+             ('аудит 24.12: «крок не вирішує форму» всередині пункту — про підкрок → block', D(plan0 + '\n3. Підпис — тут крок не вирішує форму', [U]), True),
+             ('аудит 24.12 №15: два WebFetch різними проходами, назва в адресі → тиша', D(plan, [U, TI('WebFetch', {'url': 'https://a.dev/x1y'}), TI('WebFetch', {'url': 'https://b.dev/x1y'})]), False),
              ('без плану → тиша', D('Готово, коміт abc.', [U, T('Bash')]), False),
              ('повтор через гачок (stop_hook_active) → тиша', D(plan, [U], True), False),
              ('план на рецепті A66 з пошуком, без синтезу → block', D(plan + '\nЗа A66 — тінь знизу.', [U, T('WebSearch')]), True),
@@ -267,8 +283,9 @@ def selftest():
     texts = [('Sol №5: рецепт без синтезу не ховає звірку плану — обидві причини', D(plan.replace('світ ⟂ план: `x1y` — взяв а · відкинув б\n', '') + '\nЗа A66 — тінь.', [U, T('WebSearch')]), ['рецепт як закон', 'не звірено зі світом']),
              ('аудит 09.12 №3: ворота «не прочитане» одразу просять рядок класу', D('Готово.', [UR, T('Bash')]), ['посилання: <домен>', 'refsite.py']),
              ('аудит 09.12 №8: клас + план без світу → обидві причини одним блоком', D(plan, [UR, RS]), ['посилання без класу', 'план без світу', '(2)']),
-             ('П10: «практики не знайшов» не глушить П10 — рядок-нагадування', D(plan0 + '\nпрактики не знайшов (запити: x)', [U]), ['П10: Sol', 'external-review'])]
-    WS = lambda q: [TI('WebSearch', {'query': x}) for x in ('x1y', q)]
+             ('П10: «практики не знайшов» не глушить П10 — рядок-нагадування', D(plan0 + '\nпрактики не знайшов (запити: x)', [U, T('WebSearch')]), ['П10: Sol', 'external-review']),
+             ('аудит 24.12 №14: ні пошуку, ні П10 → обидва заголовки', D(plan0, [U]), ['план без світу', 'П10: Sol'])]
+    WS = lambda q: [TI('WebSearch', {'query': x}) for x in (q, 'x1y')]
     W1 = lambda q: TI('WebSearch', {'query': q}); bare = plan.replace('світ ⟂ план: `x1y` — взяв а · відкинув б\n', '')
     cases += [('звірка: був один пошук, рядка «світ ⟂ план» нема → block', D(bare, [U, W1('x1y')]), True),
               ('звірка: два пошуки, рядка нема → block', D(bare, [U, WS('щось')]), True),
@@ -283,11 +300,16 @@ def selftest():
               ('Sol №4: «практики не знайшов» без запитів → block', D(bare + '\nПрактики не знайшов.', [U, W1('x')]), True),
               ('Sol №7: рядок без висновку «взяв / відкинув» → block', D(bare + '\nсвіт ⟂ план: `x1y` — дивився', [U, WS('ios')]), True),
               ('Sol №9: `fifo` лише всередині «cfifo» → block', D(bare + '\nсвіт ⟂ план: `FIFO` — взяв а', [U, WS('LIFO and CFIFO')]), True),
+              ('аудит 24.12: назва лише в першому проході → block', D(plan, [U, W1('x1y'), W1('щось інше')]), True),
+              ('аудит 24.12 №2: агент із забороною «не роби web search» — не світ → block', D(plan, [U, W1('x1y'), TI('Agent', {'prompt': 'Не роби web search. Лише відкрий локальний файл x1y.md'})]), True),
               ('звірка: «крок не вирішує форму» → тиша', D(bare + '\nкрок не вирішує форму: опечатка', [U, W1('x')]), False)]
     cases += [('розвідка: план на `webgpu`, а шукали інше → block (випадок QR CC-32)', D(plan + '\nМалюємо через `webgpu`.', [U, WS('ios splash white flash')]), True),
               ('розвідка: `webgpu` у запиті → тиша', D(plan + '\nМалюємо через `webgpu`.', [U, WS('Safari WebGPU release notes 2026')]), False),
               ('розвідка: механізм у prompt агента → тиша', D(plan + '\nМалюємо через `webgpu`.', [U, T('WebSearch'), TI('Agent', {'prompt': 'пошук: вади webgpu в Safari'})]), False),
               ('розвідка: «механізм не новий: …» → тиша', D(plan + '\nМалюємо через `webgpu`.\nмеханізм не новий: міряли на iPhone 12.12', [U, WS('ios splash')]), False),
+              ('аудит 24.12 №3: одиниця з числом `min-height: 100svh` → block', D(plan + '\nСтавимо `min-height: 100svh`.', [U, WS('ios splash')]), True),
+              ('аудит 24.12 №4: «механізм `формат черги` не новий» не знімає `webgpu` → block', D(plan + '\nМалюємо через `webgpu`.\nмеханізм `формат черги` не новий: вже міряли на екрані', [U, WS('ios splash')]), True),
+              ('аудит 24.12 №4: «механізм `webgpu` не новий» → тиша', D(plan + '\nМалюємо через `webgpu`.\nмеханізм `webgpu` не новий: міряли на iPhone 12.12', [U, WS('ios splash')]), False),
               ('розвідка: `zoom` уже в назві рецепта A139 → тиша', D(plan + '\nСтавимо `zoom: 1.18`.', [U, WS('ios splash')]), False),
               ('розвідка: слово без бектиків і схоже ім\'я `webgpu-x` → тиша', D(plan + '\nwebgpu колись; файл `webgpu-x.js`', [U, WS('ios splash')]), False)]
     global INDEX_TXT

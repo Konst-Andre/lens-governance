@@ -81,14 +81,14 @@ def check(repo, today=None, inject=False):
         if rel == 'README.md':
             continue
         r = owner(rel)
-        if IMG.search(rel) and not r:
+        if not r and (IMG.search(rel) or '/' in rel):   # у теці без рядка — будь-який файл: рядок прибрали, а fit_*.js лишився (аудит 24.12)
             orphan.setdefault(rel.split('/')[0] if '/' in rel else '.', []).append(rel)
         elif r and r['state'] in DONE:
             bad.append(f'{r["id"]} «{r["state"]}», а файл лишився: {rel} — видалити (історія — git)')
         if IMG.search(rel) and not rel.lower().endswith('.webp'):
             warn.append(f'не WebP: {rel}')
     for d, fs in orphan.items():   # зведено по теці: 23 однакові пункти ховали причину за обрізаним рядком env_check
-        bad.append(f'знімок без рядка README: {fs[0]}' if len(fs) == 1 else f'знімків без рядка README: {d}/ — {len(fs)} (напр. {os.path.basename(fs[0])})')
+        bad.append(f'файл без рядка README: {fs[0]}' if len(fs) == 1 else f'файлів без рядка README: {d}/ — {len(fs)} (напр. {os.path.basename(fs[0])})')
     live = [r for r in rs if r['state'] in LIVE]
     for r in live:
         mine = [f for f in files if owner(f) is r]
@@ -156,6 +156,13 @@ def selftest():
     case('знімки без рядка — зведено по теці', row('QRL-1', 'обрано'), ['QRL-1_t/light.webp', 'QRL-1_t/fit_b.css'] + [f'QRL-2_x/{i}.webp' for i in range(5)], '✗', want_txt='QRL-2_x/ — 5')
     case('інша таблиця нижче не судиться', row('QRL-1', 'обрано') + '\nтекст\n\n| a | b |\n|---|---|\n| 1 | 2 |\n', ['QRL-1_t/light.webp', 'QRL-1_t/fit_b.css'], '✓')
     case('id-префікс не плутає QRL-1 і QRL-10', row('QRL-1', 'обрано'), ['QRL-1_t/light.webp', 'QRL-1_t/fit_b.css', 'QRL-10_y/a.webp'], '✗')
+    case('рядок прибрано, а накладка лишилась', '', ['QRL-1_t/fit_b.js'], '✗', want_txt='без рядка')
+    case('README нема, і знімків нема', None, ['fit_b.css'], '✗', want_txt='README.md нема')
+    case('відкинуто, файли лишились', row('QRL-1', 'відкинуто'), ['QRL-1_t/fit_b.js'], '✗', want_txt='відкинуто')
+    six = [f'QRL-{i}' for i in range(1, 7)]
+    case('живих 6 > 5', ''.join(row(i, 'обрано') for i in six), [f'{i}_t/{f}' for i in six for f in ('light.webp', 'fit_b.css')], '⚠', want_txt='живих примірок 6')
+    r = os.path.join(T, 'core'); os.makedirs(r + '/lens/shots/X-1_t'); os.makedirs(r + '/kernel'); open(r + '/kernel/Lens_INDEX.md', 'w').close()
+    open(r + '/lens/shots/X-1_t/a.webp', 'wb').write(b'x' * 4_000_000); b, w, _ = check(r); n += 2; ok += any('у ядрі' in x for x in b); ok += any('МБ >' in x for x in w)
     shutil.rmtree(T)
     print(f'shots_check selftest: {ok}/{n}')
     return ok == n

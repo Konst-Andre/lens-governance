@@ -54,6 +54,7 @@ def problems(html, root):
     bad, seen = [], set()
     for t in TAG.findall(html):
         href = re.search(r'href="([^"?]+)', t)[1]; q = [int(re.search(p + r': (\d+)', t)[1]) for p in ('device-width', 'device-height', 'pixel-ratio')]
+        if 'orientation: portrait' not in t: bad.append(f'{href}: тег не для портрета — портретний запуск лишиться без картинки'); continue
         theme = re.search(r'prefers-color-scheme: (\w+)', t); seen.add((*q, theme and theme[1])); f = Path(root) / href.lstrip('/')
         if not f.is_file(): bad.append(f'нема файла {href}'); continue
         size = Image.open(f).size
@@ -79,7 +80,8 @@ def selftest():
         Image.new('RGB', (10, 10)).save(t / 's/1125x2436-dark.png'); want('чужий розмір ловить', any('замість' in x for x in problems(h, t)))
         (t / 's/750x1334-light.png').unlink(); want('зниклий файл ловить', any('нема файла' in x for x in problems(h, t)))
         want('бракує теми — ловить', any('dark' in x for x in problems(re.sub(r'.*scheme: dark.*\n', '', h), t)))
-    print(f'selftest ✓ {ok} · ✗ {7 - ok}'); return ok != 7
+        want('альбомна орієнтація замість портретної — ловить (аудит 24.12)', any('не для портрета' in x for x in problems(h.replace('orientation: portrait', 'orientation: landscape', 1), t)))
+    print(f'selftest ✓ {ok} · ✗ {8 - ok}'); return ok != 8
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0]); s = p.add_subparsers(dest='cmd', required=True)

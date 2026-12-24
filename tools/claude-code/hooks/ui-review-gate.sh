@@ -297,7 +297,7 @@ if mode == "done":
         if tok and len(tok) >= 30: textrec = f"\n[шум у тексті лишено: {tok}]"
         else:
             print(f"✗ технічний шум у новому тексті ({len(noisy)}): " + " · ".join(f"{f['kind']} «{f['t'][:60]}» — {f['msg'][:110]}" for f in noisy[:4]) +
-                  f". Перепиши за tools/claude-code/VOICE.md (чернетку — node tools/claude-code/text_noise.mjs --text \"…\"), прожени ui_lint і done знову; текст лишається свідомо — done \"<огляд>\" {top} --text-ok \"<чому, ≥ 30 знаків>\""); sys.exit(1)
+                  f". Перепиши за tools/claude-code/VOICE.md (чернетку — node <ядро>/tools/claude-code/text_noise.mjs --text \"…\"), прожени ui_lint і done знову; текст лишається свідомо — done \"<огляд>\" {top} --text-ok \"<чому, ≥ 30 знаків>\""); sys.exit(1)
     # ⑥ рух — кліп (Konst AE S140): дифф додає рух → кліп MP4 існує (> 10 КБ) або причина без кліпу
     cliprec = ""
     if motion_in(top, files):

@@ -47,6 +47,30 @@ def section(text, head_re):
     return '\n'.join(out) if on or out else None
 
 
+def mention(lines, rx):
+    """Знаків про пункт у файлі: рядки з id + абзаци під заголовком, де він названий (до наступного заголовка того самого чи вищого рівня).
+    Аудит 24.12.2026 (Sol і Sonnet): рішення розділом під «## SP-1» рахувалось як 7 знаків."""
+    n, lvl, fence = 0, 0, False
+    for l in lines:
+        if l.startswith('```'): fence = not fence
+        m = None if fence else re.match(r'(#+)\s', l)
+        if m and lvl and len(m[1]) <= lvl: lvl = 0
+        if m and not lvl and rx.search(l) and len(m[1]) > 1 and os.environ.get('HC_INJECT') != 'headspread': lvl = len(m[1])
+        if lvl or rx.search(l): n += len(l)
+    return n
+
+
+def pointer(st):
+    """Стартове-вказівник (START-2): ≤ 3 рядки без змісту §0 — йому нема чого «відставати»; → причини, чому це не вказівник."""
+    nl = [x for x in st.splitlines() if x.strip()]; body = ' '.join(nl); why = []
+    if len(nl) > 3: why.append(f'{len(nl)} рядків (> 3)')
+    ids = sorted(set(re.findall(r'(?<![\w-])' + ID_RE + r'(?![\w-])', body)))
+    if ids: why.append('id черги ' + ' '.join(ids[:4]))
+    if re.search(r'(?<!\w)(далі\s*:|першим ділом|перший крок|перше\s*:)', body, re.I): why.append('«Далі: / Перший крок / Перше:»')
+    if re.search(r'(?<![\d.])\d{1,2}\.\d{2}(?:\.\d{2,4})?(?![\d.])', body): why.append('дата рішення')
+    return why
+
+
 def starter(text):
     m = re.search(r'^```text[^\n]*\n(.*?)^```', text, re.M | re.S)
     return m.group(1) if m else None
@@ -135,11 +159,12 @@ def absence(repo, text, s0, st, sm, qf, tail, L):
         elif added: L.append(('✓', f'(11) рішення сесії в черзі: {len(added)}'))
     # (13) стартове не старше за §0: (а) id із заголовка рядка §0 з «ЗАРАЗ / ПЕРШИЙ» — у стартовому; (б) §0 мінявся комітами сесії після
     #      останньої зміни стартового → ⚠ (тиша — «стартове: без змін» у коміті, як «бриф: без змін»)
+    #      (13а)–(13в) — лише для стартового зі змістом §0: вказівник не старіє (аудит 24.12: правильне стартове давало ✗ після 3 комітів)
     if s0 and st:
         need = sorted({i for ln in s0.splitlines() for head in [ln.split(':**', 1)[0] if ':**' in ln else ''] if NOW_RE.search(head)
                        for i in re.findall(r'(?<![\w-])' + ID_RE + r'(?![\w-])', head)})
         miss = [i for i in need if i not in st]
-        if miss: L.append(('✗', f'(13) стартове мовчить про те, що §0 називає першим: {", ".join(miss)} — новий агент почне не з того'))
+        if miss and pointer(st): L.append(('✗', f'(13) стартове мовчить про те, що §0 називає першим: {", ".join(miss)} — новий агент почне не з того'))
         # (13в) EXAM-3R замір 07.12: новий агент вірить стартовому більше, ніж §0 — «Перший крок — X» стартового ⟂ перший id після «Далі:» у §0 → ✗
         fd = re.search(r'\*\*Далі:\*\*\s*([^\n]*)', s0); fs = re.search(r'Перший крок\s*[—–-]\s*([^\n]*)', st)
         di = re.search(r'(?<![\w-])' + ID_RE + r'(?![\w-])', fd.group(1)) if fd else None
@@ -149,16 +174,9 @@ def absence(repo, text, s0, st, sm, qf, tail, L):
         # (13г) START-2 (Konst 20.12.2026, QR CC-25): стартове — вказівник (репо · «Старт — CLAUDE.md» · §0), не зріз §0: > 3 непорожніх рядків
         #      чи зміст §0 (id черги · «далі» · «першим ділом» · дата рішення) → ⚠. Зуб: HC_INJECT=startptr.
         if os.environ.get('HC_INJECT') != 'startptr':
-            nl = [x for x in st.splitlines() if x.strip()]
-            body = ' '.join(nl)
-            why = []
-            if len(nl) > 3: why.append(f'{len(nl)} рядків (> 3)')
-            ids = sorted(set(re.findall(r'(?<![\w-])' + ID_RE + r'(?![\w-])', body)))
-            if ids: why.append('id черги ' + ' '.join(ids[:4]))
-            if re.search(r'(?<!\w)(далі\s*:|першим ділом|перший крок|перше\s*:)', body, re.I): why.append('«Далі: / Перший крок / Перше:»')
-            if re.search(r'(?<![\d.])\d{1,2}\.\d{2}(?:\.\d{2,4})?(?![\d.])', body): why.append('дата рішення')
+            why = pointer(st)
             if why: L.append(('⚠', f'(13г) стартове несе зміст §0 ({"; ".join(why)}) — стартове — вказівник: репо · Старт — CLAUDE.md · §0 самері; усе «далі» — у §0 (START-2)'))
-        if tail:
+        if tail and pointer(st):
             # «стартове: без змін» = перечитано на цьому коміті: старіші коміти §0 воно закриває теж (Konst 23.12.2026, Світло УЗ: ✗ не гас після перечитування)
             n, seen_st, reread = 0, False, False
             for c in git(repo, 'log', '--format=%H', f'--grep=session_{tail}', '--', sm).split():
@@ -516,7 +534,7 @@ def check_repo(repo, now=None):
             #      Світ (ADR, 10.12.2026): запис рішення — щоб не відтворювати його з чатів і тікетів; дім один, решта — вказівники.
             rx = re.compile(r'(?<![\w-])' + re.escape(i) + r'(?![\w.])'); sp = []
             for p in live_md:
-                ch = sum(len(l) for l in live_md[p] if rx.search(l))
+                ch = mention(live_md[p], rx)
                 if ch >= SPREAD_CH: sp.append(os.path.basename(p) if p.startswith(repo + os.sep) else os.path.relpath(p, os.path.dirname(repo)).split(os.sep)[0] + ':' + os.path.basename(p))
             why = ([f'{n} самері'] if n >= N_BRIEF else []) + ([f'рішення в {len(sp)} файлах: ' + ', '.join(sp[:4]) + (f' +{len(sp) - 4}' if len(sp) > 4 else '')] if len(sp) >= SPREAD_N else [])
             if why: cand.append((len(sp), f'{i} (' + ' · '.join(why) + ')'))
@@ -1282,7 +1300,8 @@ def selftest():
             fp = os.path.join(r, path); os.makedirs(os.path.dirname(fp), exist_ok=True); open(fp, 'w').write(body)
             sh(r, 'git', 'add', '-A'); sh(r, 'git', 'commit', '-qm', msg + '\n\nClaude-Session: https://claude.ai/code/session_T')
         return r
-    S5 = lambda s0, st='Старт: docs/CHERGA.md', s1='': f'# S\n## §0 ВІДКРИТЕ\n{s0}\n## §1 ХОДИ\n{s1}\n## §6 Стартове\n```text\n{st}\n```\n'
+    S5_OLD = 'Старт: docs/CHERGA.md\nДалі: правка'   # зміст §0 у стартовому — старий вигляд: (13а)–(13б) судять лише його
+    S5 = lambda s0, st=S5_OLD, s1='': f'# S\n## §0 ВІДКРИТЕ\n{s0}\n## §1 ХОДИ\n{s1}\n## §6 Стартове\n```text\n{st}\n```\n'
     SM = 'docs/summary/P_SUMMARY_2026-10-18.md'
     D5 = '- **В-2** · **нове рішення** про екран\n- **В-1** · старе\n'
     cases += [
@@ -1300,6 +1319,8 @@ def selftest():
         ('(13б) три коміти §0 без позначки, тоді перечитано («стартове: без змін») → старіші закрито, тиша', mk5(steps=[(SM, S5('- a'), 'с1'), (SM, S5('- b'), 'с2'), (SM, S5('- c'), 'с3'), (SM, S5('- d'), 'с4'), (SM, S5('- e'), 'с5 стартове: без змін — лише вказує')]), '!старше за §0'),
         ('(13б) після перечитування §0 змінився ще раз → лічить лише новий', mk5(steps=[(SM, S5('- a'), 'с1'), (SM, S5('- b'), 'с2'), (SM, S5('- c'), 'с3 стартове: без змін — лише вказує'), (SM, S5('- d'), 'с4')]), 'старше за §0 на 1 коміт'),
         ('(13б) ті самі коміти з «стартове: без змін — …» → тиша', mk5(steps=[(SM, S5('- a'), 'с1'), (SM, S5('- b'), 'с2 стартове: без змін — дрібне'), (SM, S5('- c'), 'с3 стартове: без змін — дрібне')]), '!старше за §0'),
+        ('(13а) вказівник мовчить про «ЗАРАЗ» — так і треба (аудит 24.12) → тиша', mk5(S5('- **0.1 · AE-W — ЗАРАЗ:** крок 2', 'Продукт, Claude Code.\nСтарт: CLAUDE.md «Старт сесії».\nВідкрите — самері §0.')), '!(13)'),
+        ('(13б) вказівник, §0 змінено 3 комітами → тиша (аудит 24.12)', mk5(steps=[(SM, S5(x, 'Старт: CLAUDE.md, самері §0.'), 'с' + x) for x in ('- a', '- b', '- c', '- d')]), '!старше за §0'),
         ('(14) S155 ④: id `AE-Q` додано → закрито → узято знову → ✗', mk5(steps=[('docs/CHERGA.md', Q10 + '| `AE-Q` | перше | 1 | y |\n', 'додав'), ('docs/CHERGA.md', Q10, 'закрив'), ('docs/CHERGA.md', Q10 + '| `AE-Q` | інше | 2 | y |\n', 'знову')]), '(14) id відкритого пункту'),
         ('(14) рядок `AE-Q` лише правився (число входжень те саме) → тиша', mk5(steps=[('docs/CHERGA.md', Q10 + '| `AE-Q` | перше | 1 | y |\n', 'додав'), ('docs/CHERGA.md', Q10 + '| `AE-Q` | правка | 1 | y |\n', 'правка'), ('docs/CHERGA.md', Q10 + '| `AE-Q` | ще | 1 | y |\n', 'ще')]), '!(14)'),
         ('(15) S155 ⑦: §1 «1 · 3 · 2» → ✗', mk5(S5('- a', s1='1. перший\n3. третій\n2. другий')), '(15) §1 не по порядку'),

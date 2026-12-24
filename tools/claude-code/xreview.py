@@ -584,10 +584,6 @@ def run(a):
         print(f'✗ вхід не відправлено: {e}'); return 2
     files = (a.file or []) + (getattr(a, 'evidence', None) or [])
     st = load_state()
-    if not a.konst and not gpt_off():
-        lim = chatgpt_limits(); left = [int(x) for x in re.findall(r'залишок (\d+) %', lim)]
-        if left and min(left) < LEFT_MIN and os.environ.get('XREVIEW_INJECT') != 'left':
-            print(f'✗ ліміт на межі (< {LEFT_MIN} %): {lim} — чекай скиду або слово Konst «клич Sol» (--konst)'); return 6
     try:
         prompt = pack(q, files, a.trigger, pointers=bool(iso_ok() and not a.no_repo and repo_root(files)), inline=set(getattr(a, 'evidence', None) or []))
     except (ValueError, OSError) as e:
@@ -637,6 +633,10 @@ def run(a):
 
     gone = gpt_off()
     if gone: return backup(3, f'GPT вимкнено ({gone})')
+    if not a.konst:   # поріг — теж «Sol недоступний»: питаємо запасного, а не лишаємо крок без другої думки (аудит 24.12, обидві моделі)
+        lim = chatgpt_limits(); left = [int(x) for x in re.findall(r'залишок (\d+) %', lim)]
+        if left and min(left) < LEFT_MIN and os.environ.get('XREVIEW_INJECT') != 'left':
+            return backup(6, f'ліміт на межі (< {LEFT_MIN} %): {lim} — Sol: чекай скиду або слово Konst «клич Sol» (--konst)')
     ok, line = logged_in()
     if ok is None: return backup(7, line)
     if not ok: return backup(3, f'нема входу Codex ({line}) — bash tools/claude-code/codex_login.sh → посилання й код Konst останнім текстом ходу')
@@ -666,6 +666,7 @@ def state(_a):
     if gone: print(f'GPT вимкнено ({gone}) · друга думка — {SPARE} · викликів у сесії {len(st["calls"])}'); return 0
     ok, line = logged_in()
     print(f'вхід: {"✓" if ok else "✗"} {line} · модель {pretty(MODEL)} · Codex {cli_version()} · пастка {"✓" if canary_ok() else "⏳ перед першим run"} · викликів у сесії {len(st["calls"])}')
+    if not ok: print(f'  відповість запасний {SPARE} (лише уривки, ціна 0) — або вхід: bash tools/claude-code/codex_login.sh')
     for c in st['calls']:
         print(f'  {c["t"]} {c["trigger"] or "—"} {c["effort"]} ' + (f'{c["secs"]} с · {c["findings"]} зауважень' if c['secs'] is not None else 'збій після відправлення')
               + f' · {c["chars"]} знаків')
@@ -889,6 +890,9 @@ def selftest(_a):
             c, o = go({'konst': True, 'file': [f'{good}:3-4']}, m)
             check(f'Sol недоступний ({why}) → запасний відповів, код 0, уривок текстом, модель у звіті — запасна', c == 0 and SPARE in o and 'рядок 3' in asked[-1] and f'друга думка: {SPARE}' in o)
         check('відмова Sol і запасний — один виклик', len(load_state()['calls']) == 4 and all(x['findings'] == 1 for x in load_state()['calls']))
+        l1 = globals()['chatgpt_limits']; globals()['chatgpt_limits'] = lambda *x, **k: L.format(14, 90)
+        c, o = go({}); check('залишок 14 % → запасний відповів, Sol не кликано, код 0 (аудит 24.12)', c == 0 and SPARE in o and 'ліміт на межі' in o)
+        globals()['chatgpt_limits'] = l1
         vo = Path(td, 'voff.json'); vo.write_text('{"good": "1.0.0", "bad": {}}'); os.environ['XREVIEW_VERSIONS'] = str(vo); argsf.unlink(missing_ok=True)
         with contextlib.redirect_stdout(io.StringIO()): off(argparse.Namespace(why='підписку скасовано'))
         c, o = go({'konst': True}); check('off: Codex не кликано зовсім, відповів запасний', c == 0 and not argsf.exists() and 'GPT вимкнено' in o)
