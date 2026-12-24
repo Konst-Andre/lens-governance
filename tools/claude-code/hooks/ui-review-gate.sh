@@ -41,7 +41,7 @@ CHECK = ("чек-лист огляду (як користувач, а не ли�
          "другорядна кнопка — підйом матеріалу, не «примара» (біле на білому з тонкою рамкою читається як вимкнене); значок і текст в одній кнопці — на одній висоті (стрілку-символ шрифт ставить нижче — SVG); "
          "одна дія — один вигляд на всіх екранах (поставити поруч той самий елемент двох екранів: рамка, лінія на всю ширину, «Видалити»); "
          "кнопка називає результат («Завантажити KPI», не «ОК»); текст «як кажуть люди», без жаргону — або прибрати, якщо зайвий; текст людині (порада, попередження, «i») — повними реченнями, як сказала б людина, що допомагає: що сталося · що зробити, звертання «ви», без стискання до телеграми; еталон і пари «було → стало» — tools/claude-code/VOICE.md; чернетку — `node tools/claude-code/text_noise.mjs --text \"…\"` (технічний шум: накази, стіна слів, слово машини), тоді прочитати очима того, хто читатиме, і переписати раз; "
-         "помилка — що сталося · чому · що робити (каже «скажи агенту» — поруч кнопка «Скопіювати для Claude» зі знімком збою: дія · відповідь сервера · номери · час · версія сторінки). "
+         "помилка — коротко: що сталося (2–4 слова) · що зробити (одне речення), тостом, не абзацом на тілі вікна чи картки, без коду й технічних слів (Konst 24.12.2026); внутрішній інструмент (каже «скажи агенту» — поруч кнопка «Скопіювати для Claude» зі знімком збою: дія · відповідь сервера · номери · час · версія сторінки). "
          "④ стан, якого не досягти на здоровій системі (збій, «не стартував», порожньо), — Konst отримує спосіб побачити його сам: демо-режим за входом або прев'ю, посилання у звіті; «іди тестуй» без такого способу — не звіт. "
          "⑤ машинне (обрізання, прилипання, контраст, тап, ряд, iOS-зум, скрол, кромка, паритет тем — перелік — у шапці скрипта) — tools/claude-code/ui_lint.mjs, ✗ 0 у темах продукту — типово обидві, --themes light|dark для продукту з однією схемою. "
          "⑥ рух (transition · animation · пружина · requestAnimationFrame) — кліп MP4 у чат (SendUserFile) + смуга кадрів очима агента: python3 tools/claude-code/clip.py <сценарій.json> <тека> (Konst AE S140); кадр — УВЕСЬ екран, не кроп предмета: рух зсуває центр і праву частину — дивись, чи вони йдуть разом (Konst AE S146; кроп без crop_why clip.py не пустить); done вимагає --clip <файл.mp4> або --no-clip \"<чому, ≥ 30 знаків>\".")
@@ -113,6 +113,18 @@ def new_noise(top, files, mk):   # шум із позначки ui_lint, що с
         parts = [tri(ws(x)) for x in f["t"].split(" | ")]; t = set().union(*parts) if parts else set()
         if t and len(t & have) >= .6 * len(t) or not t and any(ws(f["t"]) == ws(l) for l in add): out.append(f)
     return out
+
+def src_noise(top, files):   # СХОВАНИЙ текст (помилка, тост, порожній стан), якого ui_lint на екрані не бачив: судимо додані рядки просто з коду (пропуск Konst Світло УЗ, 24.12.2026 — «Код: phone AbortError.» у вікні сповіщень)
+    tn = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x/x"))), "text_noise.mjs")
+    fs = [f for f in files if re.search(r"\.(m?js|html?)$", f) and "/shots/" not in "/" + f and os.path.isfile(os.path.join(top, f))]
+    if not fs or not os.path.isfile(tn): return []
+    try: F = json.loads(subprocess.run(["node", tn, "--src", "--json", *[os.path.join(top, f) for f in fs]], capture_output=True, text=True, timeout=30).stdout or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired): return []
+    new = {}
+    for f in fs:
+        if not git(top, "ls-files", "--", f): new[os.path.join(top, f)] = None; continue
+        new[os.path.join(top, f)] = {n for a, b in re.findall(r"(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@", git(top, "diff", "-U0", "HEAD", "--", f)) for n in range(int(a), int(a) + int(b or 1))}
+    return [f for f in F if new.get(f["file"], set()) is None or f["ln"] in new.get(f["file"], set())]
 
 MOTION = re.compile(r"\btransition\s*:|@keyframes|\banimation(-name)?\s*:|requestAnimationFrame|\.animate\(|--spring|\bspring\b|will-change\s*:\s*transform", re.I)
 def live_fits(top, files):   # ⑦ порт ≡ примірка (AE S145, В-373 · В-371): дифф міняє продукт (не shots/), а примірку-накладку shots/**/fit_* міняли ≤ 14 днів тому
@@ -279,6 +291,7 @@ if mode == "done":
               f"сторінку не запустити — done \"<огляд>\" {top} --no-lint \"<чому, ≥ 30 знаків>\""); sys.exit(1)
     # №47 технічний шум (пропуск Konst QR CC-29, 22.12.2026): ui_lint знайшов шум — і він у тексті ЦЬОГО диффу → переписати; старий текст продукту не чіпаємо
     textrec, noisy = "", new_noise(top, files, lint_mark(hx)) if lint else []
+    noisy += [f | {"kind": f["at"] + " " + f["kind"]} for f in src_noise(top, files) if f["t"] not in {x["t"] for x in noisy}]
     if noisy:
         tok = opt("--text-ok")
         if tok and len(tok) >= 30: textrec = f"\n[шум у тексті лишено: {tok}]"
@@ -370,6 +383,11 @@ if mode == "selftest":
         nz("Натисни кнопку внизу екрана"); r = dn(note, tmp); say(r.returncode == 1 and "технічний шум" in r.stdout and not os.path.exists(mark(hx)), "зуби №47: шум у новому тексті (з <b> посередині) → ✗")
         r = dn(note, tmp, "--text-ok", "дослівний напис меню телефона, інакше не знайдуть"); say(r.returncode == 0 and "шум у тексті лишено" in open(mark(hx)).read(), "№47: --text-ok з причиною → ✓, причина в позначці"); os.remove(mark(hx))
         nz("Старий текст продукту, якого дифф не чіпав"); r = dn(note, tmp); say(r.returncode == 0, "№47: шум у старому тексті → не блокує"); os.remove(mark(hx)); os.remove(lint_mark(hx)); open(f"{tmp}/a.html", "w").write("<p>3</p>")
+        # схований текст помилки в JS, якого ui_lint на екрані не бачив (Konst, Світло УЗ 24.12.2026)
+        open(f"{tmp}/app.mjs", "w").write("export const why = e => 'Не вдалося ввімкнути. Код: ' + e.name;\n"); files, hx = ui_state(tmp); open(lint_mark(hx), "w").write("✗0")
+        r = dn(note, tmp); say(r.returncode == 1 and "код помилки" in r.stdout and not os.path.exists(mark(hx)), "зуби: код помилки в новому JS, екран збою не показаний ui_lint → ✗")
+        os.remove(lint_mark(hx)); open(f"{tmp}/app.mjs", "w").write("export const why = () => 'Спробуйте ще раз.';\n"); files, hx = ui_state(tmp); open(lint_mark(hx), "w").write("✗0")
+        r = dn(note, tmp); say(r.returncode == 0, "короткий текст помилки в JS → ✓"); [os.remove(x) for x in (mark(hx), lint_mark(hx)) if os.path.exists(x)]; os.remove(f"{tmp}/app.mjs")
         # ⑥ рух → кліп (Konst AE S140)
         open(f"{tmp}/m.css", "w").write(".r{transition:transform .3s}"); files, hx = ui_state(tmp); open(lint_mark(hx), "w").write("✗0")
         if os.path.exists(mark(hx)): os.remove(mark(hx))   # позначка минулого прогону з тим самим хешем
