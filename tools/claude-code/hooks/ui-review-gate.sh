@@ -262,7 +262,7 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
         elif m.group(2) == "✓" and len(re.sub(r"[\s·,;—–-]", "", body)) < 8: weak.append(f"{n} (✓ без доказу)")
     if weak: print("✗ «Перед видачею»: " + " · ".join(weak) + " — кожен пункт: «N ✓ доказ (число · вивід · знімок)» або «N н/з, бо …». Пункти: " + " · ".join(f"{n}) {t}" for n, t in items)); sys.exit(1)
     # Стенд з рухом без «Рентгена» Konst не може заміряти на телефоні (Світло УЗ, раунд 24, 24.12.2026: «якого фіга отакі лічильники… наш рентген»).
-    page = open(f, encoding="utf-8", errors="replace").read()
+    page = re.sub(r"<!--.*?-->", "", open(f, encoding="utf-8", errors="replace").read(), flags=re.S)   # згадка в коментарі — не підключення (аудит 24.12: Sol №4 ⟂ Sonnet)
     if re.search(r"\.animate\(|@keyframes", page) and not re.search(r"__xray|xray\.js", page) and not re.search(r"без рентгена, бо \S", note):
         print("✗ у файлі є рух, а «Рентгена» нема: підключи tools/claude-code/xray.js перемикачем (tools/claude-code/SHOTS.md, пункт «Рентген») — або в огляді «без рентгена, бо …»"); sys.exit(1)
     b = blob_of(f)
@@ -530,7 +530,7 @@ if mode == "selftest":
         f8 = f"{sb}/P/s_v8.html"; open(f8, "w").write("<script>x.animate([],1)</script>")
         r = iss(f8, note, full); say(r.returncode == 1 and "Рентгена" in r.stdout, "зуби: рух без Рентгена → ✗")
         r = iss(f8, note + " · без рентгена, бо суджу на ПК", full); say("Рентгена" not in r.stdout, "рух з причиною «без рентгена, бо …» → далі")
-        open(f8, "w").write("<script>x.animate([],1);window.__xray</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); os.remove(f8)
+        open(f8, "w").write("<script>x.animate([],1);window.__xray</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); open(f8, "w").write("<!-- xray.js --><script>x.animate([],1)</script>"); r = iss(f8, note, full); say("Рентгена" in r.stdout, "«Рентген» лише в коментарі → ✗"); os.remove(f8)
         for p in (issue_mark(b5), f"/tmp/lens-uilint-blob-{b5}"):
             if os.path.exists(p): os.remove(p)
         shutil.rmtree(sbx, ignore_errors=True)

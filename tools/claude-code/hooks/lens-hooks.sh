@@ -155,6 +155,8 @@ open(sys.argv[1],"w").write(json.dumps(r[0])+"\n"); open(sys.argv[2],"w").write(
   e="CLAUDE_CODE_AUTO_COMPACT_WINDOW=450000 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92 LENS_ROOT=$t/none LENS_REV_MARK=$t/revmark"   # REV-1: тест не ганяє ревізію справжніх репо й не чіпає справжню мітку
   o="$(printf '{"session_id":"c1","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m x"},"transcript_path":"%s"}' "$t/big.jsonl" | env $e LENS_ROOT="$t/none" bash "${BASH_SOURCE[0]}" PostToolUse)"
   ok "$o" "⚠ контекст 330 тис." "ревізія на 315 тис." && echo "✓ ctx_watch після коміту: 330 тис. → ⚠ одним JSON" || { echo "✗ ctx_watch після коміту: «$(printf '%s' "$o" | cut -c1-120)»"; bad=1; }
+  o="$(printf '{"session_id":"c1b","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{},"transcript_path":"%s"}' "$t/big.jsonl" | env $e LENS_MARK_DIR="$t/nomark" LENS_HELD="$t/nh" LENS_FLAG="$t/nf0" bash "${BASH_SOURCE[0]}" PostToolUse)"
+  ok "$o" "⚠ контекст 330 тис." && echo "✓ ctx_watch на перетині порога: Edit без коміту → ⚠ (S7 Світла УЗ)" || { echo "✗ ctx_watch на перетині: «$(printf '%s' "$o" | cut -c1-120)»"; bad=1; }
   o="$(printf '{"session_id":"c2","hook_event_name":"UserPromptSubmit","prompt":"далі","transcript_path":"%s"}' "$t/big.jsonl" | env $e LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" bash "${BASH_SOURCE[0]}" UserPromptSubmit)"
   ok "$o" "⚠ контекст 330 тис." && echo "✓ ctx_watch на повідомлення Konst: ⚠ у контексті" || { echo "✗ ctx_watch на повідомлення: «$(printf '%s' "$o" | cut -c1-120)»"; bad=1; }
   o="$(printf '{"session_id":"c3","hook_event_name":"SessionStart","source":"compact","transcript_path":"%s"}' "$t/cmp.jsonl" | env $e LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" LENS_SKILLS_DIR="$t/skills" bash "${BASH_SOURCE[0]}" SessionStart)"
@@ -258,7 +260,7 @@ case "$ev" in
     o="$(printf '%s' "$in" | python3 "$h/rules-guard.py" pre 2>>"$E")"; [ -n "$o" ] && fire rules-guard "$o"; exit 0 ;;
   post)
     hm="$(held PostToolUse)"; [ -n "$hm" ] && hm="$(fire held "$hm")"
-    case "$tool" in Read|Bash|Grep|WebSearch|WebFetch) ;; *) [ -n "$hm" ] && printf '%s\n' "$hm"; exit 0;; esac
+    case "$tool" in Read|Bash|Grep|WebSearch|WebFetch) ;; *) c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && hm="$(mrg "$(fire ctx-watch "$c")" "$hm")"; [ -n "$hm" ] && printf '%s\n' "$hm"; exit 0;; esac   # S7 Світла УЗ: поріг — на будь-якому інструменті
     printf '%s' "$in" | bash "$h/ui-guard.sh" mark 2>>"$E"
     # після коміту — два нагадування можуть збігтись (огляд UI · бриф, BRIEF-2 19.10.2026): одне повідомлення, обидва тексти
     o1="$(printf '%s' "$in" | bash "$h/review-remind.sh" post 2>>"$E")"; o2="$(printf '%s' "$in" | bash "$h/brief-guard.sh" post 2>>"$E")"
@@ -268,7 +270,7 @@ case "$ev" in
     [ -n "$o1" ] && [ -n "$o2" ] && po="$(fire "review-remind+brief-guard" "$(python3 -c 'import json,sys; a,b=(json.loads(x)["hookSpecificOutput"] for x in sys.argv[1:3]); print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":a["additionalContext"]+"\n\n"+b["additionalContext"]}},ensure_ascii=False))' "$o1" "$o2")")"
     [ -z "$o1" ] && [ -z "$o2" ] && [ "$tool" = Bash ] && po="$(run handoff-remind.sh post || run env-remind.sh post)"   # пам'ять після коміту (AE S109): нові ✗ / ⚠ handoff_check · коміт змінив аркуш середовища → запропонувати оновити (ENV-1)
     # AE S141 (В-352): після кожного `git commit` — ctx_watch: ⚠, коли контекст ≥ порога ревізії (крок нічної зміни закінчується комітом, а повідомлень Konst уночі нема)
-    c=""; [ "$tool" = Bash ] && c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && po="$(mrg "$po" "$(fire ctx-watch "$c")")"
+    c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && po="$(mrg "$po" "$(fire ctx-watch "$c")")"
     # EquipLens S89 (Konst 22.12.2026: «пиши, де що діє»): коміт ядра → рядок «діє: …» (core_sync.py post; не коміт — без Python)
     r=""; [ "$tool" = Bash ] && case "$in" in *git*commit*) r="$(printf '%s' "$in" | python3 "$h/../core_sync.py" post 2>>"$E")";; esac; [ -n "$r" ] && po="$(mrg "$po" "$(fire core-reach "$r")")"
     po="$(mrg "$po" "$hm")"; [ -n "$po" ] && printf '%s\n' "$po" ;;
