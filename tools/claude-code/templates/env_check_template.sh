@@ -34,7 +34,7 @@ printf '%s\n' "$gout" | awk '/^\[/{h=$0} /^[[:space:]]+⚠/{sub(/^[[:space:]]+/,
 case "$gate" in *"✗ 0"*) ;; *) fail=1 ;; esac   # ✗ гейта продукту — exit 1
 # борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує прилад ядра (AUD-6 · 24.12.2026: свого списку й лічби продукт не тримає)
 AC="${K:-$([ -d ../lens-governance ] && echo ../lens-governance || echo /tmp/lens-governance)}/tools/claude-code/audit_class.py"
-if grep -q '^def line' "$AC" 2>/dev/null; then aud="$(python3 "$AC" age . "$AUDITF" 2>/dev/null)$(python3 "$AC" line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
+if grep -q '^def age' "$AC" 2>/dev/null; then aud="$(python3 "$AC" age . "$AUDITF" 2>/dev/null || echo '⚠ вік аудиту правил не лічено: audit_class.py впав')$(python3 "$AC" line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
 else aud="аудит правил: — · ⚠ борг аудиту не лічено: ядра поруч нема або його клон старий"; fi
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт: $gate · $aud"
 K=../lens-governance; [ -d "$K" ] || K=/tmp/lens-governance; [ -f "$K/tools/claude-code/profile_check.sh" ] && bash "$K/tools/claude-code/profile_check.sh"   # профіль: з репо (LENS_PROFILE=1) чи з налаштувань акаунта — lens-governance:tools/claude-code/ACCOUNT_MOVE.md п.1-а / 1-б

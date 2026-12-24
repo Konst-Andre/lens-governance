@@ -29,7 +29,7 @@ gout=$(python3 kernel/Lens_validate.py --gov . 2>&1); gate=$(echo "$gout" | tail
 gw=$(echo "$gout" | awk '/^\[G[0-9]+\]/{g=$1} /^  ⚠/{c[g]++} END{for(k in c) printf "%s×%d ", k, c[k]}' | tr -d '[]'); [ -n "$gw" ] && gate="$gate (⚠: ${gw% })"
 x=$(echo "$gate" | grep -oE '✗ [0-9]+' | grep -oE '[0-9]+'); [ "${x:-1}" -gt 0 ] && { gate="$gate ← ✗ > 0, розібратись"; rc=1; }
 AUDITF="kernel/Lens_AUDIT.md"
-aud=$(python3 tools/claude-code/audit_class.py age . "$AUDITF" 2>/dev/null)   # дні від останнього повного аудиту саме CLAUDE.md (30 — строк; 24.12.2026: аудит іншого файла його відкладав)
+aud=$(python3 tools/claude-code/audit_class.py age . "$AUDITF" 2>/dev/null || echo '⚠ вік аудиту правил не лічено: audit_class.py впав')   # дні від останнього повного аудиту саме CLAUDE.md (30 — строк; 24.12.2026: аудит іншого файла його відкладав)
 # борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує сам прилад (24.12.2026: ручний список не бачив MODELS.md, VOICE.md, skills/)
 aud="$aud$(python3 tools/claude-code/audit_class.py line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт --gov: $gate · $aud"
