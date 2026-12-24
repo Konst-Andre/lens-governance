@@ -13,6 +13,7 @@
 // 10 дія в прокрутці · 11 кнопки ряду · 12 сирота · 13 злито · 14 однакові заголовки · 15 дата й час · 16 зливається (16-б край кнопки) · 17 паритет тем · 18 кромка (шіт — мобільний; ПК ≥ 1024: панель без маски · маска топить смугу · кромка на липкій шапці — UIL-18) · 19 картка-список · 20 вкладена прокрутка · 21 шапка в прокрутці · 22 емодзі в кнопці · 23 нативне вікно · 24 фон у рамці · 25 кант рветься · 26 поле губиться; поза probe — натискання (:active / JS pointerdown, touchstart).
 // 31 форма виділення · 32 пунктир < 3:1 · 22 емодзі-значок без підпису → ✗ · 33 різнобій списків — AE S94, 20.10.2026.
 // 34 пояснення під кнопкою (→ «i») · 35 наведення (ПК, ≥ 1024: нема або ледь видно; S107 — і «лише тінь < 0,12») — AE S96, 20.10.2026.
+// 49 чужа кирилиця (намальована «т» прямого шрифту має три стовбури → ⚠: болгарські форми, «Свimло») — знахідка Світло УЗ S4, слово Konst «під'єднати до машини», 24.12.2026.
 // 48 жовтий став коричневим (літери жовті в одній темі, коричневі в іншій → ⚠) — пропуск Konst, Світло УЗ S3, 23.12.2026.
 // 47 технічний шум (наказовий тон · стіна слів · довге речення · слово машини · канцелярія) — суддя text_noise.mjs; окремий блок «ТЕКСТ ЛЮДИНІ» наприкінці, не серед ⚠; ворота done питають про шум у тексті диффу — пропуск Konst, QR CC-29, 22.12.2026.
 // 46 дія не з мови продукту (кнопка з власною поверхнею — тло / рамка / тінь — і класом поза каталогом `<repo>/tools/*_ui_lang.md` або `--lang`; без каталогу мовчить) — пропуск Konst, QR CC-23, 19.12.2026.
@@ -229,10 +230,14 @@ function probe(LANG) {
     const L = layers(s.boxShadow), v = [grad && 'градієнт', L.some(l => !l.inset && l.blur >= 14 && l.a >= 0.03) && 'тінь', L.some(l => l.inset && l.y !== 0 && l.a >= 0.06) && 'вставка'].filter(Boolean);   // вставка: світло зверху (темна) чи западина (світла) — обидва прийоми обʼєму (A65/A66); широка тінь навіть ледь помітна — свідомий обʼєм
     out.push({ lvl: 'vol', kind: 'обʼєм', where: path(el), msg: v.join('+') }); }
   // 48 (збір). жовтий ⟂ коричневий: тон літер у OKLCH. Затемнений заради контрасту жовтий людина читає як коричневий — знак утрачає сенс (пропуск Konst, Світло УЗ S3: «на темній жовтий, на світлій темно-коричневий», казав 4 рази)
-  for (const el of all) { if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue; const c = rgba(getComputedStyle(el).color); if (!c || c[3] < .5) continue;
-    const [r, g, b] = c.map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), q = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  //     Судимо літери (`color`, у SVG — `fill`) і дрібні знаки до 24 px (крапка, риска: затемнити їх заради контрасту — та сама вада). Темне чорнило на жовтій плашці — не вада, а ліки.
+  const toneOf = c => { if (!c || c[3] < .5) return null; const [r, g, b] = c.map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), q = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
     const L = .2104542553 * l + .793617785 * m - .0040720468 * q, A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * q, B = .0259040371 * l + .7827717662 * m - .808675766 * q, C = Math.hypot(A, B), H = (Math.atan2(B, A) * 180 / Math.PI + 360) % 360;
-    out.push({ lvl: 'hue', kind: 'тон', where: path(el), msg: L < .5 && C > .035 && H > 35 && H < 105 ? 'brown' : L > .72 && C > .07 && H > 55 && H < 110 ? 'yellow' : '' }); }
+    return (L < .5 && C > .035 && H > 35 && H < 105) || (L < .62 && C > .07 && H > 45 && H < 105) ? 'brown' : L > .72 && C > .07 && H > 55 && H < 110 ? 'yellow' : ''; };
+  const plate = el => { for (let e = el, n = 0; e && n < 4; e = e.parentElement, n++) { const c = rgba(getComputedStyle(e).backgroundColor); if (c && c[3] >= .5) return toneOf(c) === 'yellow'; } return false; };
+  for (const el of all) { const s = getComputedStyle(el), r = el.getBoundingClientRect(), t = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const h = t ? toneOf(rgba(el.ownerSVGElement ? s.fill : s.color)) : !el.ownerSVGElement && !el.childElementCount && r.width > 1 && r.height > 1 && r.width <= 24 && r.height <= 24 ? toneOf(rgba(s.backgroundColor)) : null; if (h === null) continue;
+    out.push({ lvl: 'hue', kind: 'тон', where: path(el), msg: h === 'brown' && t && plate(el) ? '' : h }); }
   // 18. кромка прокрутки (A109, QR CC-8): блок прокрутки в шіті (предок position: fixed), вміст ховається ≥ 40 px, маски нема — людина не бачить, що нижче ще є
   for (const sc of all.filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 40)) {
     let fx = false; for (let e = sc.parentElement; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') { fx = true; break; }
@@ -509,6 +514,8 @@ body{margin:0;font:15px/1.4 sans-serif;background:#fff;color:#111}@media(prefers
 <div class=card id=ok><button class=x44 aria-label="Закрити">✕</button> <button style="min-height:48px;padding:0 16px">Завантажити KPI</button> <span class=pill>6 дн.</span> <a class=jsp href="#j" style="display:inline-block;padding:14px 18px">Відкрити (A67)</a></div>
 <div class=card><div style="height:96px;overflow-y:auto">${[1, 2, 3, 4].map(i => `<div class=li style="padding:4px 0">Рядок ${i} <span class=pill>група</span> <button style="min-height:44px">Повернути</button></div>`).join('')}</div></div>
 ${'BAD'}</body></html>`;
+// 49. один гліф «т» із Sofia Sans (© 2019 The Sofia Sans Project Authors, OFL 1.1): болгарська форма — вада, звична — тиша
+const cyrT = f => `<style>@font-face{font-family:T1;src:url(data:font/woff2;base64,${f})}</style><div class=card><b style="font-family:T1,sans-serif">тут</b></div>`;
 const DEFECTS = {
   'налізає': `<div class=card style="display:flex;align-items:center;gap:4px"><small style="display:block;width:60px;white-space:nowrap">за замовчуванням</small><button aria-label="Видалити" style="min-height:44px;min-width:44px">✕</button></div>`,   // 37 (S97)
   'кадр': `<div class=card id=tick>0</div><script>setInterval(()=>{tick.textContent+=1},150)</script>`,   // 36: екран не вщухає (S97)
@@ -536,6 +543,9 @@ const DEFECTS = {
   'нативне вікно': `<div class=card>.</div><script>setTimeout(() => prompt('Твій підпис'), 50)</script>`,   // QR CC-12: «свій підпис» → prompt
   'паритет тем': `<style>.ph{border-radius:14px;padding:14px;background:linear-gradient(180deg,#fff,#e3ebe9)}@media(prefers-color-scheme:dark){.ph{background:#232a35}}</style><div class=card><div class=ph>Шапка</div></div>`,   // QR CC-8: шапка обʼємна у світлій, пласка в темній
   'жовтий став коричневим': `<style>.tt{color:#46290a}@media(prefers-color-scheme:dark){.tt{color:#ffcf7d}}</style><div class=card><b class=tt>6 год</b></div>`,   // Світло УЗ S3: підсумок доби на картці графіка
+  'жовтий став коричневим ': `<style>.tt{color:#a16207}@media(prefers-color-scheme:dark){.tt{color:#fbbf24}}</style><div class=card><b class=tt>6 год</b></div>`,   // Світло УЗ S4, Sonnet №1: «контрастний» жовтий 4,9:1
+  'жовтий став коричневим  ': `<style>.dt{display:inline-block;width:10px;height:10px;border-radius:5px;background:#854d0e}@media(prefers-color-scheme:dark){.dt{background:#fbbf24}}</style><div class=card><i class=dt></i> Увага</div>`,   // Sonnet №2: затемнили саму крапку
+  'чужа кирилиця': cyrT('d09GMgABAAAAAAIkAA8AAAAABBgAAAHNAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhQbIBwwBmA/U1RBVEQANBEICoEogTMBNgIkAwoLCAAEIAV+ByAbGAMgngPuzoaCRgd5/uKxiAZAprE/Hw+P+72em+S/AoICGiB4BMkOVWfNjEe56hEebfMe9UwJhI7PrOLW1rpNu6ywONA1gFN8kTFpE4zz3hbgi33+v3KuO/3bThxFkFppQHkWUZxYwOnbgsCyviUQaqCb2oqfoDAh38QFmgEhCSHQaNioOHBodwNGgf8ACDSasyAj74yrT+YWzHuX1x5MHPEl7YwvaqQ19AKOP9txgRUz1koETpwH8JqIZV9++V/kTzGHgFhPOWBcFkK9hO6GafFHN8sV4fb9qEXNQtEuIGrxBVlI0QICJGR0y8J8MY6iCMq+/3To9yFAiP/ICBlUCGzBTlRoBvCJLfwaxJ+tgx3hX9F2GNhfh3PE2S09xRzgNpVpx62u7ZfGpqvDavNQy/7GavSs/2npV9+l92d1OHDgcrH5pmONTdsXWqbHv3080nisKeLYntm+7jWpKsE47CaX+LoHQhl4w9bZRXnHVybndfjw/p7Dx0s98ANUEgj+wh8H4HBF2JTSKbF6uwWyLWJ0wFoI1OyDi9IgaeU0gmatWKNBbKbZz2rRaMU5mcKmFZk9ZSqF0movk6psOr5VpFVJXAw6kR4O/M+KBAA='),   // Світло УЗ S4: Sofia Sans у назві — «Свimло»
   'дата й час': `<div class=card><small>09.10 18:53 · QR Admin</small></div>`,   // QR CC-8: «Історія»
   'зливається': `<div style="background:#eef3f2;padding:16px"><div style="border-radius:16px;background:#fff;border:1px solid rgba(211,222,219,.4);box-shadow:0 3px 8px rgba(0,0,0,.06)"><div style="background:rgba(227,235,233,.6);padding:12px">На сайті</div><div style="padding:12px">рядок</div></div></div>`,   // QR CC-8: шапка картки в шіті світлої теми
   'край кнопки': `<div style="background:#fff;padding:16px"><button style="height:48px;width:160px;border:0;border-radius:14px;background:linear-gradient(180deg,#fff,#f0f0f0);box-shadow:0 1px 2px rgba(20,40,35,.06),0 4px 14px rgba(20,40,35,.09)">Ні</button></div>`,   // QR CC-13: «Ні» в підтвердженні пульта
@@ -617,6 +627,28 @@ function ringContrast(img, f) {
   return (Math.max(A, B) + 0.05) / (Math.min(A, B) + 0.05);
 }
 
+// 49. чужа кирилиця: скільки стовбурів у намальованої «т». Звичне пряме «т» — один, болгарське (схоже на «m») — три. Судимо пікселі, не таблиці шрифту: діє і з `locl`, і без нього,
+//     і коли відмалював запасний шрифт. Рядки — середня третина висоти літери; відповідь — найчастіша.
+function stems(img, x, y, w, h) {
+  const dark = (X, Y) => img.px[(Y * img.w + X) * img.bpp] < 128; let top = -1, bot = -1;
+  for (let Y = y; Y < y + h; Y++) for (let X = x; X < x + w; X++) if (dark(X, Y)) { if (top < 0) top = Y; bot = Y; break; }
+  if (top < 0) return 0; const n = {}; for (let Y = Math.round(top + (bot - top) * .45); Y <= top + (bot - top) * .75; Y++) { let c = 0, was = false; for (let X = x; X < x + w; X++) { const d = dark(X, Y); if (d && !was) c++; was = d; } n[c] = (n[c] || 0) + 1; }
+  return +Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
+}
+// Усі різні накреслення (сімейство · вага · нахил · мова), якими на екрані написано кирилицю; малюємо «т» кожного тим самим рушієм поверх сторінки.
+const cyrFonts = scope => { const seen = new Map(), root = scope ? document.querySelector(scope) || document : document;
+  for (const el of root.querySelectorAll('*')) { const t0 = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(); if (!el.getClientRects().length) continue;
+    const c0 = getComputedStyle(el), pseudo = ['::before', '::after'].map(q => getComputedStyle(el, q)).filter(x => /[а-яіїєґ]/.test(x.content));   // текст із CSS — теж текст
+    const field = el.matches('input:not([type=hidden]),textarea') ? el.value + ' ' + el.placeholder : '';
+    // великі літери болгарської форми не мають; рукописний набір (cursive) з «т» = «m» — норма; болгарська сторінка — її право
+    for (const [c, t] of [[c0, t0 + field], ...pseudo.map(x => [x, x.content])]) { if (!/[а-яіїєґ]/.test(t) || c.textTransform === 'uppercase' || c.fontStyle !== 'normal' || /\bcursive\b/.test(c.fontFamily)) continue; const lang = el.closest('[lang]')?.lang || ''; if (/^bg\b/i.test(lang)) continue; const k = [c.fontFamily, c.fontWeight, lang].join('|'); if (seen.has(k)) continue;
+    seen.set(k, { family: c.fontFamily, weight: c.fontWeight, stretch: c.fontStretch, feat: c.fontFeatureSettings, lang, where: el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList[0] ? '.' + el.classList[0] : '') + ' «' + t.trim().slice(0, 24) + '»' }); } }
+  const list = [...seen.values()].slice(0, 12); if (!list.length) return [];
+  const box = document.createElement('div'); box.id = '__uil_cyr'; box.style.cssText = 'all:initial;position:fixed;inset:0 auto auto 0;margin:0;border:0;padding:0;width:360px;height:270px;background:#fff;z-index:2147483647;display:block';
+  list.forEach((f, i) => { const e = document.createElement('span'); e.lang = f.lang; e.textContent = 'т'; e.style.cssText = `all:initial;position:absolute;left:${i % 4 * 90}px;top:${(i >> 2) * 90}px;width:90px;height:90px;overflow:hidden;text-align:center;color:#000;font-size:80px;line-height:80px`;
+    e.style.fontFamily = f.family; e.style.fontWeight = f.weight; e.style.fontStretch = f.stretch; e.style.fontFeatureSettings = f.feat; box.append(e); });
+  document.documentElement.append(box); if (box.showPopover) { box.popover = 'manual'; box.showPopover(); } return document.fonts.ready.then(() => list.map((f, i) => ({ ...f, rect: [i % 4 * 90, (i >> 2) * 90, 90, 90] }))); };
+
 async function lint(target, states, width, theme, browser, scope = SCOPE) {
   const ctx = await browser.newContext({ viewport: { width, height: HEIGHT }, deviceScaleFactor: 2, colorScheme: theme });
   const p = await ctx.newPage(), errs = [], dlg = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { dlg.push(d.type() + ': ' + d.message()); d.dismiss().catch(() => {}); });   // 23. нативне вікно (пропуск Konst QR CC-12: «свій підпис» відкрив prompt браузера) p.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));
@@ -646,6 +678,9 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
       // допуск 0,15 — похибка кільця (згладжування, сусідні пікселі): ✗ лише явно нижче порогу, «на межі» — ⚠ (замір QR CC-17: 4,33–4,39 на межі, 4,07 і 2,52 — вади)
       if (m < f.need - 0.15) { f.lvl = '✗'; f.msg = `контраст ${m.toFixed(2)}:1 < ${f.need}:1 — погано читається (фон — градієнт, заміряно пікселем)`; }
       else if (m < f.need) { f.lvl = '⚠'; f.msg = `контраст ${m.toFixed(2)}:1 — на межі ${f.need}:1 (фон — градієнт, пікселем ± 0,15) — глянь очима`; } else f.lvl = 'ok'; } }
+    if (theme === THEMES[0]) { const fs = await p.evaluate(cyrFonts, scope).catch(() => []); if (fs.length) { const img = png(await p.screenshot({ type: 'png' }));
+      for (const f of fs) if (stems(img, ...f.rect.map(v => v * 2)) >= 3) found.push({ lvl: '⚠', kind: 'чужа кирилиця', where: f.where, msg: `«т» цього шрифту має три стовбури, як «m» — болгарські форми; «Світло» читається «Свimло» (${f.family.split(',')[0]} ${f.weight}). lang="uk" не допоможе: при урізанні спрямуй cmap на гліфи .loclRUS, а нема їх — візьми інший шрифт (кукбук «Кирилиця: перевір форми літер»)` }); }
+      await p.evaluate(() => document.querySelector('#__uil_cyr')?.remove()); }
     for (const f of found.filter(f => f.lvl !== 'ok')) { delete f.rect; delete f.fg; delete f.need; res.push({ ...f, state: st ? `стан ${i}` : 'початковий' }); }
     if (theme === THEMES[0]) for (const f of noiseOf(await p.evaluate(noiseText, scope))) if (!NOISE.some(x => x.kind === f.kind && x.t === f.t)) NOISE.push(f);   // 47. технічний шум — окремий блок наприкінці, раз на текст (теми однакові)
     if (scope) for (const f of await p.evaluate(leaks, scope)) res.push({ ...f, state: st ? `стан ${i}` : 'початковий' });   // 30. чуже правило
@@ -778,7 +813,7 @@ async function run(target, states, width, { browser, scope = SCOPE, themes = THE
   // 48. жовтий став коричневим: ті самі літери жовті в одній темі й коричневі в іншій
   const Hu = t => Object.fromEntries(out[t].filter(f => f.lvl === 'hue').map(f => [f.state + '|' + f.where, f.msg])), HL = Hu('light'), HD = Hu('dark'), hs = new Set();
   for (const k of Object.keys(HL)) if ([HL[k], HD[k]].sort().join() === 'brown,yellow') { const i = k.indexOf('|'), where = k.slice(i + 1), key = where.replace(/ «.*$/, ''); if (hs.has(key)) continue; hs.add(key);
-    out.light.push({ lvl: '⚠', kind: 'жовтий став коричневим', where, state: k.slice(0, i), msg: `літери жовті в ${HL[k] === 'yellow' ? 'світлій' : 'темній'}, коричневі в ${HL[k] === 'brown' ? 'світлій' : 'темній'} — колір стану клади під знак чи під плашку, а літерам дай звичайне чорнило теми` }); }
+    out.light.push({ lvl: '⚠', kind: 'жовтий став коричневим', where, state: k.slice(0, i), msg: `жовте в ${HL[k] === 'yellow' ? 'світлій' : 'темній'}, коричневі в ${HL[k] === 'brown' ? 'світлій' : 'темній'} — людина бачить інший колір. Яскравий колір стану лиши крапці, лінії чи плашці й не темни його, а літерам дай звичайне чорнило теми` }); }
   for (const t of ['light', 'dark']) out[t] = out[t].filter(f => f.lvl !== 'vol' && f.lvl !== 'hue');
   return out;
 }
@@ -800,6 +835,12 @@ if (a[0] === 'selftest') {
   T.push(async () => { // AE S120: сума з дрібнішим «₴» в одному рядку (nowrap) → «сирота» мовчить; справжня сирота («збірка 26 / с») — ⚠ (зуби в обидва боки — DEFECTS)
     const g = (await R(`<div class=card><b style="display:block;font-size:24px;white-space:nowrap">128,13 <span style="font-size:13px">₴</span></b></div>`, 'curr')).filter(x => x.kind === 'сирота');
     return [(!g.length ? '✓' : '✗') + ` сума з дрібнішим «₴» в одному рядку → «сирота» мовчить (${g.map(x => x.msg).join(' | ') || '0'})`, !!g.length]; });
+  T.push(async () => { // Світло УЗ S4: той самий шрифт зі звичною «т» і курсив («т» = «m» там норма) — мовчимо
+    const g = (await R(cyrT('d09GMgABAAAAAAHUAA4AAAAAA4QAAAGAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcMAZgP1NUQVREADQRCAo8VwE2AiQDCAsGAAQgBX4HIBumAiCuCmxj0WjDyeRFKW1zEPGQ8JedoK5G8LUXt+/+pd2llK6iomtHo7AMQoGsKlXYCM+gwfgqCbapatG2ZvEO+ULEShN/i7i3x4jdDvjJIo3iNCzD8mhr8rz/Vag5u8FxMNE8wYQLLjb6RIsvNtmoA+huY3jFoRS5GhUoJjG0d+C/ocjwHyBQrNDxlT3tds5gz72C1aHPaT1+aiFdpIfgdKzjEbslVsk7ZxvwXtjJO83rf6f53goIiPt0i1m8ENolDOKwiHv6uL8JT34xU6eQ9SKIlviJRkjRBQIkNBjECwwSzIIsC/LOf/rv9zuBEP/pQUggIzAIhgBkQAzWi2jKRcSL2nXJ81LS8/K21uvrUtdKeVbLWq1X17WALYQ89uFL56xn7ZfSNPfw5f8lfE1tVIi7+IZWCQT/ivSAGmZ3wtORy94YTgZREti12MGL3CHpZhVBp2600Dg6aflYXYpVqUbnMSucfhqDTu8WaNQGj4XjVpgNKqnNorDigf+zAAAA') + `<div class=card><i style="font-family:cursive">тут курсив</i></div>`, 'cyr')).filter(x => x.kind === 'чужа кирилиця');
+    return [(!g.length ? '✓' : '✗') + ` звична «т» і курсив → «чужа кирилиця» мовчить (${g.length})`, !!g.length]; });
+  T.push(async () => { // Sonnet №7: у світлій темне чорнило на жовтій плашці, у темній жовті літери без плашки — ліки, не вада
+    const g = (await R(`<style>.p{padding:2px 6px;background:#facc15;color:#713f12}@media(prefers-color-scheme:dark){.p{background:none;color:#facc15}}</style><div class=card><b class=p>7 год</b></div>`, 'plate')).filter(x => x.kind === 'жовтий став коричневим');
+    return [(!g.length ? '✓' : '✗') + ` чорнило на жовтій плашці лише в одній темі → мовчить (${g.length})`, !!g.length]; });
   T.push(async () => { // Світло УЗ S3: бурштин під знаком і темне чорнило на жовтій плашці в обох темах — мовчимо
     const g = (await R(`<style>.o{color:#14213f}.p{background:#ffc53d;color:#3a2500}@media(prefers-color-scheme:dark){.o{color:#f4f8ff}.p{background:#ffc15a;color:#2c1a00}}</style><div class=card><b class=o>6 год</b> <b class=p>7 год</b></div>`, 'amber')).filter(x => x.kind === 'жовтий став коричневим');
     return [(!g.length ? '✓' : '✗') + ` жовте під знаком чи плашкою → «жовтий став коричневим» мовчить (${g.length})`, !!g.length]; });
@@ -857,7 +898,8 @@ if (a[0] === 'selftest') {
     const g = (await R(`<div class="card ul"><div class=ul-seg style="display:inline-flex"><button style="${sf}border:1px solid #888">Один</button><button class=seg-own style="${sf}border:0;background:#c00;color:#fff">Вимк</button></div> <button class=ok-own style="${sf}border:0;background:oklch(60% .2 25);color:#fff">Вимкнути</button><div class=uin><button class=ul-btn style="${sf}border:1px solid #888;background:#eee">Зовнішня</button> <button class=in-btn style="${sf}border:1px solid #888;background:#eee">Своя</button></div></div>`, 'lang-sol')).filter(x => x.kind === 'дія не з мови продукту');
     const want = ['seg-own', 'ok-own', 'ul-btn'], ok = g.length === 6 && g.every(x => x.lvl === '✗') && want.every(w => g.filter(x => x.where.includes('.' + w)).length === 2) && !g.some(x => /in-btn/.test(x.where));
     return [(ok ? '✓' : '✗') + ` №46 вади Sol: чужа в сегменті · oklch · зовнішня мова у вкладеній → ✗ ×2 теми, своя вкладена — тиша (${g.map(x => x.where).join(' | ') || '0'})`, !ok]; });
-  for (const [k, html] of Object.entries(DEFECTS)) T.push(async () => {
+  for (const [k0, html] of Object.entries(DEFECTS)) T.push(async () => { const k = k0.trim();   // пробіл у ключі — другий зразок тієї самої вади
+   
     const hit = (await R(html, 'd' + Object.keys(DEFECTS).indexOf(k), k.trim() === 'наведення' ? 1280 : 390, k.trim() === 'чуже правило' ? '.isl' : '')).some(x => x.kind === k.trim() && x.lvl !== 'ⓘ');
     return [(hit ? '✓' : '✗') + ` підкинуто «${k}» → спіймано`, !hit]; });
   // UIL-18 (AE S139): профіль ПК — 1920 зі смугою прокрутки (окремий браузер без --hide-scrollbars; як на Windows); мобільна ширина — тиша
