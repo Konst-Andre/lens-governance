@@ -113,6 +113,7 @@ def gpt_left():
 def left_line(l0, l1=None):
     """Ціна іспиту в лімітах ChatGPT — заміром (Konst QR CC-34: «скільки Sol буде їсти»). Відсотки цілі: різниця 0 = менш ніж 1 %. Інша сесія на тому ж вході теж їсть."""
     l1 = gpt_left() if l1 is None else l1
+    if not l0 and len(l1) == 2: return f'\nліміт ChatGPT, залишок після: 5 год {l1[0]} % · тиждень {l1[1]} % (до — не заміряно: вхід чекали)'
     return f'\nліміт ChatGPT, залишок до → після: 5 год {l0[0]} → {l1[0]} % · тиждень {l0[1]} → {l1[1]} %' if len(l0) == 2 == len(l1) else ''
 
 def duo_tail(root, effort, why, code):
@@ -566,7 +567,7 @@ def cost_line():
     """Ціна передачі сесії: раунди іспиту ($, кредити Terra) + фонові модельні перевірки ревізії."""
     rd = rounds(); usd = sum(c.get('usd') or 0 for x in rd for c in x.get('calls', {}).values()); cr = sum(c.get('credits') or 0 for x in rd for c in x.get('calls', {}).values())
     bg = bg_checks(); bu = sum(c for _, c in bg.values())
-    return (f'ціна передачі: раундів {rounds_done(rd)} (орієнтир {budget()}) · іспит ≈${usd:.3f}' + (f' + {cr:.1f} кредитів Terra' if cr else '')
+    return (f'ціна передачі: раундів {rounds_done(rd)} (орієнтир {budget()}) · іспит ≈${usd:.3f}' + (f' + {cr:.1f} кредитів Codex' if cr else '')
             + (' · фонові перевірки ревізії ≈$' + f'{bu:.3f} (' + ' · '.join(f'{k} {n}' for k, (n, _) in bg.items()) + ')' if bg else '')
             + f' · разом ≈${usd + bu:.3f}')
 
@@ -894,7 +895,7 @@ def selftest():
         nonlocal bad, n; n += 1; print(('✓ ' if ok else '✗ ') + name); bad += not ok
     global DUO; duo_real, DUO = DUO, 'terra'   # фікстури нижче — на мітці terra; типову другу модель судить свій кейс
     case('QR CC-34: друга модель типово — Sol, стеля ходів 120', os.environ.get('LENS_EXAM_SECOND') or (duo_real, DUO_TURNS.get('sol')) == ('sol', 120))
-    case('QR CC-34: ціна в лімітах — «35 → 34 %»; нема заміру → тиша', '35 → 34 %' in left_line([94, 35], [90, 34]) and left_line([], []) == '')
+    case('QR CC-34: ціна в лімітах — «35 → 34 %»; нема «до» → «після» · нема заміру → тиша', '35 → 34 %' in left_line([94, 35], [90, 34]) and 'після: 5 год 90 %' in left_line([], [90, 34]) and left_line([], []) == '')
     duo0 = os.environ.get('LENS_EXAM_DUO'); os.environ['LENS_EXAM_DUO'] = 'off'   # S86: давні кейси — без сторожа удвох (у контейнері codex може бути); свої кейси нижче
     os.environ['LENS_EXAM_ROUNDS'] = '999'   # крок 8: бюджет раундів — свій кейс нижче; решта selftest ганяє десятки раундів
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
@@ -1460,9 +1461,9 @@ if __name__ == '__main__':
         turns(model); l0 = gpt_left() if who(model) and '--dry-run' not in a else []
         rest = [x for x in a[1:] if not x.startswith('--') and x not in (os.environ.get('LENS_EXAM_TURNS'), model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
-        out += left_line(l0) if l0 else ''
+        out += left_line(l0) if who(model) and '--dry-run' not in a else ''
         if '--model' not in a and '--dry-run' not in a and '--live' not in a:   # S86: без --model — удвох (Haiku, тоді Terra в тому ж раунді)
             add, code = duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
         if rounds(): out += '\n' + cost_line()
         print(out); sys.exit(code)
-    print('handoff_exam.py use <файл приладу> [--prod <тека>] [--model haiku|terra] — чи агент продукту справді ЗАПУСТИТЬ прилад, якого завдання не називає | doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
+    print('handoff_exam.py use <файл приладу> [--prod <тека>] [--model haiku|terra|sol] — чи агент продукту справді ЗАПУСТИТЬ прилад, якого завдання не називає | doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)

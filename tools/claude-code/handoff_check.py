@@ -703,7 +703,7 @@ def fault_gap(row, k, earlier=()):
             if not [n for n in names if n.startswith(('tools/', 'kernel/')) and n.endswith(('.py', '.sh', '.mjs', '.js'))]: return f'`{tool}`: коміт {sha} не міняє коду приладів (лише документи чи дані) — прилад не виправлено'
         elif qid:
             q = os.path.join(k, 'kernel/Lens_governance_CHERGA.md')
-            if not os.path.isfile(q) or f'`{qid}`' not in open(q, encoding='utf-8').read(): return f'`{tool}`: рядка `{qid}` у черзі ядра нема'
+            if not os.path.isfile(q) or not re.search(r'(?m)^(?:\| |- ⏰[^\n]*?)`' + re.escape(qid) + '`', open(q, encoding='utf-8').read()): return f'`{tool}`: живого рядка `{qid}` у черзі ядра нема (згадка — не рядок)'
         else:
             last = [m for l in earlier for m in FMARK.findall(l) if m[0] == tool][-1:]
             if last and last[0][3]: return f'`{tool}`: «свідомо» вже було в іншій сесії — удруге це борг: виправ прилад або постав у чергу'
@@ -946,7 +946,7 @@ JPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hooks', 'HOOK_
 CHECKLIST = ("Ревізія — без переїзду: ✗ — виправ, закоміть і запуш; ⚠ — звір. Потім пройди сесію (git log з її початку) і для КОЖНОГО: рішення Konst чи агента → `DECISIONS` (В-N) або бриф; "
              "новий прилад → карта репо (REPO_LAYOUT) + «Прилади продуктів» ядра; нове правило → CLAUDE.md / профіль / рецепт; зміна стану → брифи §0 і черга; урок → свій дім + рядок у самері; "
              "💡 без відповіді → самері §0 «💡 чекає вироку Konst». Звіт Konst — таблиця «що · дім · коміт» (заготовка — handoff_check.py revision --table, з git log) і «чого ще нема». "
-             "Іспит нового агента (REV-5 Л2) — `python3 <ядро>/tools/claude-code/handoff_exam.py run` на фінальному HEAD (без --model — удвох: Haiku і Terra складають окремо, зводиш ти; Terra недоступна — лише Haiku) (модель · effort · навіщо — у чат до запуску): звір кожну відповідь таблицею «питання · відповідь · правда з репо · ✓/✗», виправ, закоміть, повтори; вирок кожному пункту — `handoff_exam.py verdict <файл>` («N ✓|✗|? `шлях:рядок` «цитата рядка» чому»; ✗ лише з доказом і цитатою — REV-8); печатка «ревізія ✓» — лише з іспитом на HEAD і «незрозуміло 0» або «справжніх 0 з K». "
+             "Іспит нового агента (REV-5 Л2) — `python3 <ядро>/tools/claude-code/handoff_exam.py run` на фінальному HEAD (без --model — удвох: Haiku і друга модель складають окремо, зводиш ти; друга недоступна — лише Haiku) (модель · effort · навіщо — у чат до запуску): звір кожну відповідь таблицею «питання · відповідь · правда з репо · ✓/✗», виправ, закоміть, повтори; вирок кожному пункту — `handoff_exam.py verdict <файл>` («N ✓|✗|? `шлях:рядок` «цитата рядка» чому»; ✗ лише з доказом і цитатою — REV-8); печатка «ревізія ✓» — лише з іспитом на HEAD і «незрозуміло 0» або «справжніх 0 з K». "
              "З пам'яті сесії ревізія не робиться — лише з цього виводу. Правив самері чи стартове після цього прогону — revision ще раз: печатка нижче старіє з HEAD; "
              "у звіті — її рядок як є, не «ревізія ✓» своїми словами (гачок promise-guard зупинить).")
 
@@ -1145,6 +1145,11 @@ def env_lines(repos, budget=None):
 #   Світ (24.12.2026): git-branch-clean (metacpan.org) не чіпає влиту гілку, молодшу за N днів; cbrgm/cleanup-stale-branches-action — перелік винятків за іменем.
 #   ⚠, не ✗ — переїзд не блокує; мережа не відповіла — ⓘ «не перевірено», не тиша (як (16)). HC_BRANCH=0 — вимкнути; HC_INJECT=branch — зуб selftest.
 BR_DAYS = 2
+def branch_alive(repo, name, sha, base, wf=None):
+    """Влита верхівка, а гілка жива: названа в workflows (бот) або молодша за BR_DAYS (паралельна сесія). Один захист на ревізію (18) і старт (start_facts sweep_branches)."""
+    wf = git(repo, 'grep', '-h', '-e', '', base, '--', '.github/workflows') if wf is None else wf
+    return bool(re.search(r'(?<![\w./-])' + re.escape(name) + r'(?![\w/-])', wf)) or time.time() - int(git(repo, 'log', '-1', '--format=%ct', sha) or 0) <= BR_DAYS * 86400
+
 def merged_branches(repo, timeout=5):
     """→ [(гілка, sha)] на origin, повністю влиті в origin/main (крім main, поточної й верхівки ≡ main); None — не перевірено."""
     if os.environ.get('HC_BRANCH') == '0' or os.environ.get('HC_INJECT') == 'branch': return []
@@ -1158,12 +1163,11 @@ def merged_branches(repo, timeout=5):
     for ln in r.stdout.splitlines():
         sha, _, ref = ln.partition('\t'); name = ref.replace('refs/heads/', '', 1)
         if not sha or name in ('main', 'master', cur) or sha == base: continue
-        if re.search(r'(?<![\w./-])' + re.escape(name) + r'(?![\w/-])', wf): continue
         if subprocess.run(['git', '-C', repo, 'cat-file', '-e', sha + '^{commit}'], capture_output=True).returncode:
             try: subprocess.run(['git', '-C', repo, 'fetch', '-q', 'origin', name], capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired: continue
         if subprocess.run(['git', '-C', repo, 'merge-base', '--is-ancestor', sha, base], capture_output=True).returncode == 0 \
-           and time.time() - int(git(repo, 'log', '-1', '--format=%ct', sha) or 0) > BR_DAYS * 86400: out.append((name, sha))
+           and not branch_alive(repo, name, sha, base, wf): out.append((name, sha))
     return out
 
 def branch_lines(repos):
