@@ -776,8 +776,11 @@ def journal_only(rs, old):
         full = summ(r)
         rel = os.path.relpath(full, r) if full else ''
         if os.environ.get('EXAM_INJECT') == 'journal': n += 1; continue   # зуб: без розбору diff
-        names = [x for x in hc.git(r, 'diff', '--name-only', '--no-renames', h0, h).split('\n') if x]   # аудит Sonnet S85 №1: без --no-renames `git mv` ключа чи черги в archive/ давав лише новий шлях — іспит лишався живим (lore.kernel.org git, 2024)
-        rest = names if os.environ.get('EXAM_INJECT') == 'free' else [x for x in names if not JOURNAL_FREE.match(x)]
+        dr = subprocess.run(['git', '-C', r, '-c', 'core.quotePath=false', 'diff', '--name-status', '--no-renames', h0, h], capture_output=True, text=True)
+        if dr.returncode: return False, 0, f'{os.path.basename(r)}: git diff не відповів — не звірено'   # S85 №3: збій git читався як «змін нема»
+        st = dict(reversed(x.split('\t', 1)) for x in dr.stdout.split('\n') if x)
+        names = list(st)   # аудит Sonnet S85 №1: без --no-renames `git mv` ключа чи черги в archive/ давав лише новий шлях — іспит лишався живим (lore.kernel.org git, 2024)
+        rest = names if os.environ.get('EXAM_INJECT') == 'free' else [x for x in names if not JOURNAL_FREE.match(x) or x.startswith('reviews/') and x != 'reviews/INDEX.md' and st[x] != 'A']   # S85 №2: новий звіт — запис; правка чи видалення наявного — ні: §0 на нього веде
         nf += len(names) - len(rest)
         if not rest: continue   # лише записи, яких старт не читає
         if not rel or rest != [rel]:
@@ -851,7 +854,7 @@ def _state1(rs):
     if ls[0] != hc.heads(rs):
         ok, jn, why = journal_only(rs, ls[0])
         if not ok or not jn: return False, k, f"іспит застарів (HEAD змінився після нього: {why or 'той самий зміст, інша історія'})"
-    tail = f' · після іспиту — лише рядки §1 ({jn})' if jn else ''
+    tail = f' · після іспиту — лише рядки §1 ({jn}) і файли-записи' if jn else ''
     mm = _meta(ls)
     if mm.get('live') and os.environ.get('EXAM_INJECT') != 'wcopy': return False, k, 'іспит --live — діагностичний (робоче дерево), поза печаткою: печатка — лише зі знімка'
     rid = mm.get('round'); body = '\n'.join(ls).split('\n\n', 1)[-1].split('\n<!--VERDICT-->')[0]
@@ -996,6 +999,10 @@ def selftest():
     case('S85: рядок §1 + журнал гачків (запис, якого старт не читає) → іспит живий; зуб EXAM_INJECT=free → «застарів»', free_ok and not free_inj)
     fresh(); open(os.path.join(r, 'reviews/x.md'), 'w').write('1'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'r')
     case('S85: лише звіт reviews/ після іспиту → іспит живий', state(rs)[0])
+    open(os.path.join(r, 'reviews/x.md'), 'w').write('2'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'r2')
+    _h = subprocess.run(['git', '-C', r, 'rev-parse', 'HEAD~1'], capture_output=True, text=True).stdout.strip()
+    case('S85 аудит №2: переписали наявний звіт reviews/ → іспит застарів (§0 веде на нього)', not journal_only([r], _h)[0] and 'reviews/x.md' in journal_only([r], _h)[2])
+    case('S85 аудит №3: коміту мітки git не знає → іспит не живий, а не «змін нема»', not journal_only([r], 'f' * 40)[0])
     fresh(); open(os.path.join(r, 'reviews/y.md'), 'w').write('1'); edit('- AE-Q далі', '- AE-Q далі.')
     case('S85: звіт reviews/ + правка §0 → «застарів» (§0 судить іспит)', not state(rs)[0])
     os.makedirs(os.path.join(r, 'docs'), exist_ok=True); os.makedirs(os.path.join(r, 'archive'), exist_ok=True)

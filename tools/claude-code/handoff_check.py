@@ -547,13 +547,15 @@ def check_repo(repo, now=None):
         shut = []
         for p in briefs:
             if not p.endswith('_brief.md') or os.environ.get('HC_INJECT') == 'noclose': continue
-            bid = re.sub(r'^(Lens_|EquipLens_)', '', os.path.basename(p))[:-len('_brief.md')]
+            bid = re.sub(r'^(?:[A-Za-z]+_)?Lens_|^EquipLens_', '', os.path.basename(p))[:-len('_brief.md')]   # S85 №8: те саме правило, що в (9) і (10)
             BL = open(p, encoding='utf-8', errors='replace').read().split('\n')
-            a5 = next((k for k, l in enumerate(BL) if re.match(r'^## §5\b', l)), None); R5 = []
+            a5 = next((k for k, l in enumerate(BL) if re.match(r'^## §5(?![-\w])', l)), None); R5 = []   # S85 №7: «§5-б» — інший розділ
             if a5 is not None:
                 b5 = next((k for k in range(a5 + 1, len(BL)) if BL[k].startswith('## ')), len(BL))
-                R5 = [l for l in BL[a5 + 1:b5] if l.startswith('|') and not re.match(r'^\|[\s:|-]+\|?\s*$', l)][1:]
-            A = bool(R5) and all('✅' in l and not re.search('☐|▶|⏳', l) for l in R5)
+                sep = lambda l: re.match(r'^\|[\s:|-]+\|?\s*$', l)
+                R5 = [l for k, l in enumerate(BL[a5 + 1:b5], a5 + 1) if l.startswith('|') and not sep(l) and not (k + 1 < b5 and sep(BL[k + 1]))]   # шапка — рядок над розділювачем, не «перший»
+            last = lambda l: re.split(r'(?<!\\)\|', l.strip().strip('|'))[-1]
+            A = bool(R5) and all('✅' in l and not re.search('☐|▶|⏳|◐|⏸|🔒|✗', l) and (re.search(r'✅', last(l)) or not last(l).strip()) for l in R5)   # S85 №6: стан — остання клітинка; ◐ і ⏸ — не готово
             row = next((l for l in qt.splitlines() if re.match(r'^\|\s*\*{0,2}`' + re.escape(bid) + '`', l)), '')
             B = bool(re.search(r'→\s*закрити|в архів', row)) and not re.search(r'не\s+(закри|в архів)', row)
             B = B and not any('☐' in l for l in R5)   # аудит Sonnet S85 №5: рядок §5 ☐ («що лишилось») — відповідь і на ознаку Б, як радить сам ⚠
@@ -1247,6 +1249,8 @@ def selftest():
         ('той самий пункт з «бриф не треба: …» у рядку черги → без «кандидат у бриф»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PX-1` | довгий пункт; **бриф не треба:** два кроки без розвідки | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 PX-1 зроблено частину', 'sessions/P_session_summary_B.md': '§1 PX-1 ще частина', 'sessions/P_session_summary_C.md': '§1 PX-1 і знову'}), '!кандидат у бриф'),
         ('S85 (8г): бриф з усіма кроками §5 ✅ → ⚠ «бриф готовий до закриття»', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ `abc` |\n| 2 | b | ✅ |\n## §6 x\n'}), 'готовий до закриття'),
         ('S85 (8г): той самий бриф з рядком §5 ☐ → без ⚠', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ `abc` |\n| 2 | b | ☐ |\n## §6 x\n'}), '!готовий до закриття'),
+        ('S85 аудит №6: крок ◐ з ✅ у тексті → без ⚠', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ |\n| 2 | b ✅ 22.11 | ◐ далі |\n'}), '!готовий до закриття'),
+        ('S85 аудит №7: §5 без шапки — перший крок ☐ не губиться → без ⚠', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | пункт | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| 1 | a | — |\n| 2 | b | ✅ |\n'}), '!готовий до закриття'),
         ('S85 аудит №5: черга «→ закрити», але в §5 рядок ☐ → без ⚠', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | усе ✅ → закрити | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | ✅ |\n| 2 | b | ☐ |\n'}), '!готовий до закриття'),
         ('S85 (8г): черга «усе ✅ → закрити», бриф живий → ⚠ (ознака Б)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `PB-1` | усе ✅ → закрити | 01.10 | x |\n', 'lens/PB-1_brief.md': '# PB-1\n## §5 Кроки\n| # | крок | стан |\n|---|---|---|\n| 1 | a | b |\n'}), 'черга: «закрити»'),
         ('id з літерами (`AE-X`) у самері 2 сесій без брифу → ⚠ «кандидат» (BRIEF-2 5б)', mk(good, {'lens/P_CHERGA.md': '## Відкрите\n| `AE-X` | пункт | 01.10 | x |\n', 'sessions/P_session_summary_A.md': '§1 AE-X частина', 'sessions/P_session_summary_B.md': '§1 AE-X ще'}), 'кандидат у бриф'),
