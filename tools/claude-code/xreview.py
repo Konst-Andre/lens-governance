@@ -506,6 +506,12 @@ OWN_MIN = 300   # знаків своєї картини під рядком «�
 OWN_RE = re.compile(r'своя картина', re.I)
 
 
+def own_days(now=None):
+    """«Сьогодні» для своєї картини: дата контейнера (UTC) і дата Konst (Київ); 22:00–24:00 UTC — дві різні (QR CC-34, 25.12.2026)."""
+    from datetime import datetime, timezone; from zoneinfo import ZoneInfo
+    u = now or datetime.now(timezone.utc); k = u if os.environ.get('XREVIEW_INJECT') == 'utcday' else u.astimezone(ZoneInfo('Europe/Kyiv'))
+    return list(dict.fromkeys([u.strftime('%d.%m'), k.strftime('%d.%m')]))
+
 def own_gate(a, today=None):
     """Дві картини: (рядок звіту, хвіст предмета INDEX) або ValueError. Файл своєї картини Sol НЕ отримує (незалежність);
     у звіт іде sha256 — після Sol видно, чи картину не переписано заднім числом."""
@@ -518,9 +524,10 @@ def own_gate(a, today=None):
                              f'{OWN_MIN} знаків під ним> або --no-own "<чому, ≥ {NO_EVIDENCE_MIN} знаків>" (MODELS.md П10 «Дві картини»)')
         return f'**Без своєї картини:** {why}', f' · без своєї картини: {why}'
     text = Path(own).read_text(encoding='utf-8')
-    dm = (today or time.strftime('%d.%m'))
+    dms = [today] if today else own_days()   # контейнер — UTC, агент пише дату Konst (Київ): уночі вони різні
+    dm, dre = dms[-1], '(?:' + '|'.join(map(re.escape, dms)) + ')'
     lines = text.splitlines()
-    hits = [i for i, x in enumerate(lines) if OWN_RE.search(x) and re.search(rf'(?<!\d){re.escape(dm)}(?!\d)', x)]
+    hits = [i for i, x in enumerate(lines) if OWN_RE.search(x) and re.search(rf'(?<!\d){dre}(?!\d)', x)]
     if not hits:
         raise ValueError(f'{own}: нема рядка «Своя картина · {dm}» (сьогоднішня дата — щоб стара картина не пройшла за нову)')
     body = []
@@ -536,7 +543,7 @@ def own_gate(a, today=None):
     f = Path(own).resolve()
     for src in ('', 'HEAD'):
         r = subprocess.run(['git', '-C', str(f.parent), 'show', f'{src}:./{f.name}'], capture_output=True, text=True)
-        if r.returncode == 0 and re.search(rf'Своя картина · {re.escape(dm)}', r.stdout):
+        if r.returncode == 0 and re.search(rf'Своя картина · {dre}', r.stdout):
             raise ValueError(f'{own}: своя картина вже в git ({src or "індекс"}) — Sol прочитає її звідти. Спершу Sol, тоді git add; зараз: git restore --staged або картина в інший файл')
     return (f'**Своя картина (до Sol, Sol її не бачив):** `{own}` · sha256 `{hashlib.sha256(text.encode()).hexdigest()[:12]}` · {n} знаків', '')
 
@@ -811,7 +818,9 @@ def selftest(_a):
         sent_in = Path(str(argsf) + '.in').read_text()
         check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
         c, o = go({'no_own': None}); check('П10: без своєї картини й без причини — 2, викликом не рахується', c == 2 and 'нема своєї картини' in o and len(load_state()['calls']) == n0 + 1)
-        dm = time.strftime('%d.%m'); ownf = Path(td, 'review.md')
+        from datetime import datetime, timezone
+        check('П10: 22:51 UTC 24.12 — приймає 24.12 і київське 25.12; удень — одна дата (зуб XREVIEW_INJECT=utcday)', own_days(datetime(2026, 12, 24, 22, 51, tzinfo=timezone.utc)) == ['24.12', '25.12'] and own_days(datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)) == ['24.12'])
+        dm = own_days()[-1]; ownf = Path(td, 'review.md')
         ownf.write_text(f'## Своя картина · 01.01\n' + 'стара ' * 80, encoding='utf-8')
         c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: картина з чужою датою — 2', c == 2 and f'«Своя картина · {dm}»' in o)
         ownf.write_text(f'## Своя картина · {dm}\nкоротко\n## Інше\n' + 'x' * 400, encoding='utf-8')
