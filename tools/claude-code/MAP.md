@@ -25,7 +25,7 @@ flowchart TD
   E1 --> K
   K1 -. поріг контексту .-> R([Ревізія])
   R --> R1[handoff_check revision: десятки перевірок<br/>(число — на печатці)<br/>doc_drift: Haiku звіряє описи<br/>konst_words: твої слова мають слід?]
-  R1 --> X[handoff_exam: іспит нового агента<br/>Haiku і Terra удвох · doors — агент іншого продукту]
+  R1 --> X[handoff_exam: іспит нового агента<br/>Haiku і Sol удвох · doors — агент іншого продукту]
   X --> Z([Стиснення])
   Z --> Z1[precompact_guard: не пускає без ревізії<br/>postcompact_check: факти після стиснення]
   Z1 --> K

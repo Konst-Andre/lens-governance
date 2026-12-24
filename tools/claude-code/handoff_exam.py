@@ -82,7 +82,8 @@ def codex_ok():
 #   Збій Terra в `run` удвох (мітка «недоступна» на HEAD) не піднімає код виходу — печатку дозволено за Haiku (аудит Sol S87 №1; практика —
 #   continue-on-error GitHub Actions: збій необов'язкової роботи видно, але прогін не падає, docs.github.com workflow syntax, 18.12.2026).
 #   Зуби: EXAM_INJECT=solo — Terra не вимагається · duocode — код max(Haiku, Terra) і за збою · duooff — off не вимикає `run`.
-DUO = 'terra'
+DUO = os.environ.get('LENS_EXAM_SECOND') or 'sol'   # проба Sol замість Terra (Konst QR CC-34, 24.12.2026: «потестуємо іспити на Haiku і Sol») — вирок за ціною в ліміті ≈ 27.12, черга ядра `EXAM-4`; назад — 'terra' тут
+DUO_TURNS = {'sol': 120}   # Sol читає більше: 40 викликів обривали без відповіді (MODELS.md, заміри 24.12)
 
 def duo_ok():
     if gpt_off(): return False   # підписки нема — старше за LENS_EXAM_DUO=1 (Sol №6, S89)
@@ -97,10 +98,27 @@ def duo_down():
     except OSError: return False
     finally: os.environ['LENS_EXAM_WHO'] = w0 if w0 is not None else ''
 
+def turns(model):
+    """Стеля ходів моделі, коли її не задано прапорцем чи змінною."""
+    global MAX_TURNS
+    if not os.environ.get('LENS_EXAM_TURNS') and DUO_TURNS.get(who(model)): MAX_TURNS = DUO_TURNS[who(model)]
+
+def gpt_left():
+    """→ [5 год, тиждень] — залишок ChatGPT у %, або [] (selftest, нема входу, збій)."""
+    if os.environ.get('LENS_EXAM_CMD') or os.environ.get('LENS_EXAM_CODEX_CMD'): return []
+    try:
+        import xreview; return [int(x) for x in re.findall(r'залишок (\d+) %', xreview.chatgpt_limits() or '')]
+    except Exception: return []
+
+def left_line(l0, l1=None):
+    """Ціна іспиту в лімітах ChatGPT — заміром (Konst QR CC-34: «скільки Sol буде їсти»). Відсотки цілі: різниця 0 = менш ніж 1 %. Інша сесія на тому ж вході теж їсть."""
+    l1 = gpt_left() if l1 is None else l1
+    return f'\nліміт ChatGPT, залишок до → після: 5 год {l0[0]} → {l1[0]} % · тиждень {l0[1]} → {l1[1]} %' if len(l0) == 2 == len(l1) else ''
+
 def duo_tail(root, effort, why, code):
     """S86: `run` без --model — після Haiku ще Terra в тому ж раунді. → (додаток виводу, код). Аудит S87 №1: Terra недоступна → код за Haiku."""
     if not duo_ok(): return f'\nⓘ {DUO}: недоступна (нема codex чи входу) — іспит лише Haiku', code
-    o2, c2 = run(root, DUO, effort, why=why); add = f'\n\n═══ {DUO} ═══\n' + o2
+    turns(DUO); l0 = gpt_left(); o2, c2 = run(root, DUO, effort, why=why); add = f'\n\n═══ {DUO} ═══\n' + o2 + left_line(l0)
     if duo_down() and os.environ.get('EXAM_INJECT') != 'duocode': return add + f'\nⓘ {DUO}: недоступна на цьому HEAD — код виходу за Haiku', code
     return add, max(code, c2)
 
@@ -874,6 +892,9 @@ def selftest():
     bad = n = 0; inj0 = os.environ.get('EXAM_INJECT')   # зуб keyblind переживає внутрішні EXAM_INJECT selftest
     def case(name, ok):
         nonlocal bad, n; n += 1; print(('✓ ' if ok else '✗ ') + name); bad += not ok
+    global DUO; duo_real, DUO = DUO, 'terra'   # фікстури нижче — на мітці terra; типову другу модель судить свій кейс
+    case('QR CC-34: друга модель типово — Sol, стеля ходів 120', os.environ.get('LENS_EXAM_SECOND') or (duo_real, DUO_TURNS.get('sol')) == ('sol', 120))
+    case('QR CC-34: ціна в лімітах — «35 → 34 %»; нема заміру → тиша', '35 → 34 %' in left_line([94, 35], [90, 34]) and left_line([], []) == '')
     duo0 = os.environ.get('LENS_EXAM_DUO'); os.environ['LENS_EXAM_DUO'] = 'off'   # S86: давні кейси — без сторожа удвох (у контейнері codex може бути); свої кейси нижче
     os.environ['LENS_EXAM_ROUNDS'] = '999'   # крок 8: бюджет раундів — свій кейс нижче; решта selftest ганяє десятки раундів
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
@@ -1436,8 +1457,10 @@ if __name__ == '__main__':
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
         why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
-        rest = [x for x in a[1:] if not x.startswith('--') and x not in (model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
+        turns(model); l0 = gpt_left() if who(model) and '--dry-run' not in a else []
+        rest = [x for x in a[1:] if not x.startswith('--') and x not in (os.environ.get('LENS_EXAM_TURNS'), model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
+        out += left_line(l0) if l0 else ''
         if '--model' not in a and '--dry-run' not in a and '--live' not in a:   # S86: без --model — удвох (Haiku, тоді Terra в тому ж раунді)
             add, code = duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
         if rounds(): out += '\n' + cost_line()

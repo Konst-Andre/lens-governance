@@ -33,7 +33,7 @@ BRANCH = re.compile(r'Гілка харнеса — `([^`]+)`')
 SID = re.compile(r'`session_(\w+)`')
 RULE = 'правило «гілка розійшлась / брудне» — tools/claude-code/CLAUDE_CODE.md рядок start_facts.py'   # №10: один дім правила дій
 EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
-EXAM2 = ('terra', '≈ $0,08 · ≈ 2 кредити Codex, 86–89 с (заміри S82)')   # друга модель іспиту (S82), коли є codex і вхід
+EXAM2 = ('sol', '≈ $0,44 · ≈ 11 кредитів Codex, 243–248 с (заміри 24.12; проба замість terra — `EXAM-4`)')   # друга модель іспиту (S82), коли є codex і вхід
 
 def codex_ok():
     try:
@@ -315,10 +315,10 @@ def _start(root, launch=True, login=False):
             subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
             if duo or wait:
-                subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0]] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
-                                 stdout=open(str(log)[:-4] + '.terra.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
+                subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0], '--max-turns', '120'] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
+                                 stdout=open(f'{str(log)[:-4]}.{EXAM2[0]}.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]}'
-                   + (f' + {EXAM2[0]} ({EXAM2[1]}{"; чекає входу Codex до " + str(LOGIN_WAIT // 60) + " хв" if wait else ""}; вивід — {str(log)[:-4]}.terra.txt; вирок — verdict <файл> --model terra)' if duo or wait else '') + ' · знімок HEAD до коміту народження; '
+                   + (f' + {EXAM2[0]} ({EXAM2[1]}{"; чекає входу Codex до " + str(LOGIN_WAIT // 60) + " хв" if wait else ""}; вивід — {str(log)[:-4]}.{EXAM2[0]}.txt; вирок — verdict <файл> --model {EXAM2[0]})' if duo or wait else '') + ' · знімок HEAD до коміту народження; '
                    f'вивід — {log} (порожній, доки йде; готово — рядок «іспит … незрозуміло N»); сам `run` не кличеш; '
                    f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` «цитата» чому»>')
     return out
@@ -407,7 +407,7 @@ def selftest():
             t('нова сесія — «народи S8» і витіснення S6', any('народи S8' in l and 'S6_Z.md' in l for l in out))
             t('рядок іспиту — команда стану й вироків', any('handoff_exam.py state' in l and 'verdict' in l for l in out))
             t('нова сесія — іспит з моделлю й ціною в рядку', any('іспит нового агента запущено машиною: claude-haiku-5-5 · medium' in l for l in out))
-            t('S82: є codex — іспит удвох: Haiku + terra, свій вивід і вирок --model terra', any('+ terra (' in l and '.terra.txt' in l and '--model terra' in l for l in out))
+            t('S82: є codex — іспит удвох: Haiku + друга модель, свій вивід і вирок --model', any(f'+ {EXAM2[0]} (' in l and f'.{EXAM2[0]}.txt' in l and f'--model {EXAM2[0]}' in l for l in out))
             # S82 вхід Codex першим рядком: підставний codex_login (LENS_CODEX_LOGIN_CMD), входу нема (codex_ok → False)
             _ck = codex_ok; codex_ok = lambda: False
             try:
@@ -415,7 +415,7 @@ def selftest():
                 out = start(Path(td, 'root'), launch=False)
                 t('S82 вхід: рядок ВХІД CODEX — першим, з посиланням markdown, кодом і часом', out[:1] and out[0].startswith('⚠ ВХІД CODEX — ОСТАННІМ ТЕКСТОМ')
                   and '[вхід Codex](https://auth.example/codex/device)' in out[0] and '`ABCD-12345`' in out[0] and 'до 16:05' in out[0])
-                t('S82 вхід: ⚠ входу не зупиняє іспит; terra чекає входу', any('запущено машиною' in l and '+ terra (' in l and 'чекає входу Codex до 15 хв' in l for l in out))
+                t('S82 вхід: ⚠ входу не зупиняє іспит; terra чекає входу', any('запущено машиною' in l and f'+ {EXAM2[0]} (' in l and 'чекає входу Codex до 15 хв' in l for l in out))
                 os.environ['LENS_CODEX_LOGIN_CMD'] = 'echo "✗ код не прийшов за 20 с — мережа"; exit 1'
                 out = start(Path(td, 'root'), launch=False)
                 t('S82 вхід: код не прийшов — ⚠ «не видано» з причиною, іспит лише Haiku', out[0].startswith('⚠ вхід Codex не видано') and 'мережа' in out[0]
@@ -434,7 +434,7 @@ def selftest():
             os.environ['LENS_CODEX_LOGIN'] = '0'
             try: out = start(Path(td, 'root'), launch=False)
             finally: codex_ok = _ck; codex_coming = _cc; os.environ.pop('LENS_CODEX_LOGIN')
-            t('S85: codex ще ставиться, вхід зі змінної є — terra чекає (не лише Haiku)', any('запущено машиною' in l and '+ terra (' in l and 'чекає' in l for l in out))
+            t('S85: codex ще ставиться, вхід зі змінної є — terra чекає (не лише Haiku)', any('запущено машиною' in l and f'+ {EXAM2[0]} (' in l and 'чекає' in l for l in out))
             os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_AAA'
             out = start(Path(td, 'root'), launch=False)
             t('та сама сесія (resume) — ні народження, ні іспиту', not any('народи' in l or 'іспит' in l for l in out))

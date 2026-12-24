@@ -654,6 +654,8 @@ def check_repo(repo, now=None):
     if not is_kernel:
         kd_ = kernel_debt(text)
         if kd_: L.append(kd_)
+        sf_ = summary_fault(text, tool_names()) if os.environ.get('HC_INJECT') != 'fault' else None
+        if sf_: L.append(('✗', f'(21) самері записує ваду приладу ядра й іде далі: «{sf_[:110]}…» → виправ прилад у цій сесії, випадок — рядком журналу гачків ({FHOW}), тут — вказівник «журнал гачків»'))
     return name, L
 
 def summary_gap(repo, sm, st):
@@ -675,6 +677,63 @@ def kernel_debt(text):
     if not bad: return None
     return ('✗', f'(20) борг «до ядра» лише в самері продукту — {len(bad)}: «{bad[0]}…» → рядок у ядрі (черга `kernel/Lens_governance_CHERGA.md`, бриф чи журнал гачків) і вказівник `lens-governance@sha` / id у рядку самері (REV-7 Д4)')
 
+
+# (21) Борг ядра закриває сесія, що натрапила (Konst QR CC-34, 24.12.2026: «треба навчити машину цьому правилу»). «Прилад хибний» без дії — обхід, не вердикт:
+#   `qr-data` чотири самері поспіль несли «бота, не видаляти», CC-27 — прямо «ревізія пропонує — хибно»; у журналах листопада й грудня з 91 рядка з «хибне» 30 — без жодної дії.
+#   Рядок журналу гачків зі словом «хибне» несе мітку  хибне: `прилад` → дія ; дія, яку машина звіряє:
+#   `lens-governance@sha` — коміт є в git ядра й міняє код, не лише .md · черга `ID` — рядок є в черзі ядра · свідомо: чому — разове: друга сесія з «свідомо» на той
+#   самий прилад без виправлення між ними → ✗. Самері продукту: прилад і «хибне» поруч → вказівник на журнал гачків або коміт ядра.
+#   Мітка, а не вгадування слів і дат: перша редакція різала рядок на уривки й пропускала саме випадок `promise-guard` (Sol, 24.12: 11 зауважень —
+#   `reviews/xreview/2026-12-24_сторож-борг-ядра-закриває-сесія-що-натрапила.md`). Світ (24.12.2026): normalization of deviance (danluu.com/wat) — обхід стає
+#   звичкою, бо «нічого не зламано»; виняток годиться, доки він видимий, свідомий і переглянутий. Межа: обходу, якого агент не записав, машина не бачить.
+FAULT = re.compile(r"(?i)(?<![\w'’])хибн\w+")
+NOFAULT = re.compile(r"(?i)(?:хибн\w+)[\s:*—-]*0(?!\d)|(?<!\d)0\s+хибн\w+|(?<!\w)(?:без|не)\s+хибн\w+|хибн\w+\s+(?:агента|Haiku|Sonnet|Terra|Sol)")
+FMARK = re.compile(r"(?i)хибне:\s*`([^`]+)`\s*→\s*(?:`?(?:lens-governance@)?([0-9a-f]{7,40})`?|черга\s+`([^`]+)`|(свідомо:\s*[^|;]{15,}))")
+FHOW = 'хибне: `прилад` → `lens-governance@sha` (виправив: умова + зуб selftest) | черга `ID` (чекає слова Konst чи ліміту) | свідомо: чому (лише раз)'
+
+def fault_gap(row, k, earlier=()):
+    """(21) рядок журналу → чого бракує (текст) або None. k — ядро (корінь репо); earlier — рядки журналів інших сесій, старші першими."""
+    if not FAULT.search(NOFAULT.sub(' ', row)): return None
+    marks = FMARK.findall(row)
+    if not marks: return f'слово «хибне» без мітки → допиши: {FHOW}'
+    for tool, sha, qid, keep in marks:
+        if sha:
+            names = git(k, 'show', '--format=', '--name-only', '--first-parent', sha).splitlines()
+            if not names: return f'`{tool}`: коміту {sha} у ядрі нема'
+            if not [n for n in names if not n.endswith('.md')]: return f'`{tool}`: коміт {sha} міняє лише документи — прилад не виправлено'
+        elif qid:
+            q = os.path.join(k, 'kernel/Lens_governance_CHERGA.md')
+            if not os.path.isfile(q) or f'`{qid}`' not in open(q, encoding='utf-8').read(): return f'`{tool}`: рядка `{qid}` у черзі ядра нема'
+        else:
+            last = [m for l in earlier for m in FMARK.findall(l) if m[0] == tool][-1:]
+            if last and last[0][3]: return f'`{tool}`: «свідомо» вже було в іншій сесії — удруге це борг: виправ прилад або постав у чергу'
+    return None
+
+def summary_fault(text, names):
+    """(21) самері продукту: прилад ядра і «хибне» поруч (≤ 60 знаків) без вказівника на журнал гачків чи коміт ядра → рядок або None."""
+    pat = '|'.join(sorted(map(re.escape, names), key=len, reverse=True)); T = r'(?:(?<![\w-])(?:' + pat + r')(?![\w-])|(?<!\w)ревізі[яюїє]\w*)'
+    near = re.compile(r'(?i)' + T + r"[^|\n]{0,60}?(?<![\w'’])хибн\w+|(?<![\w'’])хибн\w+[^|\n]{0,60}?" + T)
+    for l in text.splitlines():
+        if near.search(NOFAULT.sub(' ', l)) and not re.search(r'(?i)журнал\w* (?:гачків|ядра)|HOOK_JOURNAL|lens-governance@[0-9a-f]{7}|ядро[^|\n]{0,40}`[0-9a-f]{7,10}`', l): return l.strip()
+    return None
+
+def tool_names():
+    """Прилади ядра за іменами файлів + ярлики гачків: новий прилад сторож бачить без правки переліку."""
+    h = os.path.dirname(os.path.abspath(__file__)); n = {'konst-yes', 'konst-word', 'konst-yes-stop', 'core-reach', 'core-reach-stop', 'Lens_validate'}
+    for x in ('hooks/*.sh', 'hooks/*.py', '*.py', '*.mjs', '*.sh'): n |= {os.path.basename(f).rsplit('.', 1)[0] for f in glob.glob(os.path.join(h, x))}
+    return n - {'signs'}
+
+def tool_faults(repos, k=None, key=None):
+    """(21) → рядки ревізії. Не залежить від логу /tmp: рядки цієї сесії беремо з журналу (Sol №10)."""
+    if os.environ.get('HC_INJECT') == 'fault': return []   # зуб selftest
+    roots = list(repos) + [os.path.join(os.path.dirname(r), 'lens-governance') for r in repos] + ['/tmp/lens-governance']
+    k = k or next((r for r in roots if os.path.isfile(os.path.join(r, 'tools/claude-code/hooks/HOOK_JOURNAL.md'))), None)
+    t = mine_tail(); key = key or ('session_' + t[:16] if t else None); L = []
+    if k and key:
+        h = os.path.join(k, 'tools/claude-code/hooks'); rows = [l.rstrip('\n') for f in sorted(glob.glob(os.path.join(h, 'journal', '*.md'))) + [os.path.join(h, 'HOOK_JOURNAL.md')] for l in open(f, encoding='utf-8') if l.startswith('| ')]
+        gaps = [(l, g) for l in rows if key in l for g in [fault_gap(l, k, [x for x in rows if key not in x])] if g]
+        if gaps: L.append(('✗', f'(21) прилад ядра хибний, а дії нема — {len(gaps)}: {gaps[0][1]} · рядок «{gaps[0][0][:90]}…». Лагодить ця сесія, зараз (правило чи те, що бачить Konst, — спершу «так»): CLAUDE_CODE.md «Борг ядра — у сесії, що натрапила»'))
+    return L
 
 def hook_crashes(sid, path=None):
     """Падіння гачків цієї сесії: диспетчер пише stderr гачків у /tmp/lens-hook-errors-<сесія>.log, гачки друкують traceback замість тиші.
@@ -869,7 +928,7 @@ def report(repos):
     for x in (a, c, i_, kw):
         if x: print(f'  {x[0]} {x[1]}'); bad |= x[0] == '✗'
     print('— гачки')
-    for s, t in hooks_journal([os.path.abspath(r) for r in repos]):
+    for s, t in hooks_journal([os.path.abspath(r) for r in repos]) + tool_faults([os.path.abspath(r) for r in repos]):
         print(f'  {s} {t}'); bad |= s == '✗'
     roots = [os.path.abspath(r) for r in repos]; roots += [os.path.join(os.path.dirname(r), 'lens-governance') for r in roots] + ['/tmp/lens-governance']
     k = next((os.path.join(r, JPATH) for r in roots if os.path.isfile(os.path.join(r, JPATH))), None)
@@ -1361,7 +1420,7 @@ def selftest():
     sid0 = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID', ''); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_AAAAAAAABBBBBBBBCCCCCCCC'
     open(log, 'w').write('2026-10-10T00:00:00Z\tprompt\thandoff-remind\tx\n')
     for name, body, want in [('рядок чужої сесії з тим самим початком id (8 знаків) → ✗, не ✓ (S61)', '| 10.10 | `session_AAAAAAAA` | `handoff-remind` | x |\n', '✗'),
-                             ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` хибне | x |\n', '✓')]:
+                             ('рядок своєї сесії, id 16 знаків → ✓', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` хибне | свідомо: рядок фікстури |\n', '✓')]:
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body); got = hooks_journal([prod])[0][0]; ok = got == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
     os.makedirs(os.path.join(jd, 'journal')); rot = os.path.join(jd, 'journal', 'HOOK_JOURNAL_2026-10.md')
@@ -1499,6 +1558,20 @@ def selftest():
                ('(20) Д4: той самий рядок з `lens-governance@abc1234` → тиша', kernel_debt('| 3 | правило — кандидат у ядро | `lens-governance@abc1234` |\n') is None),
                ('(20) Д4: кандидат з id черги ядра `HOOK-FIX` → тиша', kernel_debt('| 3 | кандидат журналу ядра → `HOOK-FIX` |\n') is None),
                ('(20) Д4: «кандидат» без ядра → тиша', kernel_debt('| 3 | кандидат на вирок Konst |\n') is None)]
+    N21 = tool_names(); k21 = tempfile.mkdtemp(prefix='hc-21-'); f21 = lambda l, *e: fault_gap(l, k21, e) if os.environ.get('HC_INJECT') != 'fault' else None
+    sf21 = lambda l: summary_fault(l, N21) if os.environ.get('HC_INJECT') != 'fault' else None
+    sh(k21, 'git', 'init', '-q'); sh(k21, 'git', 'config', 'user.email', 't@t'); sh(k21, 'git', 'config', 'user.name', 't'); os.makedirs(os.path.join(k21, 'kernel'))
+    open(os.path.join(k21, 'kernel/Lens_governance_CHERGA.md'), 'w').write('| `HOOK-7` | x |\n'); sh(k21, 'git', 'add', '-A'); sh(k21, 'git', 'commit', '-qm', 'док'); d21 = git(k21, 'rev-parse', '--short=8', 'HEAD')
+    open(os.path.join(k21, 'g.sh'), 'w').write('x'); sh(k21, 'git', 'add', '-A'); sh(k21, 'git', 'commit', '-qm', 'код'); c21 = git(k21, 'rev-parse', '--short=8', 'HEAD')
+    R21 = '| 24.12 | QR CC-34 `session_x` | `promise-guard` 1 | **хибне за суттю:** ворота не читають форму хеша{} | гачок не змінено |'
+    rcases += [('(21) справжній рядок QR CC-34: прилад у колонці «перевірка», дії нема → ✗ (зуб HC_INJECT=fault)', 'без мітки' in (f21(R21.format('')) or '')),
+               ('(21) мітка з комітом коду → тиша; `sha` без назви ядра — теж', f21(R21.format(f' хибне: `promise-guard` → `lens-governance@{c21}`')) is None and f21(R21.format(f' хибне: `promise-guard` → `{c21}`')) is None),
+               ('(21) коміт лише документів → ✗; чужий чи вигаданий → ✗', 'лише документи' in (f21(R21.format(f' хибне: `promise-guard` → `{d21}`')) or '') and 'нема' in (f21(R21.format(' хибне: `promise-guard` → `deadbeef`')) or '')),
+               ('(21) черга: `HOOK-7` є → тиша; продуктний `QRL-27` → ✗', f21(R21.format(' хибне: `x` → черга `HOOK-7`')) is None and 'черзі' in (f21(R21.format(' хибне: `x` → черга `QRL-27`')) or '')),
+               ('(21) «свідомо: чому» вперше → тиша; друга сесія на той самий прилад → ✗; після виправлення — знову вперше', (lambda z: f21(z) is None and 'удруге' in (f21(z, z) or '') and f21(z, z, f' хибне: `ui-guard` → `{c21}`') is None)('| хибне: `ui-guard` → свідомо: одна константа, пошук дорожчий |')),
+               ('(21) «хибних 0» · «не хибне» → тиша', f21('| 09.12 | `ui-guard` 3 — хибних 0 |') is None and f21('| 09.12 | `ui-guard` — не хибне |') is None),
+               ('(21) самері: справжній рядок QR CC-27 «ревізія її пропонує — хибно» → ✗', bool(sf21('- гілка `qr-data` — бота, не видаляти (ревізія її пропонує — хибно).')) or bool(sf21('- гілка `qr-data` — бота, не видаляти (ревізія її пропонує — хибне).'))),
+               ('(21) самері: вказівник на журнал гачків чи коміт ядра → тиша; хибне не про прилад → тиша', sf21('- `ui-guard` хибне — журнал гачків') is None and sf21('- `ui_lint` хибне ⚠ → `lens-governance@abc1234`') is None and sf21('- хибна назва аптеки в KPI') is None)]
     rcases += [('(19) Д3: 2 стиснення, у самері 1 рядок → ✗ (зуб HC_INJECT=compact)', bool(c1) and c1[0] == '✗' and 'стиснення 2' in c1[1]),
                ('(19) Д3: 2 стиснення, у самері 2 рядки → ✓', bool(c2) and c2[0] == '✓'),
                ('(19) Д3: стиснень нема → тиша', compactions([rc1], os.path.join(tf, 'tr0.jsonl')) is None)]
