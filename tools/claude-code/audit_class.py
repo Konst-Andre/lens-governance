@@ -19,10 +19,10 @@ review depth», 25.11.2026); поріг тривіальної правки — 
       Подія: запис S67 про `tools/claude-code/hooks/plan-web.sh` зняв борг і з усього іншого, зокрема з 5 неаудитованих рядків `tools/claude-code/CLAUDE_CODE.md`.
       Правка наявного запису (опечатка, ціна) — не новий запис: заголовок з тим самим початком у «-» того ж коміту (аудит sonnet 09.12).
       Не борг: «аудит: клас 0 — `файл`» і «за аудитом» — лише для названих файлів (24.12.2026; без назв — коли файл правил у коміті один) ·
-      межа неглибокого клону. Рядок таблиці з 10.12.2026 — лише файли другої колонки. «судили на `sha`» у заголовку → лічба від sha.
+      межа неглибокого клону · «правки за аудитом — `sha`» у записі журналу: забуту в коміті позначку дописує журнал (лише файли свого заголовка). Рядок таблиці з 10.12.2026 — лише файли другої колонки. «судили на `sha`» у заголовку → лічба від sha.
       Файл, якого не судили ніколи, — борг від появи журналу. Запис абзацом без назв з 10.12.2026 не знімає нічого («усі файли правил» — з усіх).
       Правку покрито, лише коли вона в історії коміту, який судили (не «стоїть раніше у списку»); злиття — лише дописане під час злиття; перейменування йде за файлом.
-      Зуби: AC_INJECT=all|oldrow|base|mixed|class|order|merge|rename|same|scope|neg|badsha|body|mute|shallow|hint|pend|age.
+      Зуби: AC_INJECT=all|oldrow|base|mixed|class|order|merge|rename|same|scope|neg|badsha|body|mute|shallow|hint|pend|age|fixed.
   python3 audit_class.py rules <репо>         → файли правил репо, по рядку: щосесійні, навички, шаблони, wsd і куди відсилають `CLAUDE.md`, профіль, шаблон `CLAUDE.md`
   python3 audit_class.py pending <репо> <журнал> → записи «аудит є, правки чекають «так»»
   python3 audit_class.py line <репо> <журнал> [all] → хвіст рядка env_check (борг · клас · ПОРА · чекають); його кличе кожен env_check; all — без «і ще N»
@@ -249,6 +249,21 @@ def klass(msg, files, me=''):
     return out
 
 
+FIXED = re.compile(r'правки за аудитом — ((?:`[0-9a-f]{7,40}`[\s,·]*)+)')
+
+
+def fixes(repo, auditf):
+    """Коміти правок, які назвав журнал: {sha: [файли заголовка запису]} — коли в повідомленні коміту забуто «за аудитом», а він уже запушений
+    (QR 3df8766, 24.12.2026). Гасить лише файли, названі в заголовку того самого запису, і лише цей коміт."""
+    try: t = open(os.path.join(repo, auditf), encoding='utf-8').read()
+    except OSError: return {}
+    out = {}
+    for e in entries(t) + [l for l in t.splitlines() if l.startswith('|') and heading(l)]:
+        for m in FIXED.finditer(e):
+            for h in re.findall(r'[0-9a-f]{7,40}', m[1]): out.setdefault(h, []).extend(names(heading(e.split('\n')[0])[1]))
+    return {} if INJ('fixed') else out
+
+
 def debt(repo, auditf, instr, hist=None, bad=None):
     """Рядки боргу; `bad` (список) добирає sha з «судили на», яких нема в історії."""
     have = must(repo, 'ls-files').splitlines()
@@ -268,8 +283,10 @@ def debt(repo, auditf, instr, hist=None, bad=None):
     if late:
         for p in must(repo, 'show', '-s', '--format=%x00%H%n%B', *[h for h, _, _ in late]).split('\0')[1:]:
             h, _, b = p.partition('\n'); msgs[h.strip()] = b
+    fx = fixes(repo, auditf) if late else {}
     for h, ct, fs in late:
         every = next(x[2] for x in rows if x[0] == h); q = quiet(msgs[h], every, ct, own.get(h, ()), me); kl = klass(msgs[h], every, me)
+        q |= {f for s, t in fx.items() if h.startswith(s) for x in t for f in resolve(x, set(every), me)}
         left = sorted(fs - q)
         for k in sorted({kl[f] for f in left}, reverse=True): out.append(f"{h}\t{ct}\t{k}\t{' '.join(f for f in left if kl[f] == k)}")
     return out
@@ -539,6 +556,10 @@ def selftest_debt():
         put('AUDIT.md', '**12.12.2026 · усі файли правил**', 'з'); at = git(d, 'rev-parse', '--short', 'HEAD').strip()
         put('A.md', 'поки аудит ішов', 'правка під час аудиту'); put('AUDIT.md', f'**13.12.2026 · судили на `{at}` · `A.md`**', 'запис'); say(files() == ['A.md'], '24.12 дірка 6: правка між запуском аудиту й записом → борг')
         open(os.path.join(d, 'AUDIT.md'), 'a').write(f'**14.12.2026 · судили на `{git(d, "rev-parse", "HEAD").strip()}` · `A.md` · `B.md`**\n'); both('пакет\n\nза аудитом'); say(files() == [], '24.12: «за аудитом» із записом, що називає файли, тим самим комітом → не борг')
+        both('правки, позначку забуто'); fs = git(d, 'rev-parse', '--short', 'HEAD').strip()
+        put('AUDIT.md', f'**14.12.2026 · судили на `{git(d, "rev-parse", "--short", "HEAD~1").strip()}` · `A.md`** правки за аудитом — `{fs}`', 'з')
+        say(files() == ['B.md'], 'журнал назвав коміт правок → гасне файл заголовка, решта коміту — ні (QR 3df8766)')
+        put('AUDIT.md', '**14.12.2026 · усі файли правил**', 'з')
         open(os.path.join(d, 'CLAUDE.md'), 'w').write('див. `docs/R.md`, `docs/X_brief.md`, `нема.md`\n'); os.makedirs(d + '/docs')
         for f in ('R.md', 'X_brief.md', 'Z.md'): open(f'{d}/docs/{f}', 'w').write('x\n')
         g('add', '.'); g('commit', '-qm', 'правила'); say(rules(d) == ['CLAUDE.md', 'docs/R.md'], '24.12 дірка 2: список — з `CLAUDE.md`: бриф і файл, на який не посилаються, — ні')

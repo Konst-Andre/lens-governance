@@ -56,10 +56,12 @@ def git(top, *a, raw=False):
 HUMAN = re.compile("['\"`][^'\"`\\n]*[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[\\s,.:;—–-]+[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[^'\"`\\n]*['\"`]")
 SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/")   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
 NODE_TOOL = re.compile(r"(?:require\(\s*|from\s+)['\"](?:playwright|node:(?:fs|test|child_process)\b)")   # Node-прилад (суддя, знімальник, тест, скрипт термінала): код сторінки ні playwright, ні node:fs / node:test не тягне (хибне svitlo-uz S1, 22.12.2026)
+def archived(top):   # перенесене в archive/ байт у байт (R100) — вигляд не мінявся, судити нічого (хибне QR CC-22 14.12 і CC-33 24.12.2026); в інше місце (docs/, site/) — судимо: там файл стає видимим
+    return {c[2] for c in (l.split("\t") for l in git(top, "diff", "-M", "HEAD", "--name-status").splitlines()) if c[0] == "R100" and re.search(r"(^|/)archive/", c[2])}
 def human_js(top):
-    out = []
+    out = []; moved = archived(top)
     for f in sorted(set(git(top, "diff", "HEAD", "--name-only", "--", "*.js", "*.mjs").splitlines()) | set(git(top, "ls-files", "--others", "--exclude-standard", "--", "*.js", "*.mjs").splitlines())):
-        if not f or SKIP_JS.search(f): continue
+        if not f or f in moved or SKIP_JS.search(f): continue
         p = os.path.join(top, f)
         if not os.path.isfile(p): continue
         if NODE_TOOL.search(open(p, encoding="utf-8", errors="replace").read()): continue   # REV-7 Г6 (EquipLens S62): суддя примірки тягне playwright — його рядки йдуть у консоль, не людині
@@ -86,7 +88,7 @@ def human_added(top, files):   # ДОДАНИЙ текст людині в ди�
 def ui_state(top):   # (файли UI, хеш диффу) — дифф проти HEAD + нові неігноровані файли
     # видалення в теці примірки (shots/ — SHOTS.md: прийнята примірка прибирається) — не UI-правка: нічого переглядати (хибне QR 18.10, журнал гачків)
     drop = {l.split("\t", 1)[1] for l in git(top, "diff", "HEAD", "--name-status", "--", *UI).splitlines()
-            if l.startswith("D\t") and re.search(r"(^|/)shots/", l.split("\t", 1)[1])}
+            if l.startswith("D\t") and re.search(r"(^|/)shots/", l.split("\t", 1)[1])} | archived(top)
     files = sorted((set(git(top, "diff", "HEAD", "--name-only", "--", *UI).splitlines()) - drop) |
                    set(git(top, "ls-files", "--others", "--exclude-standard", "--", *UI).splitlines()))
     files = [f for f in files if f] + human_js(top)
@@ -347,6 +349,13 @@ if mode == "selftest":
         say(gate(ev("git add -A && git commit -m x")) is None, "лише видалення файлів примірки (shots/) → тиша")
         open(f"{tmp}/a.html", "w").write("<p>9</p>")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби: видалення в shots/ + правка .html → deny")
+        G = lambda *a: subprocess.run(["git", "-C", tmp, *a], check=True, capture_output=True)
+        G("add", "-A"); G("stash", "-q"); os.makedirs(f"{tmp}/shots/P0"); os.makedirs(f"{tmp}/archive/shots"); os.makedirs(f"{tmp}/site0")
+        open(f"{tmp}/shots/P0/lab.html", "w").write("<p>Поверніть телефон вертикально</p>\n" * 9); G("add", "-A"); G("commit", "-qm", "lab")
+        G("mv", "shots/P0/lab.html", "archive/shots/lab.html"); say(gate(ev("git commit -m x")) is None, "примірку перенесено в archive/ без зміни вмісту → тиша (QR CC-22, CC-33)")
+        open(f"{tmp}/archive/shots/lab.html", "a").write("<p>Новий текст людині</p>\n"); G("add", "-A"); say(gate(ev("git commit -m x")) is not None, "зуби: перенесено в archive/ з правкою → deny")
+        G("reset", "-q", "--hard"); os.makedirs(f"{tmp}/site0", exist_ok=True); G("mv", "shots/P0/lab.html", "site0/lab.html"); say(gate(ev("git commit -m x")) is not None, "зуби: той самий файл — не в archive/ → deny (стає видимим)")
+        G("reset", "-q", "--hard"); G("stash", "pop", "-q")
         subprocess.run(["git", "-C", tmp, "checkout", "-q", "--", "."], check=True); subprocess.run(["git", "-C", tmp, "stash", "pop", "-q"], check=True)
         files, hx = ui_state(tmp); open(mark(hx), "w").write("огляд: світла й темна, стан після дії, перезавантаження\n")
         say(gate(ev(f"cd {tmp} && git commit -am x")) is None, "позначка цього диффу → тиша")
