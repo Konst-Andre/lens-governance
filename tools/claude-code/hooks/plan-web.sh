@@ -25,7 +25,12 @@
 #   усі причини одним блоком — наш вибір: на продовженні гачок мовчить.
 # Четверте правило (XMODEL-1 §5 крок 4, «так» Konst 14.12, EquipLens S79; tools/claude-code/MODELS.md П10): план, а в ході нема ні `xreview.py run`,
 #   ні навички external-review, ні рядка «П10: …» → нагадування; «крок не вирішує форму» глушить і його.
-# Зуби: bash plan-web.sh selftest — 42 випадки (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
+# П'яте правило («розвідка до плану», QR CC-32, «так» Konst 24.12.2026: «Чому розвідку завчасно не зробив в світі… в майбутньому, щоб такого траплялося
+#   менше»): пошук у ході був, але про інше — білий спалах, — а план стояв на CSS `zoom`, про який не спитали нічого; переробка коштувала дня. Тепер:
+#   план називає в бектиках механізм рушія з переліку ENGINE, якого нема в назвах рецептів індексу кукбуку → ця назва мусить бути в самому запиті
+#   (WebSearch, WebFetch, агент), або рядок «механізм не новий: <чому>». Чому лише індекс і лише в бектиках: слово zoom траплялось у кукбуці й до A139, але про інше (Pinch-zoom).
+#   Шукає сам агент або Haiku; Sonnet — не типово (Konst 24.12: «навіщо тобі там це робити, якщо ти можеш самостійно»). Механізму нема в переліку, а він підвів — допиши в ENGINE.
+# Зуби: bash plan-web.sh selftest — 49 випадків (S67: + клас посилання, refsite.py як читання; аудит 09.12: + згадка ≠ запуск, сирий GitHub Konst, два ворота разом; 14.12: + ворота «П10»).
 mode="${1:-stop}"
 [ "$mode" = selftest ] && HOOK_IN="{}" || HOOK_IN="$(cat)"
 export HOOK_IN PW_SELF="${BASH_SOURCE[0]}"
@@ -42,6 +47,22 @@ try:
     _ix = os.path.join(os.path.dirname(os.path.abspath(os.environ.get('PW_SELF', ''))), '..', '..', '..', 'kernel', 'cookbook', 'Lens_cookbook_INDEX.md')
     KNOWN = set(re.findall(r"`([AB]\d+(?:\.\d+)?)`", open(_ix, encoding='utf-8').read()))
 except Exception: pass
+def ticks(t): return ' '.join(re.findall(r"`([^`\n]+)`", t)).lower()   # лише назви в бектиках: «Pinch-zoom» в індексі — не знання про `zoom`
+INDEX_TXT = ''
+try: INDEX_TXT = ticks(open(_ix, encoding='utf-8').read())
+except Exception: pass
+ENGINE = '''zoom env( 100vh dvh svh lvh sticky backdrop-filter mask-image clip-path overscroll-behavior touch-action scroll-snap scroll-timeline view-transition
+ startviewtransition container-type content-visibility will-change color-mix @property anchor-name popover inert interpolate-size aspect-ratio user-scalable theme-color
+ visualviewport innerheight getboundingclientrect elementfrompoint webgl webgpu offscreencanvas createimagebitmap serviceworker pushmanager setappbadge
+ apple-touch-startup-image display-mode navigator.standalone resizeobserver intersectionobserver requestidlecallback wakelock clipboard storage.persist
+ indexeddb broadcastchannel deviceorientation navigator.vibrate navigator.share webcodecs speculationrules'''.split()
+NOTNEW = re.compile(r"механізм\w*\s+не\s+нов\w+\s*[:—–-]\s*\S.{7,}", re.I)
+def has(name, text): return re.search(r"(?<![\w-])" + re.escape(name) + (r"" if name.endswith('(') else r"(?![\w-])"), text) is not None
+def unasked(msg, uses):
+    """Механізми рушія з плану (у бектиках), яких нема ні в назвах рецептів, ні в жодному запиті цього ходу."""
+    code = ticks(msg)
+    asked = ' '.join(json.dumps(i.get('input') or {}, ensure_ascii=False) for i in uses if i.get('name') in ('WebSearch', 'WebFetch', 'Agent', 'Task')).lower()
+    return [n for n in ENGINE if has(n, code) and not has(n, INDEX_TXT) and not has(n.rstrip('('), asked)]
 LAT = str.maketrans('АВ', 'AB')
 def recipes(msg):
     out = []
@@ -143,6 +164,12 @@ def plan_gates(d, msg):
             "Якщо крок вирішує форму (теки, імена, формат і дім даних, інструмент, протокол, API, UI-патерн) — пошукай і допиши три рядки: "
             "практика · що беремо · що не беремо і чому + джерело з датою; для елемента інтерфейсу — 2–3 варіанти на вибір Konst. "
             "Шукав і нічого — «практики не знайшов (запити: …)». Крок не вирішує форму — одним рядком скажи це й заверши.")
+    elif not SKIP.search(msg) and not NOTNEW.search(msg):
+        nu = unasked(msg, uses)
+        if nu:
+            R.append(f"Ворота «механізм не спитано» («розвідка до плану», Konst 24.12): план стоїть на {', '.join('`' + n + '`' for n in nu[:4])}, а жоден запит цього ходу "
+                "цієї назви не містить і рецепта про неї в кукбуці нема. Пошукай саме її: вади й зміни в Safari та Chrome за два роки (release notes, bugs.webkit.org), "
+                "— сам або Haiku, — і допиши в план, що це міняє. Уже міряли чи не вирішує крок — рядок «механізм не новий: <чому>».")
     if not sol:
         R.append("Ворота «П10» (tools/claude-code/MODELS.md П10, skill external-review): план вирішує форму, а в цьому ході нема другої думки Sol "
             "(xreview.py run --evidence <замір>) і нема рядка «П10: …». Допиши рядок «П10: Sol — так (клич skill external-review до «так» Konst) "
@@ -207,14 +234,25 @@ def selftest():
     texts = [('аудит 09.12 №3: ворота «не прочитане» одразу просять рядок класу', D('Готово.', [UR, T('Bash')]), ['посилання: <домен>', 'refsite.py']),
              ('аудит 09.12 №8: клас + план без світу → обидві причини одним блоком', D(plan, [UR, RS]), ['посилання без класу', 'план без світу', '(2)']),
              ('П10: «практики не знайшов» не глушить П10 — рядок-нагадування', D(plan0 + '\nпрактики не знайшов (запити: x)', [U]), ['П10: Sol', 'external-review'])]
-    bad = 0
+    WS = lambda q: TI('WebSearch', {'query': q})
+    cases += [('розвідка: план на `webgpu`, а шукали інше → block (випадок QR CC-32)', D(plan + '\nМалюємо через `webgpu`.', [U, WS('ios splash white flash')]), True),
+              ('розвідка: `webgpu` у запиті → тиша', D(plan + '\nМалюємо через `webgpu`.', [U, WS('Safari WebGPU release notes 2026')]), False),
+              ('розвідка: механізм у prompt агента → тиша', D(plan + '\nМалюємо через `webgpu`.', [U, T('WebSearch'), TI('Agent', {'prompt': 'вади webgpu в Safari'})]), False),
+              ('розвідка: «механізм не новий: …» → тиша', D(plan + '\nМалюємо через `webgpu`.\nмеханізм не новий: міряли на iPhone 12.12', [U, WS('ios splash')]), False),
+              ('розвідка: `zoom` уже в назві рецепта A139 → тиша', D(plan + '\nСтавимо `zoom: 1.18`.', [U, WS('ios splash')]), False),
+              ('розвідка: слово без бектиків і схоже ім\'я `webgpu-x` → тиша', D(plan + '\nwebgpu колись; файл `webgpu-x.js`', [U, WS('ios splash')]), False)]
+    global INDEX_TXT
+    keep, INDEX_TXT = INDEX_TXT, ticks('| `A25` | Pinch-zoom — JS block | **1** |')   # індекс, яким він був 23.12, до A139
+    old = verdict(D(plan + '\nСтавимо `zoom: 1.18`.', [U, WS('ios splash screen white flash')])) is not None; INDEX_TXT = keep
+    print(('✓ ' if old else '✗ ') + 'розвідка: справжній пропуск 24.12 (`zoom` до рецепта A139) → block')
+    bad = int(not old)
     for name, d, need in texts:
         r = verdict(d) or ''; miss_t = [n for n in need if n not in r]; bad += bool(miss_t)
         print(('✓ ' if not miss_t else '✗ ') + name + (f' (бракує: {miss_t})' if miss_t else ''))
     cases += cases_link
     for name, d, want in cases:
         ok = (verdict(d) is not None) == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
-    n = len(cases) + len(texts); print(f'─── plan-web selftest: {n - bad}/{n} ───'); return 1 if bad else 0
+    n = len(cases) + len(texts) + 1; print(f'─── plan-web selftest: {n - bad}/{n} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try:
