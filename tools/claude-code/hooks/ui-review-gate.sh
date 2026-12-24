@@ -261,6 +261,10 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
         if m.group(2) == "н/з" and not re.match(r"\s*,?\s*бо\s+\S", body): weak.append(f"{n} (н/з без «бо …»)")
         elif m.group(2) == "✓" and len(re.sub(r"[\s·,;—–-]", "", body)) < 8: weak.append(f"{n} (✓ без доказу)")
     if weak: print("✗ «Перед видачею»: " + " · ".join(weak) + " — кожен пункт: «N ✓ доказ (число · вивід · знімок)» або «N н/з, бо …». Пункти: " + " · ".join(f"{n}) {t}" for n, t in items)); sys.exit(1)
+    # Стенд з рухом без «Рентгена» Konst не може заміряти на телефоні (Світло УЗ, раунд 24, 24.12.2026: «якого фіга отакі лічильники… наш рентген»).
+    page = open(f, encoding="utf-8", errors="replace").read()
+    if re.search(r"\.animate\(|@keyframes", page) and not re.search(r"__xray|xray\.js", page) and not re.search(r"без рентгена, бо \S", note):
+        print("✗ у файлі є рух, а «Рентгена» нема: підключи tools/claude-code/xray.js перемикачем (tools/claude-code/SHOTS.md, пункт «Рентген») — або в огляді «без рентгена, бо …»"); sys.exit(1)
     b = blob_of(f)
     if not os.path.exists(f"/tmp/lens-uilint-blob-{b}"):
         ul = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x"))), "ui_lint.mjs")
@@ -523,6 +527,10 @@ if mode == "selftest":
         say(gate(pe("git add -A && git commit -qm v6")) is None, "коміт у sandbox файла з позначкою видачі → ворота огляду мовчать")
         os.remove(f"{sb}/P/s_v6.html"); open(f"{sb}/P/s_v7.html", "w").write("<p>v7</p>")
         say(gate(pe("git add -A && git commit -qm v7")) is not None, "зуби: коміт у sandbox нового .html без позначок → deny огляду")
+        f8 = f"{sb}/P/s_v8.html"; open(f8, "w").write("<script>x.animate([],1)</script>")
+        r = iss(f8, note, full); say(r.returncode == 1 and "Рентгена" in r.stdout, "зуби: рух без Рентгена → ✗")
+        r = iss(f8, note + " · без рентгена, бо суджу на ПК", full); say("Рентгена" not in r.stdout, "рух з причиною «без рентгена, бо …» → далі")
+        open(f8, "w").write("<script>x.animate([],1);window.__xray</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); os.remove(f8)
         for p in (issue_mark(b5), f"/tmp/lens-uilint-blob-{b5}"):
             if os.path.exists(p): os.remove(p)
         shutil.rmtree(sbx, ignore_errors=True)
