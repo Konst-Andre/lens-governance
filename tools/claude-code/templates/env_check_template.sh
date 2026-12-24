@@ -23,6 +23,7 @@ fi
 
 # база
 git fetch -q origin main 2>/dev/null || true
+[ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 60 git fetch -q --unshallow origin 2>/dev/null   # повна історія — до боргу аудиту: обрізана показує хибний нуль (24.12.2026)
 echo "база: HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-parse --short origin/main 2>/dev/null) (origin/main попереду на $(n=$(git rev-list --count HEAD..origin/main 2>/dev/null); printf %s "${n:-?}"; [ "${n:-0}" != 0 ] && printf " — треба pull"))"
 
 # мережа · змінні · гейти · аудит
@@ -31,12 +32,10 @@ vars=""; for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN $EXTRA_VAR
 gout=$(bash -c "$GATE_CMD" 2>&1); gate=$(printf '%s\n' "$gout" | tail -1)
 printf '%s\n' "$gout" | awk '/^\[/{h=$0} /^[[:space:]]+⚠/{sub(/^[[:space:]]+/,""); sub(/^⚠ /,""); print "⚠ гейт: " h " — " $0}' | cut -c1-300   # текст ⚠ — окремим рядком (за «⚠ N» підсумку ховався, EquipLens S41)
 case "$gate" in *"✗ 0"*) ;; *) fail=1 ;; esac   # ✗ гейта продукту — exit 1
-last=$(grep -E "^(\| 20[0-9]{2}-[0-9]{2}-[0-9]{2}|\*\*[0-9]{2}\.[0-9]{2}\.20[0-9]{2})" "$AUDITF" 2>/dev/null | grep -v AUDIT_SINCE | sed -E "s/^\| (20[0-9]{2}-[0-9]{2}-[0-9]{2}).*/\1/; s/^\*\*([0-9]{2})\.([0-9]{2})\.(20[0-9]{2}).*/\3-\2-\1/" | sort | tail -1)   # найновіший повний аудит: рядок таблиці «| рррр-мм-дд» або абзац «**дд.мм.рррр» (ядро — абзацами з 26.11); запис «лише змінене» (AUDIT_SINCE) не лічиться — 30 днів — строк повного проходу (ядро 07.12.2026)
-if [ -n "$last" ]; then days=$(( ( $(date +%s) - $(date -d "$last" +%s) ) / 86400 )); [ "$days" -gt 30 ] && aud="аудит правил: $days дн. — ПОРА" || aud="аудит правил: $days дн. тому"; elif grep -qE "^\| [0-9]" "$AUDITF" 2>/dev/null; then aud="⚠ аудит правил: дата верхнього рядка журналу не ISO рррр-мм-дд — нагадування «30 днів» не бачить її (EquipLens S38)"; else aud="аудит правил: журналу нема"; fi
 # борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує прилад ядра (AUD-6 · 24.12.2026: свого списку й лічби продукт не тримає)
 AC="${K:-$([ -d ../lens-governance ] && echo ../lens-governance || echo /tmp/lens-governance)}/tools/claude-code/audit_class.py"
-if grep -q '^def line' "$AC" 2>/dev/null; then aud="$aud$(python3 "$AC" line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
-else aud="$aud · ⚠ борг аудиту не лічено: ядра поруч нема або його клон старий"; fi
+if grep -q '^def line' "$AC" 2>/dev/null; then aud="$(python3 "$AC" age . "$AUDITF" 2>/dev/null)$(python3 "$AC" line . "$AUDITF" 2>/dev/null || echo ' · ⚠ борг аудиту не лічено: audit_class.py впав')"
+else aud="аудит правил: — · ⚠ борг аудиту не лічено: ядра поруч нема або його клон старий"; fi
 echo "env: github=${g:-000} cloudflare=${c:-000} · ${vars% } · гейт: $gate · $aud"
 K=../lens-governance; [ -d "$K" ] || K=/tmp/lens-governance; [ -f "$K/tools/claude-code/profile_check.sh" ] && bash "$K/tools/claude-code/profile_check.sh"   # профіль: з репо (LENS_PROFILE=1) чи з налаштувань акаунта — lens-governance:tools/claude-code/ACCOUNT_MOVE.md п.1-а / 1-б
 

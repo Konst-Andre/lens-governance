@@ -1,6 +1,6 @@
 {
  "always_judge.py selftest": 35,
- "audit_class.py selftest": 13,
+ "audit_class.py selftest": 52,
  "audit_prompts.sh selftest": 5,
  "brief-guard.sh selftest": 20,
  "brief_sources.py selftest": 12,
