@@ -50,7 +50,12 @@ def work_tree(repo):
     gd = os.path.join(repo, git(repo, 'rev-parse', '--git-dir').stdout.strip())
     fd, tmp = tempfile.mkstemp(); os.close(fd)
     try:
-        if os.path.exists(os.path.join(gd, 'index')): shutil.copy2(os.path.join(gd, 'index'), tmp)   # copy2: час індексу — інакше git не звіряє зміст щойно записаного файла (git-scm.com/docs/racy-git; S89: 19 правок зі 150 губилось)
+        if os.path.exists(os.path.join(gd, 'index')):
+            shutil.copy2(os.path.join(gd, 'index'), tmp)
+            # копія індексу — на 2 с старша: файл наприкінці секунди S, індекс уже в S+1 → git вважає запис свіжим і зміст не звіряє, а час зміни (ctime) у хмарі вимкнено
+            # (/root/.gitconfig: core.trustctime=false, checkstat=minimal). Замір 25.12.2026: 22 втрати на ≈ 8100 проб → 0 на ≈ 8500. Зуб GS_INJECT=racy
+            if os.environ.get('GS_INJECT') != 'racy': m = os.stat(tmp).st_mtime_ns - 2 * 10**9; os.utime(tmp, ns=(m, m))
+            # copy2: час індексу — інакше git не звіряє зміст щойно записаного файла (git-scm.com/docs/racy-git; S89: 19 правок зі 150 губилось)
         else: os.remove(tmp)
         env = dict(os.environ, GIT_INDEX_FILE=tmp)
         git(repo, 'add', '-A', env=env)
@@ -420,6 +425,9 @@ def selftest():
                 fr = os.path.join(tr, 'r.js'); open(fr, 'w').write('A%02d' % i); git(tr, 'add', '-A'); wt = work_tree(tr); sr = os.stat(fr)
                 open(fr, 'w').write('B%02d' % i); os.utime(fr, ns=(sr.st_atime_ns, sr.st_mtime_ns)); lost += work_tree(tr) == wt
             case(f'S89: правку в ту саму мить, що й запис індексу, видно (racy git) — загублено {lost} з 40', lost == 0)
+            git(tr, 'config', 'core.trustctime', 'false'); sec = (int(time.time()) - 60) * 10**9; ix = os.path.join(tr, '.git', 'index')   # межа секунд — щоразу, не раз на сотні проб
+            open(fr, 'w').write('C00'); os.utime(fr, ns=(sec - 10**6, sec - 10**6)); git(tr, 'add', '-A'); os.utime(ix, ns=(sec + 10**6, sec + 10**6)); wt = work_tree(tr)
+            open(fr, 'w').write('D00'); os.utime(fr, ns=(sec - 10**6, sec - 10**6)); case('межа секунд: файл у S, індекс у S+1 — правку видно (зуб GS_INJECT=racy)', work_tree(tr) != wt)
             t3 = os.path.join(d, 't3'); git(d, 'init', '-q', '-b', 'main', t3)
             for kk, v in (('user.email', 't@t'), ('user.name', 't')): git(t3, 'config', kk, v)
             open(os.path.join(t3, 'a.js'), 'w').write('A'); git(t3, 'add', '-A'); git(t3, 'commit', '-qm', 'A')
