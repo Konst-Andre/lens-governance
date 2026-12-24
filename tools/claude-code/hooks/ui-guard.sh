@@ -91,6 +91,11 @@ EOF" "копія сайту в /tmp через змінну теки → тиш�
   tb 1 "echo '<b>x</b>' > site/index.html" "лише індекс, рецепта не відкрито → стоп (RECIPE-1 крок 2)"
   echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"sed -n 864,889p kernel/cookbook/Lens_iOS_cookbook_3_material.md\"}}" | bash "$0" mark
   tb 0 "echo '<b>x</b>' > site/index.html" "прочитано том кукбуку (не індекс) → тиша (дубль AE S95)"
+  rm -f "/tmp/lens-ui-$S"; G='f=$(grep -l A18 kernel/cookbook/Lens*cookbook_[1-5]*.md); sed -n 1,9p \"$f\"'
+  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$G\"},\"tool_response\":{\"stdout\":\"нічого\"}}" | bash "$0" mark
+  tb 1 "echo '<b>x</b>' > site/index.html" "том маскою, рецепта у виводі нема → стоп (зуби S6)"
+  echo "{\"session_id\":\"$S\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$G\"},\"tool_response\":{\"stdout\":\"## A18. Bottom sheet\"}}" | bash "$0" mark
+  tb 0 "echo '<b>x</b>' > site/index.html" "том маскою, рецепт у виводі → тиша (хибне svitlo-uz S6)"
   rm -f "/tmp/lens-ui-$S" "/tmp/lens-ui-$S-web" "/tmp/lens-ui-$S-step"
   tb 0 "python3 - <<X
 repo=open('worker/ae-proxy.js',encoding='utf-8').read()
@@ -156,7 +161,8 @@ def tmp(x, cur): return absp(x, cur).startswith("/tmp/")   # робочі фай
 if mode == "mark":
     # «кукбук» — індекс АБО сам том (AE S95: том A117 прочитано цілком, а гачок бачив лише індекс → дубль-стоп; рецепт — у томі, індекс — лише маршрут)
     # RECIPE-1 крок 2 (Konst 22.12.2026: нагадування «раз на сесію… дуже дивно»): індекс — маршрут, не рецепт; рахується лише ТОМ. Позначку знімає стиснення контексту (postcompact_check.py): рецепта в контексті вже нема.
-    if re.search(r"cookbook/Lens_(?!cookbook_INDEX)\w*cookbook\w*\.md", raw):
+    # Том названо маскою чи змінною (`Lens*cookbook_[1-5]*.md`, svitlo-uz S6 24.12) — імені в команді нема, тож віримо виводу: у ньому заголовок самого рецепта.
+    if re.search(r"cookbook/Lens_(?!cookbook_INDEX)\w*cookbook\w*\.md", raw) or re.search(r"cookbook/Lens[\w*?]*[*?\[][^\s;|&]*\.md", str(ti.get("command", ""))) and re.search(r"##+ [ABT]\d+(\.\d+)?\. ", json.dumps(d.get("tool_response"), ensure_ascii=False)):
         open(mark, "w").close()
     if "shots/README.md" in raw:
         open(mark + "-shots", "w").close()   # примірки репо переглянуто (SHOTS.md §5 «у роботі»)
