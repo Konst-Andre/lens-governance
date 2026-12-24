@@ -59,7 +59,7 @@
  "signs.py selftest": 14,
  "start_facts.py selftest": 44,
  "syn_selftest.py selftest": 11,
- "ui-guard.sh selftest": 35,
+ "ui-guard.sh selftest": 50,
  "text_noise.mjs selftest": 27,
  "ui-review-gate.sh selftest": 75,
  "ui_lint.mjs selftest": 74,
