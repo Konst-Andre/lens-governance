@@ -110,6 +110,13 @@ def gpt_left():
         import xreview; return [int(x) for x in re.findall(r'залишок (\d+) %', xreview.chatgpt_limits() or '')]
     except Exception: return []
 
+SPARE, LEFT_MIN = 'terra', 15   # той самий поріг, що xreview.py LEFT_MIN
+def second(left=None):
+    """Друга модель цього запуску: залишок ChatGPT < 15 % (5 год чи тиждень) → Terra (≈ 2 кредити) замість Sol (≈ 10), не «лише Haiku» (Konst QR CC-34, 24.12.2026:
+    «переключитися знову на Теру»). Залишок невідомий → DUO, як у xreview.py. Зуб: EXAM_INJECT=spare."""
+    l = gpt_left() if left is None else left
+    return SPARE if l and min(l) < LEFT_MIN and os.environ.get('EXAM_INJECT') != 'spare' else DUO
+
 def left_line(l0, l1=None):
     """Ціна іспиту в лімітах ChatGPT — заміром (Konst QR CC-34: «скільки Sol буде їсти»). Відсотки цілі: різниця 0 = менш ніж 1 %. Інша сесія на тому ж вході теж їсть."""
     l1 = gpt_left() if l1 is None else l1
@@ -119,8 +126,8 @@ def left_line(l0, l1=None):
 def duo_tail(root, effort, why, code):
     """S86: `run` без --model — після Haiku ще Terra в тому ж раунді. → (додаток виводу, код). Аудит S87 №1: Terra недоступна → код за Haiku."""
     if not duo_ok(): return f'\nⓘ {DUO}: недоступна (нема codex чи входу) — іспит лише Haiku', code
-    turns(DUO); l0 = gpt_left(); o2, c2 = run(root, DUO, effort, why=why); add = f'\n\n═══ {DUO} ═══\n' + o2 + left_line(l0)
-    if duo_down() and os.environ.get('EXAM_INJECT') != 'duocode': return add + f'\nⓘ {DUO}: недоступна на цьому HEAD — код виходу за Haiku', code
+    l0 = gpt_left(); m2 = second(l0); turns(m2); o2, c2 = run(root, m2, effort, why=why); add = f'\n\n═══ {m2} ═══\n' + (f'ⓘ ліміт ChatGPT < {LEFT_MIN} % — {m2} замість {DUO}; вирок — verdict <файл> --model {m2}\n' if m2 != DUO else '') + o2 + left_line(l0)
+    if m2 == DUO and duo_down() and os.environ.get('EXAM_INJECT') != 'duocode': return add + f'\nⓘ {DUO}: недоступна на цьому HEAD — код виходу за Haiku', code
     return add, max(code, c2)
 
 def who(model):
@@ -433,7 +440,9 @@ def _snap_sweep(rs):
                 subprocess.run(['git', '-C', r, 'worktree', 'remove', '--force', w], capture_output=True)
         subprocess.run(['git', '-C', r, 'worktree', 'prune'], capture_output=True)
     for d in glob.glob('/tmp/exam-*'):
-        if time.time() - os.path.getmtime(d) > SNAP_OLD: shutil.rmtree(d, ignore_errors=True)
+        try: old = time.time() - os.path.getmtime(d) > SNAP_OLD
+        except OSError: continue   # паралельний запуск уже прибрав свій знімок (QR CC-34: два selftest разом — FileNotFoundError)
+        if old: shutil.rmtree(d, ignore_errors=True)
 
 # EXAM-2 крок 2 (Р1, Sol №2 · №1; Konst 16.12 «працюй далі за планом»): КЛЮЧ ПЕРЕДАЧІ — `.claude/handoff_key.md` репо самері: таблиця
 #   «| `ознака` | стан | джерело | де |»; стан «першим» → ознака мусить стояти у відповіді 1, «чекає Konst» → у відповіді 3. Ознака — дослівний
@@ -844,6 +853,8 @@ def state(rs):
                     er = ' '.join(str(mm.get('error') or 'збій codex').split())[-80:]
                     line += f' · {name}: недоступна на цьому HEAD ({er}) — печатка за Haiku'; continue
                 if not o2:
+                    os.environ['LENS_EXAM_WHO'] = SPARE
+                    if name != SPARE and _state1(rs)[0]: line += f' · {name}: замість неї {SPARE} (ліміт ChatGPT)'; continue   # її K додає власна мітка
                     if duo_ok(): k = None; line += f' · {name}: не складала на цьому HEAD — `handoff_exam.py run` (без --model — удвох)'
                     else: line += f' · ⓘ {name}: недоступна (нема codex чи входу) — лише Haiku'
                     continue
@@ -896,6 +907,7 @@ def selftest():
     global DUO; duo_real, DUO = DUO, 'terra'   # фікстури нижче — на мітці terra; типову другу модель судить свій кейс
     case('QR CC-34: друга модель типово — Sol, стеля ходів 120', os.environ.get('LENS_EXAM_SECOND') or (duo_real, DUO_TURNS.get('sol')) == ('sol', 120))
     case('QR CC-34: ціна в лімітах — «35 → 34 %»; нема «до» → «після» · нема заміру → тиша', '35 → 34 %' in left_line([94, 35], [90, 34]) and 'після: 5 год 90 %' in left_line([], [90, 34]) and left_line([], []) == '')
+    DUO = 'sol'; case('QR CC-34: ChatGPT < 15 % → Terra замість Sol; рівно 15 чи невідомо → Sol (зуб EXAM_INJECT=spare)', [second(x) for x in ([90, 14], [9, 40], [15, 15], [])] == ['terra', 'terra', 'sol', 'sol']); DUO = 'terra'
     duo0 = os.environ.get('LENS_EXAM_DUO'); os.environ['LENS_EXAM_DUO'] = 'off'   # S86: давні кейси — без сторожа удвох (у контейнері codex може бути); свої кейси нижче
     os.environ['LENS_EXAM_ROUNDS'] = '999'   # крок 8: бюджет раундів — свій кейс нижче; решта selftest ганяє десятки раундів
     d = tempfile.mkdtemp(prefix='hx-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
@@ -1458,8 +1470,10 @@ if __name__ == '__main__':
         if '--journal' in a: os.environ['LENS_EXAM_JOURNAL'] = a[a.index('--journal') + 1]   # EXAM-3R: <Репо>:<шлях> журналу-брифу
         if '--wait-login' in a: os.environ['LENS_EXAM_WAIT_LOGIN'] = a[a.index('--wait-login') + 1]   # S82: моделі Codex — чекати входу Konst N с
         why = a[a.index('--why') + 1] if '--why' in a else ''   # крок 8: третій раунд — лише з причиною
-        turns(model); l0 = gpt_left() if who(model) and '--dry-run' not in a else []
-        rest = [x for x in a[1:] if not x.startswith('--') and x not in (os.environ.get('LENS_EXAM_TURNS'), model, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
+        l0 = gpt_left() if who(model) and '--dry-run' not in a else []; asked = model
+        if '--spare' in a and who(model) == DUO: model = second(l0); print(f'ⓘ ліміт ChatGPT < {LEFT_MIN} % — {model} замість {DUO}; вирок — verdict <файл> --model {model}' if model != asked else '', end='\n' if model != asked else '')
+        turns(model)
+        rest = [x for x in a[1:] if not x.startswith('--') and x not in (os.environ.get('LENS_EXAM_TURNS'), model, asked, effort, why, os.environ.get('LENS_EXAM_JOURNAL'), os.environ.get('LENS_EXAM_WAIT_LOGIN'))]
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
         out += left_line(l0) if who(model) and '--dry-run' not in a else ''
         if '--model' not in a and '--dry-run' not in a and '--live' not in a:   # S86: без --model — удвох (Haiku, тоді Terra в тому ж раунді)

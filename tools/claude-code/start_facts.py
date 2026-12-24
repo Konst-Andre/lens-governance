@@ -317,7 +317,7 @@ def _start(root, launch=True, login=False):
             subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
                              stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
             if duo or wait:
-                subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0], '--max-turns', '120'] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
+                subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0], '--spare', '--max-turns', '120'] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
                                  stdout=open(f'{str(log)[:-4]}.{EXAM2[0]}.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]}'
                    + (f' + {EXAM2[0]} ({EXAM2[1]}{"; чекає входу Codex до " + str(LOGIN_WAIT // 60) + " хв" if wait else ""}; вивід — {str(log)[:-4]}.{EXAM2[0]}.txt; вирок — verdict <файл> --model {EXAM2[0]})' if duo or wait else '') + ' · знімок HEAD до коміту народження; '
