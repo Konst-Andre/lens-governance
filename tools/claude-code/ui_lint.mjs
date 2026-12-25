@@ -79,7 +79,8 @@ function probe(LANG) {
     const chip = ((rgba(s.backgroundColor) || [0, 0, 0, 0])[3] > 0.05 || parseFloat(s.borderTopWidth) > 0 || s.backgroundImage !== 'none') && parseFloat(s.borderTopLeftRadius) > 0;
     // AE S109: випадне меню / вікно (role=menu|dialog|listbox, absolute|fixed) виходить за картку за будовою — не «вилазить» (хибне: вікно «Дані» примірки v10)
     const pop = /^(absolute|fixed)$/.test(s.position) && el.matches('[role=menu],[role=dialog],[role=listbox]');
-    const c = chip && !pop && card(el);
+    // Світло S10: вікно, відкрите showModal() усередині іншого вікна, лежить у верхньому шарі — предок поза ним його не обрізає й карткою йому не є.
+    const top = el.closest('dialog:modal'), host = chip && !pop && card(el), c = host && top && host !== top && host.contains(top) ? null : host;
     // AE S97: між капсулою й карткою буває прокрутка (список з overflow auto) — прокручене за її край не «вилазить», а сховане; судимо лише видиме в ній.
     // Абсолютний елемент предок зі static не обрізає (Cypress #28638; Floating UI detectOverflow — «clipping ancestors», 21.10.2026), fixed — жоден.
     let k = null; if (c && s.position !== 'fixed') for (let e = el.parentElement; e && e !== c; e = e.parentElement) { const o = getComputedStyle(e);
@@ -879,6 +880,11 @@ if (a[0] === 'selftest') {
     const [pm, pn] = await Promise.all([R(box('role=menu'), 'popmenu'), R(box(''), 'popnone')]);
     const m = pm.some(x => x.kind === 'вилазить'), n = pn.some(x => x.kind === 'вилазить');
     return [(!m && n ? '✓' : '✗') + ` випадне меню за карткою → тиша; той самий блок без ролі → «вилазить» (${m} · ${n})`, !(!m && n)]; });
+  T.push(async () => { // Світло S10: вікно у верхньому шарі вкладене у вікно лише в розмітці → «вилазить» мовчить; та сама кнопка без showModal() — ✗ (зуби)
+    const box = run => `<dialog id=a class=card style="position:fixed;top:200px;left:20px;margin:0;width:300px;height:120px;overflow:visible;border-radius:20px;border:1px solid #ccc;background:#fff"><${run ? 'dialog' : 'div'} id=b style="position:fixed;top:40px;left:20px;margin:0;width:300px;height:400px;border:0;background:none"><button style="position:relative;height:44px;border-radius:12px;border:1px solid #aaa;background:#eee">Назад</button></${run ? 'dialog' : 'div'}></dialog><script>a.showModal();${run ? 'b.showModal()' : ''}</script>`;
+    const [pm, pn] = await Promise.all([R(box(true), 'topmodal'), R(box(false), 'topnone')]);
+    const m = pm.some(x => x.kind === 'вилазить'), n = pn.some(x => x.kind === 'вилазить');
+    return [(!m && n ? '✓' : '✗') + ` вікно верхнього шару за межами вікна-предка → тиша; не у верхньому шарі → «вилазить» (${m} · ${n})`, !(!m && n)]; });
   T.push(async () => { // AE S101: та сама підказка, але схована до місця (visibility:hidden, доки «toggle» не поставив) → «підказка стрибає» мовчить (зуби в обидва боки)
     const jf = (await R(`<style>.tp{position:fixed;inset:auto;margin:0;padding:8px;border:1px solid #888;background:#fff}.tp:popover-open:not([data-placed]){visibility:hidden}</style><div class=card><button popovertarget=tp1 style="min-height:44px;min-width:120px;margin-left:200px">i</button><div popover id=tp1 class=tp>Пояснення</div></div><script>document.addEventListener('toggle',e=>{const t=e.target;if(e.newState!=='open'){t.removeAttribute('data-placed');return}const r=document.querySelector('[popovertarget=tp1]').getBoundingClientRect();t.style.left=r.left+'px';t.style.top=(r.bottom+6)+'px';t.setAttribute('data-placed','')},true)</script>`, 'popfixed')).some(x => x.kind === 'підказка стрибає');
     return [(!jf ? '✓' : '✗') + ` підказка, схована до місця → «підказка стрибає» мовчить (${jf})`, jf]; });
