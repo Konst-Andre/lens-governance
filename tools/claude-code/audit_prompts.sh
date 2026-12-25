@@ -41,6 +41,9 @@ for j in sorted(glob.glob(os.path.join(out, '*.json'))):
     print(f'⚠ аудит: прохід помер мовчки — {os.path.basename(j)[:-5]} (.json без звіту, {int((now - os.path.getmtime(j)) // 60)} хв) → перезапусти той самий прохід; новий звіт закриє рядок')
 PY
 }
+ap_new() {   # тека репо · коміт · файл: у тому коміті файла нема? (зуб AP_INJECT=new)
+  [ "${AP_INJECT:-}" != new ] && ! git -C "$1" cat-file -e "$2:$(realpath --relative-to="$(git -C "$1" rev-parse --show-toplevel)" "$3")" 2>/dev/null
+}
 ap_ask() {   # запит аудитора: клас · повний шлях
   if [ "$1" = code ] && [ "${AP_INJECT:-}" != ask ]; then echo "Аудит коду (п. 8 правил аудитора): $2 — суди лише цей файл (повний шлях); файли, які він читає чи які його кличуть, — контекст."
   else echo "/doctor prompt-audit $2 — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг."; fi
@@ -58,6 +61,9 @@ ap_selftest() {
   r=$(AUDIT_OUT=$T/нема AP_NOW=5000 dead | grep -c 'помер'); chk 'теки звітів нема → тиша' 0 "$r"
   r=$(ap_ask code /r/x.py | grep -c 'Аудит коду.*/r/x.py'); chk 'code → запит про код, не /doctor (зуб AP_INJECT=ask)' 1 "$r"
   r=$(ap_ask 2 /r/x.md | grep -c '^/doctor prompt-audit /r/x.md'); chk 'клас 1–2 → /doctor prompt-audit' 1 "$r"
+  ( cd "$T" && git init -q g && cd g && echo a > a && git add a && git -c user.email=t@t -c user.name=t commit -qm x && echo b > b )
+  r=$(ap_new "$T/g" HEAD "$T/g/b" && echo так || echo ні); chk 'AUDIT_SINCE: новий файл, ще не в git → судимо цілком (зуб AP_INJECT=new)' так "$r"
+  r=$(ap_new "$T/g" HEAD "$T/g/a" && echo так || echo ні); chk 'AUDIT_SINCE: файл уже був → лише змінене' ні "$r"
   rm -rf "$T"; echo "─── audit_prompts selftest: $ok/$n ───"; [ "$ok" = "$n" ]
 }
 case "${1:-}" in dead) dead; exit 0;; selftest) ap_selftest; exit $?;; esac
@@ -104,8 +110,10 @@ for f in "$@"; do
     git -C "$gd" rev-parse -q --verify "$AUDIT_SINCE^{commit}" >/dev/null || { echo "AUDIT_SINCE=$AUDIT_SINCE: такого коміту в репо $f нема — стоп (не «змін нема»)"; exit 2; }
     # «+b,0» — лише видалення: подаємо місце видалення (рядок b), не пропускаємо (аудит 07.12: правка, що лише прибирає правило, давала «змін нема»)
     rng=$(git -C "$gd" diff -U0 "$AUDIT_SINCE" -- "$(realpath "$f")" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' | awk '{s=$1; e=($2=="0"?$1:$1+($2==""?1:$2)-1); if(s<1){s=1;e=1}; printf "%s%s", (n++?", ":""), (s==e?s:s"–"e)}')
+    # Файла в тому коміті ще не було (новий чи навіть не доданий у git) — судимо цілком: порожній diff тут не «змін нема» (аудит 25.12.2026)
+    ap_new "$gd" "$AUDIT_SINCE" "$(realpath "$f")" && rng=цілком
     [ -n "$rng" ] || { echo "AUDIT_SINCE=$AUDIT_SINCE: у $f змін нема — прохід пропущено"; continue; }
-    focus=" ОБСЯГ — лише рядки $rng (змінені чи місця видалення ПІСЛЯ коміту $AUDIT_SINCE — git diff $AUDIT_SINCE..робоче дерево; сам цей коміт файла міг не торкатись, це не вада обсягу) і їхні суперечності з рештою файла; решта файла — контекст, знахідки поза цими рядками не давати."
+    [ "$rng" = цілком ] || focus=" ОБСЯГ — лише рядки $rng (змінені чи місця видалення ПІСЛЯ коміту $AUDIT_SINCE — git diff $AUDIT_SINCE..робоче дерево; сам цей коміт файла міг не торкатись, це не вада обсягу) і їхні суперечності з рештою файла; решта файла — контекст, знахідки поза цими рядками не давати."
   fi
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис

@@ -77,6 +77,9 @@
   21. ресурс без джерела (ASSET-1, QR CC-34 25.12.2026; Konst: «ти міг би просто зіпсувати мою роботу» — агент стиснув чужі марки й не сказав): нова
      картинка, шрифт, звук, документ або вшите base64, якого нема ні в HEAD, ні в `tools/asset_sources.json` → рядок від `asset_same.py staged()`;
      лише в pre-commit (індекс). До дати SHADOW приладу — ⚠, коміт іде (тінь); з неї — ✗. Ліки — одна команда `asset_same.py add` (у рядку).
+  22. «новий рецепт знає сусідів» (Konst 25.12.2026: К-18 записано без слова про A130 і A140) — суд у `commitmsg`: новий запис томів чи лотка без рядка
+     «**Звірено з рецептами:** `A130` — чим інше» (рецепт, що вже був, і хоч кілька слів) або «нема — шукав: слова» → ✗. Чи сусід доречний, машина не
+     судить — друкує ⓘ зі схожими, яких не названо (`cookbook_check.py find`, Haiku). Не бачить: `--amend`, що прибирає рядок (HEAD — той самий коміт).
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -664,10 +667,20 @@ def selftest():
         say(any('К-18' in x for x in cb_twins([a22], [a22, k22 + '**Звірено з рецептами:** `A999` — вигаданий\n'])), 'п. 22: названо рецепт, якого нема → ✗')
         say(cb_twins([a22], [a22, k22 + '**Звірено з рецептами:** нема — шукав: спалах, блим\n']) == [], 'п. 22: «нема — шукав: …» → тиша')
         say(cb_twins([a22, k22], [a22, k22 + 'правка\n']) == [], 'п. 22: старий запис → тиша')
+        tw22 = '**Звірено з рецептами:** `A130` — там скло, тут тінь\n'; ok22 = lambda new, old=(a22,): cb_twins(list(old), [a22] + new) == []
+        for good, t in ((['## A150. X\n### CSS\n' + tw22], 'рядок після підзаголовка'), (['## A150. X\n' + tw22 + '### A150.1 · y\nz\n'], 'підрозділ не стирає тіла'), (['```\n## A7. зразок\n```\n'], 'зразок у блоці коду — не рецепт'),
+                        (['## A150. X\n**Звірено з рецептами:** Нема — шукав: блим\n'], '«Нема», коротке слово')):
+            say(ok22(good), 'п. 22 (аудит 25.12): ' + t + ' → тиша')
+        for bad22, t in ((['### К-20 (cand.) · a\n**Звірено з рецептами:** `К-21` — там інша причина\n### К-21 (cand.) · b\n**Звірено з рецептами:** `К-20` — там інша причина\n'], 'двоє нових називають одне одного'),
+                         (['### К-20 (cand.) · a\n**Звірено з рецептами:** `A130`\n'], 'голий номер без слова'), (['### К-20 (cand.) · a\n**Звірено з рецептами:** нема — шукав: ......\n'], 'крапки замість слів'),
+                         (['### К-20 (cand.) · a\n<!-- ' + tw22.strip() + ' -->\n'], 'звірка в коментарі'), (['## A130.3. Новий\nтекст\n'], 'дробовий номер — окремий рецепт'), (['### A89-б · x\n'], 'номер з літерою'),
+                         (['### A**nn** (cand.) · x\n'], 'кандидат без номера'), (['### К-20 (cand.) · a\n**Звірено з рецептами:** `A130.99` — там інша причина\n'], 'вигаданий дробовий сусід'), (['### К-20 (cand.) · a\n**Звірено з рецептами:** `К-20` — там інша причина\n'], 'назвав сам себе')):
+            say(not ok22(bad22), 'п. 22 (аудит 25.12): ' + t + ' → ✗')
         say(cb_exam(C('# T\n' + r18(1, 'а')), C('# T\n```\n## A7. зразок у коді\n```\n' + r18(1, 'а'))) == [], 'п. 18: заголовок у блоці коду — не рецепт')
         os.makedirs(d + '/kernel/cookbook'); v18 = d + '/kernel/cookbook/Lens_iOS_cookbook_4_t.md'; open(v18, 'w').write(r18(1, 'а')); g('add', 'kernel'); g('-c', 'core.hooksPath=/dev/null', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'cb')
         open(v18, 'a').write(r18(2, 'б')); g('add', 'kernel')
         r = cm17('рецепт\n\nіспит: лише перенос тексту, рішення Konst'); say(r.returncode != 0 and 'п. 22' in r.stderr, 'п. 22: справжній git commit рецепта без сусідів → зупинено')
+        r = cm17('Merge cookbook notes\n\nіспит: лише перенос тексту, рішення Konst'); say(r.returncode != 0 and 'п. 22' in r.stderr, 'п. 22 (аудит 25.12): слово «Merge» у заголовку звичайного коміту не вимикає суду')
         open(v18, 'a').write('**Звірено з рецептами:** `A1` — інша ознака\n'); g('add', 'kernel')
         r = cm17('рецепт'); say(r.returncode != 0 and 'п. 18' in r.stderr, 'п. 18: справжній git commit нового рецепта → зупинено')
         r = cm17('рецепт\n\nіспит: лише перенос тексту, рішення Konst'); say(r.returncode == 0, 'п. 18: рядок «іспит: …» → пройшов')
@@ -850,7 +863,7 @@ def cb_exam(old, new):
 
 
 CB_ALL = re.compile(r'^kernel/cookbook/Lens_[^/]*cookbook_([1-6]|delta)_[^/]*\.md$')
-CB_NEW = re.compile(r'^#{2,3}\s+([ABTК]-?\d+)[. ·(]')
+CB_NEW = re.compile(r'^(#{2,4})\s+((?:[ABT]|[КK]-)\d+(?:\.\d+)?(?:-б)?|[ABT]\*\*\w+\*\*[^\n]*)(?=[. ·(:]|$)')
 CB_TWIN = re.compile(r'Звірено з рецептами:\*{0,2}[ \t]*(\S[^\n]*)')
 
 
@@ -858,29 +871,52 @@ def cb_twins(old, new):
     """П. 22 (пропуск Konst 25.12.2026: К-18 про спалах записано без жодного слова про A130 і A140): old / new — тексти всіх томів і лотка → [текст ✗].
     Новий рецепт називає сусідів: «**Звірено з рецептами:** `A130` — чим інше» або «нема — шукав: слова»."""
     def heads(texts):
+        # Рецепт триває до заголовка свого рівня чи вищого; `### A134.1` усередині `## A134` — його підрозділ, `## A67.1` — окремий рецепт. Блоки коду й <!-- --> не судимо.
         out = {}
         for t in texts:
-            cur = None
-            for l in t.splitlines():
-                m = CB_NEW.match(l)
-                if m: cur = m.group(1); out[cur] = []
-                elif re.match(r'^#{1,3} ', l): cur = None
+            cur, lvl, code = None, 0, False
+            for l in re.sub(r'<!--.*?-->', '', t, flags=re.S).splitlines():
+                if l.startswith('```'): code = not code
+                h = None if code else re.match(r'^(#+) ', l)
+                m = h and CB_NEW.match(l); k = m and m.group(2).replace('K-', 'К-')
+                if k and not (cur and len(h.group(1)) > lvl and k.startswith(cur + '.')): cur, lvl = k, len(h.group(1)); out.setdefault(cur, [])
+                elif h and len(h.group(1)) <= lvl: cur = None
                 elif cur: out[cur].append(l)
         return {k: '\n'.join(v) for k, v in out.items()}
     was, now, bad = heads(old), heads(new), []
     for k in [x for x in now if x not in was]:
         m = CB_TWIN.search(now[k]); t = m.group(1) if m else ''
-        near = [x for x in re.findall(r'\b([ABT]\d+|К-\d+)\b', t) if x != k and x in now]
-        if not near and not re.match(r'нема\b.{0,12}шукав\S*:?\s+\S.{5,}', t):
-            bad.append(f'{k}: новий рецепт не звірено з наявними — грепни індекс і томи за ознакою (`cookbook_check.py find "що на екрані"`), тоді рядок «**Звірено з рецептами:** `A130` — чим інше» або «нема — шукав: слова»')
+        # Сусід — рецепт, що вже БУВ (двоє нових не зараховують одне одного), і слово, чим він інший.
+        ids = [x for x in re.findall(r'(?<![\w.-])((?:[ABT]|К-)\d+(?:\.\d+)?(?:-б)?)(?![\w-]|\.\d)', t) if x != k and x in was]
+        why = re.sub(r'`[^`]*`|\([^)]*\)|(?:[ABT]|К-)\d+[\d.]*|[\W_]+', '', t)
+        if not (ids and len(why) >= 8) and not re.match(r'(?i)нема(?:є)?\b.{0,12}шукав\S*:?\s+\W*\w{4,}', t):
+            bad.append(f'{k}: новий рецепт не звірено з наявними — грепни індекс і томи за ознакою (`cookbook_check.py find "що на екрані"`), тоді рядок «**Звірено з рецептами:** `A130` — чим інше» (рецепт, що вже був, і хоч кілька слів) або «нема — шукав: слова»')
     return bad
 
 
 def cb_twined(top):
+    # Git не відповів — кажемо, а не мовчимо зеленим (Sol 25.12.2026).
+    if subprocess.run(['git', '-C', top, 'diff', '--cached', '--quiet', '--', 'kernel/cookbook'], capture_output=True).returncode not in (0, 1): raise RuntimeError('git diff --cached не відповів')
     fs = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_ALL.match(f)]
     if not set(fs) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
     had = [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_ALL.match(f)]
-    return cb_twins([git(top, 'show', 'HEAD:' + f) or '' for f in had], [git(top, 'show', ':' + f) or '' for f in fs])
+    old, new = [git(top, 'show', 'HEAD:' + f) or '' for f in had], [git(top, 'show', ':' + f) or '' for f in fs]
+    bad = cb_twins(old, new)
+    if not bad: cb_hint(top, old, new)
+    return bad
+
+
+def cb_hint(top, old, new):
+    """П. 22: сусідів названо — чи не забуто схожого. Лише ⓘ: доречність судить людина чи агент, не слово моделі."""
+    tool = os.path.join(top, 'tools/claude-code/cookbook_check.py')
+    if not os.path.exists(tool): return
+    for k in [b.split(':')[0] for b in cb_twins(old, [CB_TWIN.sub('', t) for t in new])][:3]:
+        head = re.search(r'^#{2,4}\s+' + re.escape(k) + r'[^\n]*(?:\n(?!#)[^\n]*)*', '\n'.join(new), re.M)
+        if not head: continue
+        try: got = subprocess.run([sys.executable, tool, 'find', head.group(0).splitlines()[0].lstrip('# ')[:160]], capture_output=True, text=True, timeout=40, cwd=top).stdout
+        except Exception: continue
+        miss = [x for x in dict.fromkeys(re.findall(r'(?<![\w.])((?:[ABT]|К-)\d+)', got.split('≈$')[0])) if x != k and x not in head.group(0)]
+        if miss: print(f'ⓘ п. 22: {k} — за назвою схожі ще ' + ', '.join(miss[:4]) + '; не про те саме — нічого не роби, про те саме — назви в рядку «Звірено з рецептами»', file=sys.stderr)
 
 
 def cb_examined(top):
@@ -914,7 +950,9 @@ def commitmsg(path):
             print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: чому ні» у повідомленні коміту):', file=sys.stderr)
             for b in cb[:6]: print('  · ' + b, file=sys.stderr)
             return 1
-    if not re.match(r'\s*(Merge|Revert) ', body):   # п. 22
+    # Справжнє злиття видно зі стану репо, а не зі слова «Merge» у заголовку (Sol 25.12.2026).
+    merging = os.path.exists(git('.', 'rev-parse', '--git-path', 'MERGE_HEAD').strip() or '/nope') or 'This reverts commit' in body
+    if not merging:   # п. 22
         try: tw = cb_twined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
         except Exception as e: tw = []; print(f'ⓘ п. 22 (сусіди рецепта) не судив: {type(e).__name__}: {e}', file=sys.stderr)
         if tw:
