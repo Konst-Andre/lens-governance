@@ -3,13 +3,14 @@
 # Клас 1 — sonnet --effort high · клас 2 — opus і sonnet --effort high · клас 0 — аудиту нема (скрипт не потрібен).
 # Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium; Haiku 5.5 — Claude Code ≥ 2.1.293, code.claude.com/docs/en/model-config, 07.12.2026).
 # Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (і місця видалення) та їхні суперечності з рештою файла; повний прохід — AUDIT_template.md п.4.
+# code — sonnet --effort high: прилад, сторож, тест чи код застосунку замість інструкцій (AUDIT_world_prompt.md п. 8; Konst 25.12.2026); разом з AUDIT_SINCE — лише нове.
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
 #
 # живе доки: інструкції агента перевіряються аудитом Claude Code. Зразок: lens-governance:tools/claude-code/ — копіювати в tools/ репо як є
 # (frame_check ядра порівнює копію з зразком: різниця — ⚠).
 #
-# Запуск:  bash tools/audit_prompts.sh <1|2> <файл> [<файл> …]      (шлях — від кореня репо, у якому лежить файл)
+# Запуск:  bash tools/audit_prompts.sh <1|2|code> <файл> [<файл> …]      (шлях — від кореня репо, у якому лежить файл)
 # Файл — лише в теці репо: дочірній claude -p не читає /tmp і скретчпад батька (доступ відхилено → аудит порожній; QR CC-9, 11.10.2026).
 #          Розділ великого тому — витяг у <репо>/.audit_tmp/, після аудиту теку прибрати (репо ядра публічне; untracked-тека дає ✗ гейта --gov).
 # Звіти:   $AUDIT_OUT (за замовчуванням /tmp/audit)/<репо>__<шлях>__<час UTC>.<модель>.txt (+ .json — сирий вивід) + реєстр MANIFEST.tsv — у репо не комітяться;
@@ -40,6 +41,10 @@ for j in sorted(glob.glob(os.path.join(out, '*.json'))):
     print(f'⚠ аудит: прохід помер мовчки — {os.path.basename(j)[:-5]} (.json без звіту, {int((now - os.path.getmtime(j)) // 60)} хв) → перезапусти той самий прохід; новий звіт закриє рядок')
 PY
 }
+ap_ask() {   # запит аудитора: клас · повний шлях
+  if [ "$1" = code ] && [ "${AP_INJECT:-}" != ask ]; then echo "Аудит коду (п. 8 правил аудитора): $2 — суди лише цей файл (повний шлях); файли, які він читає чи які його кличуть, — контекст."
+  else echo "/doctor prompt-audit $2 — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг."; fi
+}
 ap_selftest() {
   local T; T=$(mktemp -d); local ok=0 n=0 r
   chk() { n=$((n+1)); if [ "$2" = "$3" ]; then ok=$((ok+1)); echo "✓ $1"; else echo "✗ $1 (вийшло: $3)"; fi; }
@@ -51,12 +56,15 @@ ap_selftest() {
   : > "$T/r__g.md__20261207T100000Z.opus.json"; touch -d '@1000' "$T/r__g.md__20261207T100000Z.opus.json"; : > "$T/r__g.md__20261207T100000Z.opus.txt"
   r=$(AUDIT_OUT=$T AP_NOW=5000 dead | grep -c 'помер'); chk 'прохід зі звітом → тиша' 0 "$r"
   r=$(AUDIT_OUT=$T/нема AP_NOW=5000 dead | grep -c 'помер'); chk 'теки звітів нема → тиша' 0 "$r"
+  r=$(ap_ask code /r/x.py | grep -c 'Аудит коду.*/r/x.py'); chk 'code → запит про код, не /doctor (зуб AP_INJECT=ask)' 1 "$r"
+  r=$(ap_ask 2 /r/x.md | grep -c '^/doctor prompt-audit /r/x.md'); chk 'клас 1–2 → /doctor prompt-audit' 1 "$r"
   rm -rf "$T"; echo "─── audit_prompts selftest: $ok/$n ───"; [ "$ok" = "$n" ]
 }
 case "${1:-}" in dead) dead; exit 0;; selftest) ap_selftest; exit $?;; esac
 cls="${1:-}"; shift || true
 case "$cls" in 1) models="sonnet";;   # Konst 14.12: «потрібен опус — опусом, потрібен сонет — сонетом»; складний предмет — AUDIT_MODELS=opus
-  2) models="opus sonnet";; *) echo "перший аргумент — клас правки 1 або 2 (клас 0 — без аудиту)"; exit 2;; esac
+  code) models="sonnet"; [ "${AUDIT_WORLD:-1}" != 0 ] || { echo "code — лише зі світом (AUDIT_WORLD=0 правил аудитора не дає)"; exit 2; };;
+  2) models="opus sonnet";; *) echo "перший аргумент — клас правки 1 або 2, чи code (клас 0 — без аудиту)"; exit 2;; esac
 [ -n "${AUDIT_MODELS:-}" ] && models="$AUDIT_MODELS"   # явний вибір моделей (Konst 25.11, EquipLens S45: «вирішиш сам, яку модель» — ліміти); назвати в чаті до запуску
 [ -n "${AUDIT_THIRD:-}" ] && models="$models $AUDIT_THIRD"
 [ $# -ge 1 ] || { echo "вкажіть файл(и)"; exit 2; }
@@ -73,6 +81,7 @@ if [ "${AUDIT_WORLD:-1}" != 0 ]; then
   wp=$(for c in "$sd/templates" "$sd/../../lens-governance/tools/claude-code/templates" "$PWD/../lens-governance/tools/claude-code/templates" /tmp/lens-governance/tools/claude-code/templates; do
          [ -f "$c/AUDIT_world_prompt.md" ] && { echo "$c/AUDIT_world_prompt.md"; break; }; done)
   if [ -z "$wp" ]; then echo "⚠ правил аудитора (AUDIT_world_prompt.md) не знайдено — ядро не поруч; аудит у старому режимі"
+    [ "$cls" = code ] && { echo "code без правил аудитора — стоп"; exit 2; }
   else
     kd="$(cd "$(dirname "$wp")/../../.." && pwd)"
     # --setting-sources "": без наших налаштувань — гачки (профіль, env_check, ui-guard, Stop) аудиторові не потрібні й заважають; вхід (OAuth) не чіпає,
@@ -101,7 +110,7 @@ for f in "$@"; do
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис
     eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
-    timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "/doctor prompt-audit $(realpath "$f") — аудитуй лише цей файл (повний шлях); інші CLAUDE.md у контексті — не обсяг.$focus" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
+    timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "$(ap_ask "$cls" "$(realpath "$f")")$focus" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
     line=$(python3 - "$OUT/$n.$m.json" "$OUT/$n.$m.txt" <<'PY'
 import json, sys
 raw = open(sys.argv[1], encoding='utf-8', errors='replace').read()
