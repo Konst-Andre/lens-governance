@@ -6,9 +6,12 @@
   python3 pwa_startup.py check --html <index.html> --root <корінь сайту>    # кожен тег ⟂ файл ⟂ розмір до пікселя
   python3 pwa_startup.py selftest
 Тло — колір «#0a0e14», кілька через кому згори вниз «#0a0e14,#121a24» (градієнт) або PNG: зріз сторінки без вмісту.
-Одна картинка на обидві теми — те саме значення в --light і --dark (навіщо — A138 п. 3).
+Одна картинка на обидві теми — те саме значення в --light і --dark (навіщо — A138 п. 3): файлів 12, не 24, обидва теги ведуть на той самий.
+Сцена (A140): --scene <png> — по висоті екрана, зайве з боків зрізано, іконка поверх; --front <png>,<ширина>,<висота>,<x>,<y> — шар поверх іконки (замет), CSS px, лівий верхній кут від центра екрана.
+--ver <мітка> — «?v=…» в адресах: нова картинка — нова адреса. Без Chromium: бот складає сам (QR Lens QRL-31 К6-1, 25.12.2026).
 Новий iPhone — рядок у SIZES. Іконка — квадрат без прозорості; заокруглення робить прилад."""
-import argparse, contextlib, io, re, sys, tempfile
+import argparse, contextlib, io, os, re, sys, tempfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
@@ -26,29 +29,41 @@ def rows(spec):
     k = np.hanning(121); k /= k.sum()
     return np.stack([np.convolve(np.pad(r[:, c], 60, 'edge'), k, 'valid') for c in range(3)], 1)
 
-def picture(bg, icon, w, h, d, size=108):
+def picture(bg, icon, w, h, d, size=108, scene=None, front=None):
     W, H, s = w * d, h * d, size * d
     at = np.linspace(0, len(bg) - 1, H)
     g = np.stack([np.interp(at, range(len(bg)), bg[:, c]) for c in range(3)], 1)
     im = Image.fromarray(np.repeat(np.rint(g).astype('uint8')[:, None], W, 1))
+    if scene:
+        sc = scene.resize((round(scene.width * H / scene.height), H), Image.LANCZOS); im.paste(sc, ((W - sc.width) // 2, 0), sc)
     m = Image.new('L', (s * 4, s * 4)); ImageDraw.Draw(m).rounded_rectangle((0, 0, s * 4 - 1, s * 4 - 1), s * 4 * .225, 255)
-    im.paste(icon.resize((s, s), Image.LANCZOS), ((W - s) // 2, (H - s) // 2), m.resize((s, s), Image.LANCZOS))
+    im.paste(icon.resize((s, s), Image.LANCZOS), ((W - s + 1) // 2, (H - s + 1) // 2), m.resize((s, s), Image.LANCZOS))
+    if front:
+        f, fw, fh, fx, fy = front; f = f.resize((round(fw * d), round(fh * d)), Image.LANCZOS); im.paste(f, (round(W / 2 + fx * d), round(H / 2 + fy * d)), f)
     return im
+
+def draw(j): picture(*j[:5], scene=j[5], front=j[6]).save(j[7], optimize=True)
 
 def build(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    icon, tags = Image.open(a.icon).convert('RGB'), []
+    icon, tags, made, jobs = Image.open(a.icon).convert('RGB'), [], set(), []
+    scene, front = getattr(a, 'scene', None), getattr(a, 'front', None); ver = f'?v={a.ver}' if getattr(a, 'ver', None) else ''; one = a.light == a.dark
+    scene = Image.open(scene).convert('RGBA') if scene else None
+    if front:
+        f, *q = front.rsplit(',', 4); front = (Image.open(f).convert('RGBA'), *map(float, q))
     for theme, spec in (('light', a.light), ('dark', a.dark)):
         bg = rows(spec)
         for w, h, d in SIZES:
-            name = f'{w * d}x{h * d}-{theme}.png'
-            picture(bg, icon, w, h, d).save(out / name, optimize=True)
-            tags.append(f'  <link rel="apple-touch-startup-image" href="{a.url.rstrip("/")}/{name}" media="(device-width: {w}px) and (device-height: {h}px) and (-webkit-device-pixel-ratio: {d}) and (orientation: portrait) and (prefers-color-scheme: {theme})">')
+            name = f'{w * d}x{h * d}' + ('' if one else f'-{theme}') + '.png'
+            if name not in made: jobs.append((bg, icon, w, h, d, scene, front, out / name)); made.add(name)
+            tags.append(f'  <link rel="apple-touch-startup-image" href="{a.url.rstrip("/")}/{name}{ver}" media="(device-width: {w}px) and (device-height: {h}px) and (-webkit-device-pixel-ratio: {d}) and (orientation: portrait) and (prefers-color-scheme: {theme})">')
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool: list(pool.map(draw, jobs))
     page = Path(a.html); html = TAG.sub('', page.read_text())
     m = re.search(r'<link[^>]*rel="apple-touch-icon"[^>]*>[^\n]*\n', html)
     if not m: sys.exit('✗ у HTML нема <link rel="apple-touch-icon"> — спершу іконка (A75)')
     page.write_text(html[:m.end()] + '\n'.join(tags) + '\n' + html[m.end():])
-    print(f'✓ {len(tags)} картинок, {sum((out / t.split("/")[-1].split(chr(34))[0]).stat().st_size for t in [x.split(" media")[0] for x in tags]) // 1024} КБ')
+    old = sorted(f.name for f in out.glob('*.png') if f.name not in made)
+    print(f'✓ картинок {len(made)}, тегів {len(tags)}, {sum((out / n).stat().st_size for n in made) // 1024} КБ' + (f' · зайві файли попередньої збірки: {len(old)} ({old[0]} …) — прибери' if old else ''))
 
 def problems(html, root):
     bad, seen = [], set()
@@ -81,11 +96,19 @@ def selftest():
         (t / 's/750x1334-light.png').unlink(); want('зниклий файл ловить', any('нема файла' in x for x in problems(h, t)))
         want('бракує теми — ловить', any('dark' in x for x in problems(re.sub(r'.*scheme: dark.*\n', '', h), t)))
         want('альбомна орієнтація замість портретної — ловить (аудит 24.12)', any('не для портрета' in x for x in problems(h.replace('orientation: portrait', 'orientation: landscape', 1), t)))
-    print(f'selftest ✓ {ok} · ✗ {8 - ok}'); return ok != 8
+        # сцена й замет (A140): сцена під іконкою, замет — над нею; одне тло — 12 файлів на 24 теги, адреси з ?v=
+        Image.new('RGBA', (100, 100), '#204060').save(t / 'sc.png'); Image.new('RGBA', (30, 20), '#ffffff').save(t / 'fr.png')
+        a.light = a.dark; a.out = t / 's2'; a.url = '/s2'; a.scene = str(t / 'sc.png'); a.front = f"{t / 'fr.png'},300,200,-150,20"; a.ver = 'z1'
+        with contextlib.redirect_stdout(io.StringIO()): build(a)
+        h = (t / 'x.html').read_text(); im = Image.open(t / 's2/1125x2436.png')
+        want('одна картинка на теми: 12 файлів, 24 теги, ?v=', len(list((t / 's2').glob('*.png'))) == 12 and len(TAG.findall(h)) == 24 and h.count('?v=z1') == 24 and problems(h, t) == [])
+        want('сцена під іконкою, замет — над нею', im.getpixel((562, 900)) == (32, 64, 96) and im.getpixel((562, 1218)) == (153, 204, 51) and im.getpixel((562, 1300)) == (255, 255, 255))
+    print(f'selftest ✓ {ok} · ✗ {10 - ok}'); return ok != 10
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0]); s = p.add_subparsers(dest='cmd', required=True)
     b = s.add_parser('build'); [b.add_argument('--' + n, required=True) for n in ('html', 'icon', 'out', 'url', 'light', 'dark')]
+    [b.add_argument('--' + n) for n in ('scene', 'front', 'ver')]
     c = s.add_parser('check'); [c.add_argument('--' + n, required=True) for n in ('html', 'root')]; s.add_parser('selftest'); a = p.parse_args()
     if a.cmd == 'selftest': sys.exit(selftest())
     if a.cmd == 'build': build(a)
