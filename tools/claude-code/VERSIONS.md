@@ -31,3 +31,4 @@
 | продукт | код (що порівнюємо) | мітка | файл білда |
 |---|---|---|---|
 | QR Lens | `QR-Lens:tools/QR_Lens_template_v2.html` | `APP_BUILD={batch:B,rev:R}` | `tools/QR_Lens_preview_batch<B>*.html` |
+| Світло УЗ | `svitlo-uz:site/public/releases/<випуск>/` | `APP_RELEASE` — номер випуску, росте з кожною викладкою; `APP_VERSION` — коротка для людей («0.9»), міняє лише Konst; дотик по ній показує випуск (Konst 25.12.2026, `svitlo-uz:docs/DECISIONS.md` Р-32) | теки випуску — `svitlo-uz:tools/release.mjs`; `version_check.py` його не судить |

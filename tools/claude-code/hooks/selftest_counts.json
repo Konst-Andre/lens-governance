@@ -9,7 +9,7 @@
  "clip.py selftest": 15,
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
- "commit_files.py selftest": 130,
+ "commit_files.py selftest": 132,
  "cookbook_build.py selftest": 17,
  "cookbook_check.py selftest": 7,
  "core_sync.py selftest": 39,

@@ -162,6 +162,15 @@ MAPS = ('docs/REPO_LAYOUT.md', 'REPO_LAYOUT.md', 'tools/claude-code/CLAUDE_CODE.
 
 PRE = '\x00precommit'   # REV-7 Д2: git pre-commit — індекс уже зібрано, команди й повідомлення не видно
 
+def message_file(top, cmd):
+    """Текст повідомлення з `git commit -F <файл>` / `--file=<файл>`; `-` (heredoc) уже в самій команді."""
+    m = re.search(r'\bcommit\b[^\n;|&]*?\s(?:-\w*F\s*|--file[=\s]\s*)["\']?([^\s"\'<]+)', cmd)
+    if not m or m.group(1) == '-': return ''
+    try:
+        with open(os.path.join(top, os.path.expanduser(m.group(1))), encoding='utf-8') as h: return '\n' + h.read(20000)
+    except (OSError, UnicodeDecodeError): return ''
+
+
 def check(top, cmd):
     if os.environ.get('HOOK_INJECT') == '1':
         return []
@@ -247,13 +256,14 @@ def check(top, cmd):
             for f, tst in dh.unlaunched(top, set(tools)):
                 bad.append(f'новий прилад «{f}» ніхто не запустить (doc_health M25) — дай момент: гачок · env_check · інший прилад · рядок гейту в CLAUDE.md' + ('' if tst else ' · команда «python3 / node / bash …» у живому документі'))
         except Exception: pass   # прилад ядра недоступний — сторож мовчить, M25 скаже на старті
+        said = cmd + message_file(top, cmd)   # Світло УЗ S9: повідомлення з файла (-F) — теж повідомлення
         # «ядро: кандидат» — рядок у реєстрі ядра має вже бути (аудит S104: інакше правило «тим самим ходом» ніхто не тримає); клону ядра поруч нема — не судимо
         kd = os.environ.get('LENS_KERNEL_DIR') or next((k for k in (os.path.join(os.path.dirname(top), 'lens-governance'), '/tmp/lens-governance') if os.path.isfile(os.path.join(k, 'tools/claude-code/CLAUDE_CODE.md'))), None)
-        if not pre and re.search(r'ядро:\s*кандидат', cmd) and kd and os.path.isfile(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md')):
+        if not pre and re.search(r'ядро:\s*кандидат', said) and kd and os.path.isfile(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md')):
             reg = read(os.path.join(kd, 'tools/claude-code/CLAUDE_CODE.md'))
             miss = [os.path.basename(f) for f in tools if os.path.splitext(os.path.basename(f))[0] not in reg]
             if miss: bad.append(f'«ядро: кандидат», а в реєстрі «Прилади продуктів» ядра ({kd}/tools/claude-code/CLAUDE_CODE.md) рядка нема: {", ".join(miss)} — спершу рядок і коміт ядра')
-        if not pre and not os.path.isfile(os.path.join(top, 'kernel/Lens_validate.py')) and not re.search(r'ядро:\s*\S', cmd):
+        if not pre and not os.path.isfile(os.path.join(top, 'kernel/Lens_validate.py')) and not re.search(r'ядро:\s*\S', said):
             bad.append(f'новий прилад ({", ".join(os.path.basename(f) for f in tools)}) — у повідомленні коміту бракує рядка «ядро: …»: кандидат для інших продуктів '
                        f'(→ реєстр «Прилади продуктів» у lens-governance:tools/claude-code/CLAUDE_CODE.md, тим самим ходом) чи ні — й чому')
     # 11. нова копія між щосесійними файлами (doc_health M13; S142, 💡 «так» Konst): коміт правки CLAUDE.md · профілю · шаблону · rules/*.md,
@@ -476,6 +486,9 @@ def selftest():
         os.makedirs(d + '/docs'); open(d + '/docs/REPO_LAYOUT.md', 'w').write('прохід walk_v1 — що міряє\n')
         r = check(d, 'git add -A && git commit -m x'); say(not any('карті' in x for x in r) and any('ядро:' in x for x in r), 'у карті є, «ядро:» нема (продукт) → ✗ лише «ядро:»')
         say(check(d, "git add -A && git commit -m 'прохід\n\nядро: ні — лише AE'") == [], 'у карті є й «ядро: ні — чому» → тиша')
+        mf = os.path.join(tempfile.gettempdir(), f'lens-cf-msg-{os.getpid()}.txt'); open(mf, 'w').write('прохід\n\nядро: ні — лише AE\n')
+        say(check(d, f'git add -A && git commit -q -F {mf}') == [], '«ядро: ні» у файлі повідомлення (-F) → тиша (хибне, Світло УЗ S9)')
+        open(mf, 'w').write('прохід\n'); say(any('ядро:' in x for x in check(d, f'git add -A && git commit -q -F {mf}')), 'у файлі повідомлення (-F) «ядро:» нема → ✗'); os.remove(mf)
         kd = tempfile.mkdtemp(); os.makedirs(kd + '/tools/claude-code'); open(kd + '/tools/claude-code/CLAUDE_CODE.md', 'w').write('реєстр\n'); os.environ['LENS_KERNEL_DIR'] = kd
         say(any('реєстрі' in x for x in check(d, "git add -A && git commit -m 'ядро: кандидат'")), '«ядро: кандидат» без рядка в реєстрі ядра → ✗ (аудит S104)')
         open(kd + '/tools/claude-code/CLAUDE_CODE.md', 'w').write('| walk_v1 | AE |\n')
