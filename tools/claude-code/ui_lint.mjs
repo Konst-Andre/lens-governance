@@ -658,6 +658,7 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
   const quiet = ms => QOFF ? p.waitForTimeout(ms) : p.evaluate(m => window.__aeQuiet ? window.__aeQuiet(m) : new Promise(r => setTimeout(r, m)), ms).catch(() => p.waitForTimeout(ms));
   const res = [], tr = m => { if (process.env.UIL_TRACE) console.error(`· ${new Date().toISOString().slice(11, 19)} ${m}`); };   // UIL_TRACE=1 — де стоїть прогін (AE S113: стан висів без сліду)
   for (const [i, st] of [null, ...states].entries()) { tr(`стан ${i}: завантаження`);   // початковий екран — завжди, далі кожен стан
+    if (String(target).includes('#') && p.url() !== 'about:blank') await p.goto('about:blank');   // адреса з «#» та сама сторінка: браузер її не перезавантажує, стан і мітки лишаються від попереднього (Світло УЗ S9)
     await p.goto(target, { waitUntil: 'load' }); await quiet(400);
     // 36. готовність кадру (AE S97: дані приходять мережею після load — 400 мс то встигали, то ні, і та сама сторінка давала 0 або 35 ✗)
     try { await p.evaluate(() => document.fonts.ready.then(() => 1)); } catch {}
@@ -861,6 +862,10 @@ if (a[0] === 'selftest') {
     const tf = pf.filter(x => x.kind === 'тап'), tn = pn.filter(x => x.kind === 'тап' && x.lvl === '⚠');
     const ok = tf.length === 4 && tf.every(x => x.lvl === 'ⓘ') && tn.length === 4;
     return [(ok ? '✓' : '✗') + ` поле батька передає дотик → «тап» ⓘ (${tf.map(x => x.lvl).join('')}); без передачі → ⚠ (${tn.length} з 4)`, !ok]; });
+  T.push(async () => { // Світло УЗ S9: адреса з «#» — кожен стан зі свіжої сторінки (було: мітки натискання двоїлись, прилад падав)
+    const h = join(d, 'hash.html'); writeFileSync(h, '<!doctype html><html lang="uk"><title>x</title><body><button id=a style="min-height:44px">Перша</button><button id=b hidden style="min-height:44px">Друга</button><script>if(window.name==="was")document.body.append("лишилось");</script>');
+    let ok = false, text = ''; try { text = execFileSync(process.execPath, [process.argv[1], 'file://' + h + '#x', '--themes', 'light', '--state', 'a.hidden=true;b.hidden=false', '--state', 'a.after(b.cloneNode(true))'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { text = String(e.stdout) + e.stderr; }
+    ok = /екранів 3/.test(text) && !/strict mode/.test(text); return [(ok ? '✓' : '✗') + ' адреса з «#»: три стани, кожен зі свіжої сторінки', !ok]; });
   T.push(async () => { // AE S109: білий текст на синьому градієнті кнопки з дочірнім елементом — кільце довкола тексту → тиша (було 1,00:1 — кільце довкола рамки кнопки)
     const g = (await R(`<div class=card><button style="display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:linear-gradient(180deg,#0E8CC6,#0071A3);color:#fff;font:600 15px system-ui">Усі<i style="font-style:normal;margin-left:5px">21</i></button></div>`, 'gradbtn')).filter(x => x.kind === 'контраст' && x.lvl === '✗');
     return [(!g.length ? '✓' : '✗') + ` білий на синьому градієнті кнопки → тиша (${g.map(x => x.msg).join(' | ') || '0'})`, !!g.length]; });
