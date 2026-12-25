@@ -1586,7 +1586,7 @@ def selftest():
     open(os.path.join(rslow, 'tools/env_check.sh'), 'w').write('sleep 5\necho "✗ пізно"\n'); t_ = time.time(); e2 = env_lines([rslow], 1); dt = time.time() - t_
     import gate_stamp as _gs; _rc = _gs.job_paths(rslow)[2]; _t = time.time()
     while not os.path.exists(_rc) and time.time() - _t < 30: time.sleep(0.2)   # не фіксований сон: під навантаженням (усі selftest разом) 5 с не вистачало — плаваючий
-    e2b = env_lines([rslow], 1)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія
+    e2b = env_lines([rslow], 15)   # ENVBG-1 крок 2: той самий процес (черга gate_stamp.job) доробив — його ✗ бачить наступна ревізія; 15 с — стеля, не пауза: ключ прогону несе й дерево ядра, тож правка ядра посеред тесту ставить новий прогін (sleep 5), а за 1 с він не встигав — мерехтіло (QR S36 25.12)
     rrc = mk_nl(good_nl); os.makedirs(os.path.join(rrc, 'tools'), exist_ok=True); open(os.path.join(rrc, 'tools/env_check.sh'), 'w').write('echo "усе ок"\nexit 2\n'); e_rc = env_lines([rrc], 10)
     rro = mk_nl(good_nl); os.makedirs(os.path.join(rro, 'tools'), exist_ok=True); open(os.path.join(rro, 'tools/env_check.sh'), 'w').write('echo "✗ чуже"\n'); open(os.path.join(rro, '.git/lens-readonly'), 'w').write('')
     sh(re_, 'git', 'add', '-A'); sh(re_, 'git', 'commit', '-qm', 'env\n\nClaude-Session: https://claude.ai/code/session_T')
