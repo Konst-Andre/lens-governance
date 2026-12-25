@@ -8,6 +8,7 @@
 Тло — колір «#0a0e14», кілька через кому згори вниз «#0a0e14,#121a24» (градієнт) або PNG: зріз сторінки без вмісту.
 Одна картинка на обидві теми — те саме значення в --light і --dark (навіщо — A138 п. 3): файлів 12, не 24, обидва теги ведуть на той самий.
 Сцена (A140): --scene <png> — по висоті екрана, зайве з боків зрізано, іконка поверх; --front <png>,<ширина>,<висота>,<x>,<y> — шар поверх іконки (замет), CSS px, лівий верхній кут від центра екрана.
+--plain замість --icon — лише тло, без іконки й сцени: сторінка має свою завісу, а картинка iOS застигає на іконці назавжди; суцільний колір не застаріє (A140 крок 0; QR Lens QRL-31 К6-7, 25.12.2026).
 --ver <мітка> — «?v=…» в адресах: нова картинка — нова адреса. Без Chromium: бот складає сам (QR Lens QRL-31 К6-1, 25.12.2026).
 Новий iPhone — рядок у SIZES. Іконка — квадрат без прозорості; заокруглення робить прилад."""
 import argparse, contextlib, io, os, re, sys, tempfile
@@ -36,6 +37,7 @@ def picture(bg, icon, w, h, d, size=108, scene=None, front=None):
     im = Image.fromarray(np.repeat(np.rint(g).astype('uint8')[:, None], W, 1))
     if scene:
         sc = scene.resize((round(scene.width * H / scene.height), H), Image.LANCZOS); im.paste(sc, ((W - sc.width) // 2, 0), sc)
+    if not icon: return im   # --plain
     m = Image.new('L', (s * 4, s * 4)); ImageDraw.Draw(m).rounded_rectangle((0, 0, s * 4 - 1, s * 4 - 1), s * 4 * .225, 255)
     im.paste(icon.resize((s, s), Image.LANCZOS), ((W - s + 1) // 2, (H - s + 1) // 2), m.resize((s, s), Image.LANCZOS))
     if front:
@@ -46,7 +48,7 @@ def draw(j): picture(*j[:5], scene=j[5], front=j[6]).save(j[7], optimize=True)
 
 def build(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    icon, tags, made, jobs = Image.open(a.icon).convert('RGB'), [], set(), []
+    icon, tags, made, jobs = None if getattr(a, 'plain', False) else Image.open(a.icon).convert('RGB'), [], set(), []
     scene, front = getattr(a, 'scene', None), getattr(a, 'front', None); ver = f'?v={a.ver}' if getattr(a, 'ver', None) else ''; one = a.light == a.dark
     scene = Image.open(scene).convert('RGBA') if scene else None
     if front:
@@ -103,11 +105,14 @@ def selftest():
         h = (t / 'x.html').read_text(); im = Image.open(t / 's2/1125x2436.png')
         want('одна картинка на теми: 12 файлів, 24 теги, ?v=', len(list((t / 's2').glob('*.png'))) == 12 and len(TAG.findall(h)) == 24 and h.count('?v=z1') == 24 and problems(h, t) == [])
         want('сцена під іконкою, замет — над нею', im.getpixel((562, 900)) == (32, 64, 96) and im.getpixel((562, 1218)) == (153, 204, 51) and im.getpixel((562, 1300)) == (255, 255, 255))
-    print(f'selftest ✓ {ok} · ✗ {10 - ok}'); return ok != 10
+        a.light = a.dark = '#000000'; a.out = t / 's3'; a.url = '/s3'; a.scene = a.front = a.icon = None; a.plain = True
+        with contextlib.redirect_stdout(io.StringIO()): build(a)
+        im = Image.open(t / 's3/1125x2436.png'); want('--plain: суцільний колір, іконки нема, ≤ 40 КБ', im.getextrema() == ((0, 0),) * 3 and (t / 's3/1125x2436.png').stat().st_size <= 40960 and problems((t / 'x.html').read_text(), t) == [])
+    print(f'selftest ✓ {ok} · ✗ {11 - ok}'); return ok != 11
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0]); s = p.add_subparsers(dest='cmd', required=True)
-    b = s.add_parser('build'); [b.add_argument('--' + n, required=True) for n in ('html', 'icon', 'out', 'url', 'light', 'dark')]
+    b = s.add_parser('build'); [b.add_argument('--' + n, required=True) for n in ('html', 'out', 'url', 'light', 'dark')]; q = b.add_mutually_exclusive_group(required=True); q.add_argument('--icon'); q.add_argument('--plain', action='store_true')
     [b.add_argument('--' + n) for n in ('scene', 'front', 'ver')]
     c = s.add_parser('check'); [c.add_argument('--' + n, required=True) for n in ('html', 'root')]; s.add_parser('selftest'); a = p.parse_args()
     if a.cmd == 'selftest': sys.exit(selftest())
