@@ -133,7 +133,8 @@ def live_fits(top, files):   # ⑦ порт ≡ примірка (AE S145, В-37
     # світ: design QA (код ≡ задуманому дизайну) ≠ регресія (код ≡ своєму минулому) — перед злиттям, свідома різниця — окремим кошиком (hypermatic.com «visual regression testing vs design QA», 14.11.2026)
     if not [f for f in files if '/shots/' not in '/' + f]: return []
     out = git(top, "log", "--since=14.days", "--name-only", "--format=", "--", ":(glob)**/shots/**/fit_*", ":(glob)shots/**/fit_*")
-    return sorted({os.path.dirname(f) for f in out.split() if f})
+    arc = os.environ.get("URG_INJECT") != "archive"   # QR S36: перенесена в archive/ примірка — закрита, а git log бачив її перенос як правку
+    return sorted({os.path.dirname(f) for f in out.split() if f and not (arc and f.startswith("archive/")) and (not arc or os.path.exists(os.path.join(top, f)))})
 
 def motion_in(top, files):   # рух у ДОДАНИХ рядках диффу (і в нових файлах) — Konst AE S140: рух показується кліпом, не знімком
     add = [l[1:] for l in git(top, "diff", "HEAD", "--unified=0", "--", *files).splitlines() if l.startswith("+") and not l.startswith("+++")]
@@ -424,6 +425,9 @@ if mode == "selftest":
         os.remove(mark(hx)); open(f"/tmp/lens-portsame-{hx}", "w").write("port_p2 ✓ 59")
         r = dn(note, tmp); say(r.returncode == 0 and "port_same ✓" in open(mark(hx)).read(), "позначка port_same цього диффу → ✓, у позначці огляду")
         os.remove(mark(hx)); os.remove(f"/tmp/lens-portsame-{hx}"); os.remove(lint_mark(hx))
+        subprocess.run(["git", "-C", tmp, "rm", "-rq", "--cached", "docs/shots/P8"], check=True); os.makedirs(f"{tmp}/archive/shots", exist_ok=True); os.rename(f"{tmp}/docs/shots/P8", f"{tmp}/archive/shots/P8")
+        subprocess.run(["git", "-C", tmp, "add", "archive"], check=True); subprocess.run(["git", "-C", tmp, "commit", "-qm", "примірка — в архів"], check=True); files, hx = ui_state(tmp); open(lint_mark(hx), "w").write("✗0")
+        r = dn(note, tmp); say(r.returncode == 0, "QR S36: примірка в archive/ — закрита, port_same не вимагаємо (зуб URG_INJECT=archive)"); [os.remove(x) for x in (mark(hx), lint_mark(hx)) if os.path.exists(x)]
         # сітка review-remind post: UI-коміт без позначки → озивається; з позначкою на ці файли → тиша (без дубля)
         rr = os.path.join(os.path.dirname(os.environ["UI_GATE_SELF"]), "review-remind.sh")
         post = lambda sid: subprocess.run(["bash", rr, "post"], input=json.dumps({"tool_name": "Bash", "session_id": sid, "cwd": tmp, "tool_input": {"command": "git commit -am x"}}), capture_output=True, text=True).stdout
