@@ -3,7 +3,7 @@
  "always_judge.py selftest": 35,
  "asset_same.py selftest": 44,
  "audit_class.py selftest": 53,
- "audit_prompts.sh selftest": 5,
+ "audit_prompts.sh selftest": 7,
  "brief-guard.sh selftest": 20,
  "brief_sources.py selftest": 12,
  "clip.py selftest": 15,
