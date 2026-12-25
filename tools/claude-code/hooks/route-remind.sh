@@ -23,7 +23,7 @@ python3 - "$mode" <<'PY'
 import json, os, re, sys, glob, pathlib
 EVERY = int(os.environ.get('ROUTE_EVERY') or 3)
 MARK = re.compile(r"(\*\*|^|\n)\s*" + re.escape(os.environ.get('ROUTE_MARK') or 'Маршрут') + r"\s*[:*]", re.I)
-ASK = re.compile(r"(?<![\w'’])(маршрут(?!изац)\w*|куди (ми )?рухаємось|який план|нагадай (мені )?план|загуби\w*|що далі|де ми зараз)(?![\w'’])", re.I)
+ASK = re.compile(r"(?<![\w'’])(маршрут(?!изац)\w*|куди (ми )?рухаємось|який план|нагадай (мені )?план|загуби\w*|що далі(?! й у якому порядку)|де ми зараз)(?![\w'’])", re.I)
 
 def reports(path, short=False):
     """Звіти агента: текст відповідей між повідомленнями людини, лише суттєві (≥ 400 знаків); short=True — усі (для «перша відповідь сесії»)."""
@@ -88,8 +88,8 @@ def route_text(cwd, text=''):
         files = prod or [f for fs in found.values() for f in fs]
         if files: break
     if not files: return None, None
-    # EquipLens S51 (30.11.2026): після свіжого клону mtime випадковий — гачок назвав S49 замість S50; номер сесії `_S<N>_` у назві старший за mtime
-    snum = lambda x: int(m.group(1)) if (m := re.search(r'_S(\d+)[_.]', x.name)) else -1
+    # EquipLens S51 (30.11.2026): після свіжого клону mtime випадковий — гачок назвав S49 замість S50; номер сесії `_S<N>_` (QR — `_CC<N>_`, 25.12.2026) у назві старший за mtime
+    snum = lambda x: int(m.group(1)) if (m := re.search(r'_(?:S|CC)(\d+)[_.]', x.name)) else -1
     f = max(files, key=lambda x: (snum(x), x.stat().st_mtime))
     t = f.read_text(encoding='utf-8', errors='ignore')
     # ROUTE-1 крок 2 (EquipLens S41, 22.11.2026): є карта кроків у черзі — маршрут дає прилад (одна правда, бриф §5-б), не проза самері
@@ -171,7 +171,8 @@ def selftest():
              ('короткі відповіді (< 400) не рахуються як звіти → тиша', {'prompt': 'так'}, [R + '\n**Маршрут:** a'] + ['ок'] * 5, False),
              ('аудит S156 №1: три короткі відповіді — уже не перша відповідь → тиша', {'prompt': 'роби'}, ['ок', 'так', 'добре'], False),
              ('аудит S156 №4: «що далі» лише у вставленому тексті → тиша', {'prompt': 'глянь <pasted_content id="a1">\nщо далі?\n</pasted_content id="a1"> ок'}, [R + '\n**Маршрут:** a'], False),
-             ('«що далі» поза вставкою → нагадування', {'prompt': '<pasted_content id="a1">\nлог\n</pasted_content id="a1"> що далі?'}, [R + '\n**Маршрут:** a'], True)]
+             ('«що далі» поза вставкою → нагадування', {'prompt': '<pasted_content id="a1">\nлог\n</pasted_content id="a1"> що далі?'}, [R + '\n**Маршрут:** a'], True),
+             ('QR CC-35: «Що далі й у якому порядку — живе самері» зі стартового — не питання → тиша', {'prompt': 'Що далі й у якому порядку — живе самері §0'}, [R + '\n**Маршрут:** a'], False)]
     bad = 0
     for name, d, rep, want in cases:
         got = run(d, rep, (None, None)) is not None; ok = got == want; bad += not ok; print(('✓ ' if ok else '✗ ') + name)
@@ -204,6 +205,11 @@ def selftest():
     o9 = sn / 'sessions/P_session_summary_S9_OLD.md'; o9.write_text('**0.2 · МАРШРУТ:** старе\n'); os.utime(o9, (4e9, 4e9))
     f6, rt6 = route_text(str(sn)); ok6 = bool(f6) and 'S10_NEW' in f6; bad += not ok6
     print(('✓ ' if ok6 else '✗ ') + 'EquipLens S51: самері за номером сесії, не за mtime (S10 новіше за S9 з новішим mtime)')
+    # QR CC-35 (25.12.2026): самері QR — `_CC34_`; старше CC33 з новішим mtime → береться CC34
+    qn = pathlib.Path(tempfile.mkdtemp()) / 'Q'; (qn / 'sessions').mkdir(parents=True); (qn / 'sessions/Q_session_summary_CC34_N.md').write_text('**0.2 · МАРШРУТ:** нове\n')
+    o33 = qn / 'sessions/Q_session_summary_CC33_O.md'; o33.write_text('старе\n'); os.utime(o33, (4e9, 4e9))
+    ok11 = 'CC34_N' in (route_text(str(qn))[0] or ''); bad += not ok11
+    print(('✓ ' if ok11 else '✗ ') + 'QR CC-35: номер `_CC34_` теж старший за mtime')
     # постійні доручення (EquipLens S55): .claude/duties.md у репо самері → у нагадуванні; нема файла → без рядка
     dr = pathlib.Path(tempfile.mkdtemp()) / 'P'; (dr / 'sessions').mkdir(parents=True); (dr / '.git').mkdir(); (dr / '.claude').mkdir()
     (dr / 'sessions/P_session_summary_S2_X.md').write_text('**0.2 · МАРШРУТ:** далі\n'); (dr / '.claude/duties.md').write_text('# доручення\n\n- Рентген: пропонуй покращення сам\n')
@@ -226,7 +232,7 @@ def selftest():
     print(('✓ ' if ok9 else '✗ ') + 'REV-7 Г2: тека ядра, перше повідомлення першим називає продукт → самері продукту; ядро першим чи нічого → самері ядра')
     ok10 = run({'prompt': '<task-notification>\nenv_check done\n</task-notification>'}, [], (None, None)) is None; bad += not ok10
     print(('✓ ' if ok10 else '✗ ') + 'REV-7 Г2: сповіщення фонового завдання (<task-notification>) — не хід Konst → тиша навіть як «перша відповідь»')
-    print(f'─── route-remind selftest: {len(cases) + 10 - bad}/{len(cases) + 10} ───'); return 1 if bad else 0
+    print(f'─── route-remind selftest: {len(cases) + 11 - bad}/{len(cases) + 11} ───'); return 1 if bad else 0
 
 if sys.argv[1] == 'selftest': sys.exit(selftest())
 try: out = run(json.loads(os.environ.get('HOOK_IN') or '{}'))

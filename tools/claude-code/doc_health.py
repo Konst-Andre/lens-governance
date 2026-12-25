@@ -105,7 +105,7 @@ def scan(root):
     nl = sorted(f for f in files(root) if f.startswith('docs/summary/') and f.endswith('.md'))
     newest_nl = max(nl, key=lambda f: (re.findall(r'\d{4}-\d{2}-\d{2}', f) or [''])[0] + (re.findall(r'_s(\d+)\.md$', f) or ['0'])[0].zfill(3)) if nl else None
     ss = [f for f in files(root) if f.startswith('sessions/') and 'summary' in f]   # EquipLens S42: ранній ⓘ — лише найновішому самері (попереднє вже має наступника)
-    newest_ss = max(ss, key=lambda f: int((re.findall(r'_S(\d+)', f) or ['0'])[0])) if ss else None
+    newest_ss = max(ss, key=lambda f: int((re.findall(r'_(?:S|CC)(\d+)', f) or ['0'])[0])) if ss else None
     for f in files(root):
         p = os.path.join(root, f)
         if not os.path.isfile(p): continue
