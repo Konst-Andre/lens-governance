@@ -13,13 +13,16 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'hooks'))
 from commit_files import cb_recipes, CB_VOL
 ROOT = os.path.dirname(os.path.dirname(HERE)); DIR = 'kernel/cookbook/build'; STAMPS = DIR + '/stamps.json'
-CODE = re.compile(r'(?<![\w/])[A-Z][\w-]*:[^`\s]+\.(?:html?|css|[mc]?jsx?|tsx?|py|sh|sql|toml|ya?ml)(?![\w])')
-TAKE = re.compile(r'(?i)(?<!не )(?:(?:бери|візьми|(?:у|в)зяти)\s+(?:як є|готов\w+)|готов\w{2,3} код|--kind text|скопію\w+|(?<![\w-])код\s*[—–:-]\s*`[A-Z][\w-]*:)')
+CODE = re.compile(r'(?<![\w/.-])[A-Za-z][\w-]*:(?!//)[^`\s]+\.(?:html?|css|[mc]?jsx?|tsx?|py|sh|sql|toml|ya?ml)(?![\w])')
+TAKE = re.compile(r'(?i)(?<!не )(?:(?:бери|візьми|(?:у|в)зяти)\s+(?:як є|готов\w+)|готов\w{2,3} код|--kind text|скопію\w+|(?<![\w-])код\s*[—–:-]\s*`[A-Za-z][\w-]*:(?!//))')
 MODEL = re.compile(r'(?i)код лише зразок')   # новий рецепт з адресою коду мусить сказати, чи його беруть, чи тільки дивляться
 OWN = re.compile(r'^\*\*Іспит рецепту:\*\* \d\d\.\d\d\.\d{4}')   # лише сам запис про іспит і лише поза кодом: рядок коду з цими словами — код (Sonnet 25.12.2026 №2)
 FIELDS = ('text', 'test', 'code', 'date', 'teeth')
 
-def takes(text): return bool(CODE.search(text) and TAKE.search(text) and not MODEL.search(text))
+def takes(text):   # «код лише зразок» у рядку з адресою стосується лише її; окремим рядком — усього рецепта (Sol 26.12.2026 №2: один зразок ховав готовий код поруч)
+    ls = text.split('\n')
+    if any(MODEL.search(l) and not CODE.search(l) for l in ls): return False
+    t = '\n'.join(l for l in ls if not MODEL.search(l)); return bool(CODE.search(t) and TAKE.search(t))
 def h(s): return hashlib.sha256((s if isinstance(s, bytes) else s.encode())).hexdigest()[:12]
 def text_hash(t):   # переноси рядків — частина коду: «// …» перед «});» ламає каркас (Sol 25.12.2026 №1)
     out, code = [], False
@@ -98,13 +101,16 @@ def run(root, k):
         base = go(); print(base.stdout + base.stderr[-600:], end='')
         if base.returncode: sys.exit(f'✗ {k}: за текстом рецепту не збирається — правити рецепт, не тест')
         with ThreadPoolExecutor(2) as ex: res = list(ex.map(lambda x: go('--drop=' + x), teeth))
-    hit = lambda x, r: next((l for l in r.stdout.splitlines() if l.startswith(f'✗ {teeth[x]} ')), '')   # саме та перевірка, не будь-який ✗ (Sol №10)
-    blind = [x for x, r in zip(teeth, res) if r.returncode != 1 or not hit(x, r) or 'збірка не склалась' in r.stdout]
+        hit = lambda x, r: next((l for l in r.stdout.splitlines() if l.startswith(f'✗ {teeth[x]} ')), '')   # саме та перевірка, не будь-який ✗ (Sol №10)
+        blind = [x for x, r in zip(teeth, res) if r.returncode != 1 or not hit(x, r) or 'збірка не склалась' in r.stdout]
+        for i, x in enumerate(teeth):   # промовчала під навантаженням — ще до двох спроб самотньо: сама перевірка на здоровому коді зелена, тож ✗ тут може дати лише вада (QR S36, 26.12: edit400 тримається на 100 мс)
+            for _ in range(2):
+                if x in blind: res[i] = go('--drop=' + x); blind = [y for y in blind if y != x] if res[i].returncode == 1 and hit(x, res[i]) and 'збірка не склалась' not in res[i].stdout else blind
     for x, r in zip(teeth, res): print(f'вада «{x}»: ' + ('✗ як і треба — ' + hit(x, r)[2:90] if x not in blind else 'НЕ спіймано ' + (r.stdout + r.stderr)[-200:]))
     if blind: sys.exit(f'✗ {k}: тест не бачить вад: {", ".join(blind)}')
     S = stamps(root); S[k] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'text': text_hash(R[k]), 'test': h(T[k]), 'code': code, 'teeth': len(teeth)}
     open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
-    print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}')
+    print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}\nⓘ рецепт для іншого продукту: незалежної збірки в теці-копії печатка не засвідчує — зроби її окремо (кукбук INDEX «Як читати» п. 7)')
 
 def selftest():
     A = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n'; P = '## A8. Y\nпроза\n'; t = b'test'; s = lambda x: {'A9': {'text': text_hash(x), 'test': h(t), 'code': 'c', 'date': '25.12.2026', 'teeth': 2}}
@@ -123,6 +129,8 @@ def selftest():
          ('печатка без усіх полів → ✗ (Sonnet №12)', bool(judge({}, {'A9': A}, {'A9': {'text': text_hash(A), 'test': h(t)}}, {'A9': t}))),
          ('«Бери як є: шлях без лапок», «Візьми готовий блок» → упізнано; «не скопіюй» → ні (Sonnet №9, 11)', takes('Бери як є: QR-Lens:a.js') and takes('Візьми готовий блок із `QR-Lens:a.js`') and not takes('Не скопіюй `QR-Lens:a.js`')),
          ('«джерело готового коду», «код — `Репо:…`», .sh → упізнано (Sol №2)', all(takes(x) for x in ('Джерело готового коду — `QR-Lens:a.js`', 'код — `QR-Lens:a.html` `f`', 'Скопіюй `QR-Lens:a.sh`'))),
+         ('готовий код в одному рядку, зразок — у другому → збірка потрібна (Sol 26.12 №2)', takes('Готовий код: `QR-Lens:a.html`\nВигляд — `QR-Lens:b.html`, код лише зразок') and not takes('Готовий код: `QR-Lens:a.html`\nТут код лише зразок')),
+         ('репо з малої літери: `svitlo-uz:…` → готовий код, https:// → ні (Sonnet 26.12)', takes('Готовий код: `svitlo-uz:site/a.mjs`') and not takes('Готовий код: https://x.io/a.js')),
          ('«код лише зразок» → не готовий код', not takes('Скопіюй `QR-Lens:a.sh`; код лише зразок')),
          ('новий рецепт з адресою коду й без слова, що з ним робити → ✗', 'не каже' in ''.join(judge({}, {'A9': '## A9. X\nЗразок — `QR-Lens:a.js`\n'}, {}, {})))]
     if os.environ.get('CB_INJECT') == '1': C = [(n, False) for n, _ in C[:1]] + C[1:]

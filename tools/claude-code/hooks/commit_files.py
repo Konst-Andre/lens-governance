@@ -625,11 +625,12 @@ def selftest():
         os.environ.pop('LENS_ASSET_DAY'); subprocess.run(['git', '-C', d, 'rm', '-qf', 'lens/shots/q/m.json'], check=True)
         say(precommit(d) == 0, 'Д2: новий файл у корені вже в індексі → тиша (намір судить гачок до команди)')
         g('rm', '-q', '--cached', 'notes2.txt'); os.remove(d + '/notes2.txt'); g('checkout', 'HEAD', '--', 'lens/a.md')
-        # REV-7 Д8: commit-msg — трейлер Claude-Session у хмарній сесії
+        # REV-7 Д8: commit-msg — трейлер Claude-Session у хмарній сесії. Із теки-фікстури: з кореня ядра суд ішов по справжньому індексу, і чужий ✗ п. 23 червонив Д8 (QR S36, 26.12)
+        cwd8 = os.getcwd(); os.chdir(d)
         mf = d + '/MSG'; old = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_X'
         open(mf, 'w').write('правка\n\nCo-Authored-By: x\n'); say(commitmsg(mf) == 1, 'Д8: хмарна сесія, нема трейлера Claude-Session → ✗')
         open(mf, 'w').write('правка\n\nClaude-Session: https://claude.ai/code/session_X\n'); say(commitmsg(mf) == 0, 'Д8: трейлер є → тиша')
-        os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша')
+        os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); open(mf, 'w').write('правка\n'); say(commitmsg(mf) == 0, 'Д8: локально (нема ключа сесії) → тиша'); os.chdir(cwd8)
         # п. 20: суддя щосесійних (підставна модель)
         cwd = os.getcwd(); os.chdir(d); cmd0 = os.environ.get('LENS_DD_CMD')
         try:
@@ -690,6 +691,7 @@ def selftest():
         a22, k22 = '## A130. Скло\nтекст\n', '### К-18 (cand.) · Вікно спалахує\nтекст\n'
         say(any('К-18' in x for x in cb_twins([a22], [a22, k22])), 'п. 22: новий запис лотка без сусідів → ✗ (справжній випадок К-18)')
         say(cb_twins([a22], [a22, k22 + '**Звірено з рецептами:** `A130` — там скло, тут тінь\n']) == [], 'п. 22: сусіда названо → тиша')
+        say(any('К-18' in x for x in cb_twins([a22], [a22, k22 + '```md\n**Звірено з рецептами:** `A130` — там скло, тут тінь\n```\n'])), 'п. 22: рядок звірки лише в блоці коду → ✗ (Sol 26.12 №1)')
         say(any('К-18' in x for x in cb_twins([a22], [a22, k22 + '**Звірено з рецептами:** `A999` — вигаданий\n'])), 'п. 22: названо рецепт, якого нема → ✗')
         say(cb_twins([a22], [a22, k22 + '**Звірено з рецептами:** нема — шукав: спалах, блим\n']) == [], 'п. 22: «нема — шукав: …» → тиша')
         say(cb_twins([a22, k22], [a22, k22 + 'правка\n']) == [], 'п. 22: старий запис → тиша')
@@ -902,8 +904,9 @@ def cb_twins(old, new):
         for t in texts:
             cur, lvl, code = None, 0, False
             for l in re.sub(r'<!--.*?-->', '', t, flags=re.S).splitlines():
-                if l.startswith('```'): code = not code
-                h = None if code else re.match(r'^(#+) ', l)
+                if l.startswith('```'): code = not code; continue
+                if code: continue   # зразок рядка в блоці коду — не звірка (Sol 26.12.2026 №1)
+                h = re.match(r'^(#+) ', l)
                 m = h and CB_NEW.match(l); k = m and m.group(2).replace('K-', 'К-')
                 if k and not (cur and len(h.group(1)) > lvl and k.startswith(cur + '.')): cur, lvl = k, len(h.group(1)); out.setdefault(cur, [])
                 elif h and len(h.group(1)) <= lvl: cur = None
