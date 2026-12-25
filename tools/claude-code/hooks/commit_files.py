@@ -375,7 +375,7 @@ def check(top, cmd):
                 if n in names or (a <= n <= b and head_re.search(ln[1:])): hit = True
         if not hit: continue
         near = {os.path.join(os.path.dirname(f), x) for x in os.listdir(os.path.join(top, os.path.dirname(f) or '.')) if x.endswith('.md')}
-        if not (changed & (set(MAPS) | near)):
+        if not (changed & (set(MAPS) | near) or any(re.fullmatch(r'lens/\w+_INDEX\.md', x) for x in changed)):   # Р-7: карта продукту — індекс, як у п. 9 (QR CC-35 25.12: хибний ✗ при оновленому індексі)
             bad.append(f'шапку приладу «{f}» змінено (назва · «Запуск» · «Вихід» · «живе доки»), а карта репо в коміт не потрапила — онови рядок приладу '
                        f'({" / ".join(m for m in MAPS if os.path.isfile(os.path.join(top, m))) or "docs/REPO_LAYOUT.md"}): що міряє · коли брати · запуск')
     # 19. нова мертва адреса сусіднього репо (EquipLens S89, «приймаємо з підсиленням» Konst 22.12): доданий рядок .md з `Репо:шлях`, файла якого
@@ -492,6 +492,9 @@ def selftest():
         open(d + '/docs/REPO_LAYOUT.md', 'w').write('прохід walk_v1 — що міряє; --fast\n')
         say(not any('шапку' in x for x in check(d, 'git commit -am x')), 'та сама правка + рядок карти в коміті → тиша')
         g('checkout', '--', 'docs/REPO_LAYOUT.md')
+        os.makedirs(d + '/lens', exist_ok=True); open(d + '/lens/P_INDEX.md', 'w').write('walk_v1 --fast\n')
+        say(not any('шапку' in x for x in check(d, 'git add -A && git commit -m x')), 'та сама правка + lens/<P>_INDEX.md у коміті (Р-7) → тиша')
+        os.remove(d + '/lens/P_INDEX.md')
         open(d + '/tools/stand/walk_v1.py', 'w').write('# walk_v1 · прохід\n# Запуск: python3 walk_v1.py site\nx = 2\n')
         say(not any('шапку' in x for x in check(d, 'git commit -am x')), 'правка тіла приладу без шапки → тиша')
         g('checkout', '--', 'tools/stand/walk_v1.py')
