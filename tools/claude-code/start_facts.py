@@ -216,7 +216,7 @@ def sweep_branches(repo, skip=(), on_main=False):
                    f'Lens_GitHub gh_branch (action delete, repo {slug}): ' + ' · '.join(f'`{h}` (expected_head `{sha[:7]}`)' for h, sha in gone[:SWEEP_SHOW])
                    + more + '; не `git push --delete` (класифікатор і git-проксі не пускають); після — git ls-remote')
     if stray and shallow() and os.environ.get('START_INJECT') != 'shallow':   # історію не добрали — не знаємо, а не «поза поточною»
-        out.append(f'ⓘ гілки не звірено — клон обрізаний: {len(stray)} (' + ' · '.join(f'`{h}`' for h, _ in stray[:SWEEP_SHOW]) + '); git fetch --unshallow origin, тоді start_facts.py start')
+        out.append(f'ⓘ гілки не звірено — клон обрізаний: {len(stray)}; нічого не прибирай; git fetch --unshallow origin, тоді start_facts.py start')
         stray = []
     for h, n in stray:
         out.append(f'⚠ гілка поза поточною: `{h}` (+{n} комітів) — не зливай сам: показати Konst')
