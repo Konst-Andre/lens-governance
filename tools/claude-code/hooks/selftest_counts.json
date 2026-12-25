@@ -15,7 +15,7 @@
  "core_sync.py selftest": 39,
  "ctx_watch.py selftest": 56,
  "deadlines.py selftest": 11,
- "device_frames.py selftest": 20,
+ "device_frames.py selftest": 21,
  "doc_drift.py selftest": 33,
  "doc_health.py selftest": 113,
  "doc_prune.py selftest": 16,

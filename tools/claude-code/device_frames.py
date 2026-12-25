@@ -46,6 +46,7 @@
 #        патенти оцінки розмиття по латках US 11776235 · US 9497468, пошук 10.12.2026); 2D-латки не беремо: підкладка рухається по вертикалі.
 #   --css-w N  ширина екрана в CSS px: iOS до 26 зменшує запис до 1920 по довгій стороні (XS 1125×2436 → 886×1920), DPR з таблиці тоді хибний;
 #        без ключа — 375 і рядок ⚠ (iOS 26 пише повну роздільність — 9to5mac.com 05.09.2025, звіти бети)
+#   python3 device_frames.py flash <відео> [--from S] [--to S]               спалахи: екран став, шматок мигнув і повернувся (тінь на «Готово», Світло УЗ 25.12.2026); ✗ → вихід 1
 #   python3 device_frames.py selftest                                         зуби: синтетичний HEVC 60 к/с з відомим рухом
 #        ✓ точність зміщення ≤ 0,1 CSS px (заміряно 0,02 на HEVC crf 23, 01.12.2026) · ✗ на підкинутому зсуві 1 px після зупинки · ⚠ на вирізаному кадрі (пауза) ·
 #        jitter: прокрутка тла й плавний виїзд — ✓, смикання ±30 px — ✗ · tone: плавний перехід (і ×4) — ✓, спалах 4 кадри і він же ×4 — ✗
@@ -700,6 +701,8 @@ def selftest():
     print(f"{'✓' if cg else '✗'} зуб «куля матова 3 кадри»: {'ЗЛОВИВ' if cg else 'ПРОПУСТИВ'} (rc {rg['matte'][0]})"); ok &= cg
     if not (gg and cg): print("".join(v[1] for v in rg.values())[:1200])
     shutil.rmtree(d, ignore_errors=True)
+    ts, *seqs = synth_flash(); g, b, z = (flash_find(ts, x) for x in seqs); fine = not g and not z and len(b) == 1 and abs(b[0]["t"] - .8) < .02 and b[0]["box"] == (1, 6, 11, 7); ok = ok and fine
+    print(("✓" if fine else "✗") + f" flash: рух і зміна стану — тиша ({len(g)} · {len(z)}), тінь після зупинки — спіймано {[(round(x['t'], 2), x['ms'], x['box']) for x in b]}")
     print("selftest ✓" if ok else "selftest ✗"); return 0 if ok else 1
 
 def gloss_score(img):
@@ -822,12 +825,52 @@ def synth_anchor(out, flash):
         pr.stdin.write(np.ascontiguousarray(f[oy:oy + H, ox:ox + W]).tobytes())
     pr.stdin.close(); pr.wait()
 
+# ---------- flash: спокій → мигнуло → те саме (Konst, Світло УЗ 25.12.2026: «навчи машину ловити такі вади») ----------
+# Світ (25.12.2026): SSIM сусідніх кадрів міряє затримки, не спалахи (arxiv.org/abs/2502.04202, 2508.01337); Android Flicker читає трасу системи, не запис — свого правила «змінилось і повернулось» не знайдено.
+def flash_find(ts, cells, calm=0.04, back=0.5, jump=14.0, same=4.0, need=6):
+    """cells — [кадр, ряд, стовпець], середня яскравість клітинки. Весь екран стояв ≥ calm с (тож рух повз — не спалах), шматок різко змінився й за ≤ back с повернувся до того самого."""
+    import numpy as np
+    c = np.asarray(cells, float); out = []; n = len(ts); busy = -1
+    moved = np.r_[1.0, (np.abs(np.diff(c, axis=0)) > 2).mean(axis=(1, 2))]
+    for i in range(1, n):
+        if i <= busy or moved[i] == 0: continue
+        k = i - 1
+        while k > 0 and moved[k] < .01: k -= 1
+        if ts[i] - ts[k] < calm: continue
+        end = i
+        while end + 1 < n and ts[end + 1] - ts[i] <= back: end += 1
+        away = np.abs(c[i:end + 1] - c[i - 1]); hit = (away.max(axis=0) > jump) & (away[-1] < same)
+        if hit.sum() < need or (away[-1] > jump).mean() > .02: continue   # чимало не повернулось — зміна стану, не спалах
+        r, q = np.where(hit); last = max(j for j in range(len(away)) if (away[j][hit] > same).any())
+        out.append(dict(t=ts[i], ms=round((ts[min(i + last + 1, n - 1)] - ts[i]) * 1000), cells=int(hit.sum()), box=(int(q.min()), int(r.min()), int(q.max()) + 1, int(r.max()) + 1), peak=round(float(away.max(axis=0)[hit].max())))); busy = i + last
+    return out
+
+def cmd_flash(path, t0=None, t1=None):
+    import numpy as np
+    need(); q = lambda *x: subprocess.check_output(x); W, G = 222, 6
+    w, h = map(int, q("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", path).decode().strip().strip(",").split(",")[:2]); H = round(W * h / w)
+    pts = sorted(float(x) for x in q("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", path).decode().replace(",", "").split())
+    raw = np.frombuffer(q("ffmpeg", "-v", "error", "-i", path, "-vsync", "0", "-vf", f"scale={W}:{H},format=gray", "-f", "rawvideo", "-"), np.uint8).reshape(-1, H, W)
+    m = min(len(raw), len(pts)); c = raw[:m, :H // G * G, :W // G * G].reshape(m, H // G, G, W // G, G).mean(axis=(2, 4))
+    keep = [i for i in range(m) if (t0 is None or pts[i] >= t0) and (t1 is None or pts[i] <= t1)]; found = flash_find([pts[i] for i in keep], c[keep]); k = 375 / W * G
+    for x in found: a, b, r, z = x["box"]; print(f"✗ спалах {x['t']:.2f} с · {x['ms']} мс · x {a*k:.0f}–{r*k:.0f}, y {b*k:.0f}–{z*k:.0f} (екран 375 pt завширшки) · перепад {x['peak']} з 255")
+    print(f"─── flash: ✗ {len(found)} · кадрів {len(keep)} · підсвітка натиснутої кнопки потрапляє сюди теж — суди очима ───"); return found
+
+def synth_flash():   # числа, без відео: шторка їде й стає · те саме й тінь після зупинки · зміна стану, що не повернулась
+    import numpy as np
+    ts = [i / 60 for i in range(90)]; good = np.full((90, 20, 12), 40.0)
+    for i in range(90): y = max(4, 16 - i // 3); good[i, y:y + 3, 1:11] = 200
+    bad, state = good.copy(), good.copy(); state[48:, 6, 1:11] = 90
+    for j, d in enumerate([110, 95, 70, 45, 25, 10]): bad[48 + j, 6, 1:11] -= d
+    return ts, good, bad, state
+
 def parse_box(s): return tuple(float(v) if i == 0 and s.count(",") == 4 else int(float(v)) for i, v in enumerate(s.split(",")))
 
 def main(a):
     if not a or a[0] in ("-h", "--help"): print(__doc__ or open(__file__).read().split("import sys")[0]); return 0
     need()
     if a[0] == "selftest": return selftest()
+    if a[0] == "flash": o = lambda k: float(a[a.index(k) + 1]) if k in a else None; return 1 if cmd_flash(a[1], o("--from"), o("--to")) else 0
     opt = {}; pos = []; i = 1
     while i < len(a):
         if a[i].startswith("--"): opt[a[i][2:]] = a[i + 1]; i += 2
