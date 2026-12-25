@@ -28,7 +28,7 @@
 | роль (каркас) | не-Lens (AE, AirLens) | продукт Lens (Р-7) |
 |---|---|---|
 | сайт | `site/` або інша тека виводу | `docs/` |
-| черга · рішення · архітектура · карта | `docs/CHERGA.md` · `docs/DECISIONS.md` · `docs/ARCHITECTURE.md` · `docs/REPO_LAYOUT.md` | `lens/<Продукт>_CHERGA.md` · LOCK-и / реєстри · `lens/<Продукт>_INDEX.md` (перелік для гейта; карту приладів продукт кладе в `REPO_LAYOUT.md` у корені — її бачить сторож коміту `tools/claude-code/hooks/commit_files.py` `MAPS`; EquipLens S36, вибір Konst 19.11.2026) |
+| черга · рішення · архітектура · карта | `docs/CHERGA.md` · `docs/DECISIONS.md` · `docs/ARCHITECTURE.md` · `docs/REPO_LAYOUT.md` | `lens/<Продукт>_CHERGA.md` · LOCK-и / реєстри · `lens/<Продукт>_INDEX.md` (перелік для гейта; карта приладів — там само або в `REPO_LAYOUT.md` у корені: обидва бачить сторож коміту `tools/claude-code/hooks/commit_files.py` `MAPS`; EquipLens S36, вибір Konst 19.11.2026) |
 | самері | `docs/summary/` | `sessions/` |
 | журнал аудиту | `docs/AUDIT.md` | `lens/<Продукт>_AUDIT.md` |
 | дизайн-основа (є інтерфейс) — рядок «Дизайн-основа:» у `CLAUDE.md`: де токени, як їх бере друга поверхня, префікси класів (`UI-1`, `REPO_FRAME.md` §3-б; без рядка `frame_check` ⚠) | один файл змінних `:root` + префікс поверхні | як у QR: `:root` сайту → адмінка бере вставкою (`QR-Lens:tools/qr_kit.py`), адмінка `zv-` |

@@ -377,7 +377,7 @@ def check(top, cmd):
         near = {os.path.join(os.path.dirname(f), x) for x in os.listdir(os.path.join(top, os.path.dirname(f) or '.')) if x.endswith('.md')}
         if not (changed & (set(MAPS) | near) or any(re.fullmatch(r'lens/\w+_INDEX\.md', x) for x in changed)):   # Р-7: карта продукту — індекс, як у п. 9 (QR CC-35 25.12: хибний ✗ при оновленому індексі)
             bad.append(f'шапку приладу «{f}» змінено (назва · «Запуск» · «Вихід» · «живе доки»), а карта репо в коміт не потрапила — онови рядок приладу '
-                       f'({" / ".join(m for m in MAPS if os.path.isfile(os.path.join(top, m))) or "docs/REPO_LAYOUT.md"}): що міряє · коли брати · запуск')
+                       f'({" / ".join(m for m in MAPS if os.path.isfile(os.path.join(top, m))) or "docs/REPO_LAYOUT.md або lens/<P>_INDEX.md"}): що міряє · коли брати · запуск')
     # 19. нова мертва адреса сусіднього репо (EquipLens S89, «приймаємо з підсиленням» Konst 22.12): доданий рядок .md з `Репо:шлях`, файла якого
     #     в репо поруч нема → ✗ з новою адресою. Стара адреса (файл переїхав уже потім) — не тут: ⓘ на старті, ліки `doc_health.py links --fix`.
     try:
