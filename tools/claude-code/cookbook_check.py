@@ -172,9 +172,12 @@ if gone: info(f'файлів-джерел поза репо (FAB-1 Н1, борг
 age = sum(len(re.findall(r'pending|Перевірити при|не перевірено', open(f, encoding='utf-8').read())) for f in files)
 info(f'міток «pending / перевірити при / не перевірено»: {age}')   # 6. вік — лише число
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cookbook_build as bld   # 8. готовий код ⟂ збірка
-RS = bld.recipes(root); TS = bld.tests(root)
+RS = bld.recipes(root); TS = bld.tests(root); owe = []
 for k in [k for k in RS if k in TS or bld.takes(RS[k])]:
-    m, w = bld.state(root, k, RS); debt = m == '✗' and k not in TS
-    (info if m in '✓ⓘ' else lambda s: out('⚠' if debt else '✗', s))(f'{k}: {w}' + (' — cookbook_build.py run ' + k if m == '✗' and not debt else ''))
+    m, w = bld.state(root, k, RS); debt = m == '✗' and k not in TS and k not in bld.stamps(root)
+    if debt: owe.append(k)
+    elif m == '✗': out('✗', f'{k}: {w} — cookbook_build.py run {k}')
+    else: info(f'{k}: {w}')
+if owe: out('⚠', f'готовий код пропонують, а за текстом не зібрані — {len(owe)}: {", ".join(owe)}; береш такий рецепт — спершу тест збірки (Lens_cookbook_INDEX «Як читати» п. 7)')
 print(f'кукбук: записів {len(heads)} · індекс §3 {len(idx)} · ✗ {bad} · ⚠ {warn}')
 sys.exit(1 if bad else 0)

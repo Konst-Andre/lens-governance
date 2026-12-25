@@ -660,7 +660,7 @@ def selftest():
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import cookbook_build as bld
         a23 = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n' + b23; open(v23, 'w', encoding='utf-8').write(a23); g('add', '-A')
         r = cm17('рецепт'); say(r.returncode != 0 and 'п. 23' in r.stderr, 'п. 23: рецепт із готовим кодом без збірки → коміт зупинено')
-        open(d + '/kernel/cookbook/build/A9.mjs', 'w').write('x'); st23 = lambda t: open(d + '/' + bld.STAMPS, 'w').write(json.dumps({'A9': {'text': bld.text_hash(t), 'test': bld.h(b'x')}}))
+        open(d + '/kernel/cookbook/build/A9.mjs', 'w').write('x'); st23 = lambda t: open(d + '/' + bld.STAMPS, 'w').write(json.dumps({'A9': {'text': bld.text_hash(t), 'test': bld.h(b'x'), 'code': 'c', 'date': '25.12.2026', 'teeth': 2}}))
         st23(cb_recipes(a23)['A9']); g('add', '-A'); r = cm17('рецепт'); say(r.returncode == 0, 'п. 23: печатка на цьому тексті → пройшов: ' + r.stderr[:120])
         open(v23, 'w', encoding='utf-8').write(a23.replace('готове:**', 'готове, без одного рядка:**')); g('add', '-A'); r = cm17('правка'); say(r.returncode != 0 and 'текст змінився' in r.stderr, 'п. 23: текст змінився після збірки → зупинено')
         r = cm17('правка\n\nзбірка: лише слово, коду не чіпає'); say(r.returncode == 0, 'п. 23: рядок «збірка: чому ні» → пройшов')
@@ -944,9 +944,11 @@ def cb_examined(top):
 
 def cb_built(top):
     """П. 23: змінені рецепти з готовим кодом ⟂ печатка збірки (індекс, не диск)."""
+    if not any(f.startswith('kernel/cookbook/') for f in zlist(top, 'diff', '--cached', '--name-only')): return []
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import cookbook_build as bld
     vols = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_VOL.match(f)]; tf = [f for f in zlist(top, 'ls-files', '--', bld.DIR) if f.endswith('.mjs')]
-    if not (set(vols) | set(tf) | {bld.STAMPS}) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
+    had = zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook')
+    if not (set(vols) | set(tf) | set(had) | {bld.STAMPS}) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
     def allr(ref, fs):
         out = {}
         for f in fs: out.update(cb_recipes(git(top, 'show', ref + f) or ''))
@@ -954,7 +956,13 @@ def cb_built(top):
     show = lambda f: subprocess.run(['git', '-C', top, 'show', ':' + f], capture_output=True).stdout
     try: st = json.loads(show(bld.STAMPS) or b'{}')
     except ValueError: st = {}
-    return bld.judge(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_VOL.match(f)]), allr(':', vols), st, {os.path.basename(f)[:-4]: show(f) for f in tf})
+    old, new, tt = allr('HEAD:', [f for f in had if CB_VOL.match(f)]), allr(':', vols), {os.path.basename(f)[:-4]: show(f) for f in tf}
+    bad = bld.judge(old, new, st, tt, {os.path.basename(f)[:-4] for f in had if f.startswith(bld.DIR) and f.endswith('.mjs')})
+    for k in tt:   # печатка чинна за текстом, а код продукту поруч уже інший (Sol №5)
+        if k in new and k in st and not any(b.startswith(k + ':') for b in bad):
+            n, src = bld.product(top, tt[k])
+            if src and os.path.isfile(os.path.join(top, bld.DIR, k + '.mjs')) and bld.code_hash(top, k, new[k], src) != st[k].get('code'): bad.append(f'{k}: код {n} змінився після збірки — python3 tools/claude-code/cookbook_build.py run {k}')
+    return bad
 
 
 def commitmsg(path):
@@ -989,7 +997,7 @@ def commitmsg(path):
             return 1
     if not merging and not re.search(r'(?mi)^збірка:[ \t]*\S.{14,}', body):   # п. 23
         try: bl = cb_built(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
-        except Exception as e: bl = []; print(f'ⓘ п. 23 (збірка рецепта) не судив: {type(e).__name__}: {e}', file=sys.stderr)
+        except Exception as e: bl = [f'не зміг перевірити: {type(e).__name__}: {e}']   # не перевірено ≠ добре
         if bl:
             print('✗ коміт зупинено (п. 23 «рецепт із готовим кодом доводиться збіркою»; свідомо — рядок «збірка: чому ні» у повідомленні коміту):', file=sys.stderr)
             for b in bl[:6]: print('  · ' + b, file=sys.stderr)

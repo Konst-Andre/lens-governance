@@ -102,20 +102,38 @@ def defer_verdict(msg):
             "Стиснення не потребує паузи й не чекає тебе: закоміть стан (самері §0) і продовжуй роботу в цьому ж ході. "
             "Стоп — лише за лімітом (`tools/claude-code/CLAUDE_CODE.md` «Паралельні сесії» п.(5)) або словом Konst; тоді пиши «після скиду», не «після стиснення».")
 
-RECIPE_OK = re.compile(r"(?<![\w])(?<!не )(?<!ще не )(?:готов(?:ий|о|а)(?![\w])|перевірен\w*|підтверджу\w*|можна\s+(?:переда\w+|брати|віддавати)|передай\w*|хай\s+чита\w+)", re.I)
+_OK = r"(?:готов(?:ий|о|а|і)(?!\w)|перевірен\w*|зібран\w*|доведен\w*|іспит\w*\s+(?:рецепту\s+)?склад\w+|можна\s+(?:сміливо\s+|безпечно\s+)?(?:переда\w+|брати|відда\w+)|передай\w*|віддаю|хай\s+(?:чита|бере)\w*|✅)"
+RECIPE_OK, OK_HEAD = re.compile(r"(?<!\w)" + _OK + "|✅", re.I), re.compile(r"^[\W_]*" + _OK, re.I)
+RECIPE_NO = re.compile(r"(?<!\w)(?:не|ні|нема|чи|коли|якщо|буде|ще|доки|поки|щойно)(?!\w)|\?|зламан|бракує|борг", re.I)   # заперечення, питання, майбутнє — не заява
+RECIPE_ID = re.compile(r"(?<![\w-])([ABT]\d{1,3})(?!\w|\.\d)")
+def recipe_claims(msg):
+    """→ (номери, про які сказано «готово», чи є заява про рецепт без номера). Суд — за частиною речення: «A140 готовий, A137 ще збираємо» — лише A140."""
+    body = re.sub(r"```.*?```", ' ', msg, flags=re.S); body = re.sub(r"[АВТ](?=\d)", lambda m: 'ABT'['АВТ'.index(m.group(0))], body)   # кирилична «А140» — той самий номер
+    body = re.sub(r"«[^«»]*»", ' ', re.sub(r"«\s*`?([ABT]\d{1,3})`?\s*»", r"\1", body)).replace('`', '')
+    ids, bare, carry = [], False, []
+    for line in body.split('\n'):
+        seen = carry
+        for part in re.split(r"(?<=[.!?;,])\s+|\s—\s(?=передай)", line):
+            mine = RECIPE_ID.findall(part)
+            if mine: seen = mine
+            if RECIPE_OK.search(part) and not RECIPE_NO.search(part):
+                if mine or (seen and OK_HEAD.search(part)): ids += mine or seen
+                elif re.search(r"рецепт(?!ор)", part, re.I): bare = True
+        carry = seen if line.rstrip().endswith(':') else []
+    return list(dict.fromkeys(ids)), bare
 def recipe_verdict(msg):
     """⑪ заява «рецепт готовий» без збірки за його текстом. → причина або None."""
     if INJ == '13': return None
-    body = re.sub(r"«[^«»]*»|```.*?```", ' ', msg, flags=re.S)
-    ids = [k for l in body.split('\n') if RECIPE_OK.search(l) and re.search(r'рецепт', l, re.I) for k in re.findall(r'(?<![\w-])([ABT]\d{1,3})(?![\w.])', l)]
+    ids, bare = recipe_claims(msg)
     root = os.environ.get('PG_CORE') or os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-    if not ids or not os.path.isdir(os.path.join(root, 'kernel/cookbook')): return None
+    if not (ids or bare) or not os.path.isdir(os.path.join(root, 'kernel/cookbook')): return None
     sys.path.insert(0, os.path.dirname(HERE)); import cookbook_build as bld
-    for k in dict.fromkeys(ids):
+    for k in ids or sorted(set(bld.tests(root)) | set(bld.stamps(root))):   # номера нема — мова про рецепт, що має збірку
         mark, why = bld.state(root, k)
-        if mark == '✗' and 'такого рецепта' not in why:
-            return (f"Ворота «сказав — перевір» (Konst 25.12.2026): у звіті рецепт {k} названо готовим, а він не доведений збіркою: {why}. "
-                    f"Прожени `python3 tools/claude-code/cookbook_build.py run {k}` (з кореня ядра) або напиши прямо «{k} ще не зібрано».")
+        if 'такого рецепта' in why or mark == '✓' or (mark == 'ⓘ' and re.search(r"не\s+звірен", msg)): continue
+        return (f"Ворота «сказав — перевір» (Konst 25.12.2026): у звіті рецепт {k} названо готовим, а доказу нема: {why}. "
+                + (f"Підключи репо продукту й прожени `python3 tools/claude-code/cookbook_build.py check {k}`, або напиши «код продукту не звірено»." if mark == 'ⓘ' else
+                   f"Прожени `python3 tools/claude-code/cookbook_build.py run {k}` (з кореня ядра) або напиши прямо «{k} ще не зібрано»."))
     return None
 
 def verdict(d):
@@ -655,13 +673,13 @@ def selftest_recipe():
         open(t + '/kernel/cookbook/Lens_iOS_cookbook_1_platform.md', 'w', encoding='utf-8').write('## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n## A8. Y\nпроза\n')
         was = os.environ.get('PG_CORE'); os.environ['PG_CORE'] = t
         try:
-            return [(n, bool(recipe_verdict(m)) == w) for n, m, w in (
-                ('⑪: «рецепт `A9` готовий», збірки нема → block (випадок A140)', 'Рецепт `A9` готовий, можна передавати сесії.', True),
-                ('⑪: «рецепт A9 перевірено іспитом» → block', '- рецепт A9 перевірено двома моделями', True),
-                ('⑪: рецепт без готового коду → тиша', 'Рецепт `A8` готовий.', False),
-                ('⑪: «рецепт A9 ще не готовий» → тиша', 'Рецепт `A9` ще не готовий: збірки нема.', False),
-                ('⑪: цитата в лапках → тиша', 'Я сказав «рецепт A9 готовий» зарано.', False),
-                ('⑪: рецепт згадано без заяви → тиша', 'Дописав у рецепт `A9` рядок.', False))]
+            yes = ('Рецепт `A9` готовий, можна передавати сесії.', '- рецепт A9 перевірено двома моделями', 'A9 готовий, можна передавати.', 'Готовий рецепт — A9.', 'Рецепт А9 готовий', 'Рецепт A9:\nготовий і чекає',
+                   'Рецепти A8 і A9 готові.', 'A9 зібрано й працює', 'Рецепт «A9» готовий.', 'К7 ✅: рецепт `A9` переписано, іспит складено, повідомлення для сесії — нижче', 'Так, упевнений: `A9` — готовий шлях.', 'Рецепт A9 — можна віддати іншому агентові')
+            no = ('Рецепт `A8` готовий.', 'Рецепт `A9` ще не готовий: збірки нема.', 'Я сказав «рецепт A9 готовий» зарано.', 'Дописав у рецепт `A9` рядок.', 'Рецепт A8 готовий, A9 ще збираємо.', 'Перевірено: рецепт A9 зараз не збирається.',
+                  'Чи готовий рецепт A9? Ні.', 'Коли рецепт A9 буде готовий, напишу.', 'Підтверджую твою знахідку: рецепт A9 зламаний.', 'Рецепт A9 у черзі, сайт готовий.', 'Звіт готовий.')
+            out = [('⑪ заява → block: ' + m.replace('\n', ' ⏎ '), bool(recipe_verdict(m))) for m in yes] + [('⑪ не заява → тиша: ' + m, not recipe_verdict(m)) for m in no]
+            os.makedirs(t + '/kernel/cookbook/build'); open(t + '/kernel/cookbook/build/A9.mjs', 'w').write('x')
+            return out + [('⑪ «рецепт завіси готовий» без номера, збірка не чинна → block', bool(recipe_verdict('Рецепт завіси готовий, передай сесії.')))]
         finally:
             if was is None: os.environ.pop('PG_CORE')
             else: os.environ['PG_CORE'] = was
