@@ -7,6 +7,7 @@
 #   · (5) файли-джерела, яких у репо нема (ⓘ, число — FAB-1 Н1, борг) · (6) мітки «pending / не перевірено» (ⓘ, число).
 # Не перевіряє (свідомо): шапку «Записи тому» і вагу тому в індексі — обидві прибрано з тексту 18.11.2026 (брехали; мапу тримає §3).
 #   · (7) рецепт, новіший за A133 / B5 / T16, без рядка «Іспит рецепту: ДД.ММ.РРРР» (⚠) — його ще ніхто не читав очима нового агента.
+#   · (8) рецепт із готовим кодом продукту ⟂ збірка за його текстом (cookbook_build.py check; ⚠ — тесту ще нема, ✗ — текст, тест чи код змінились після збірки).
 # --quiet — лише ⚠ / ✗ і підсумок (для env_check). Вихід 1, коли є ✗.
 # find "що на екрані: фраза Konst" — які рецепти відкрити (Haiku читає §2 індексу; ≈ 5 с); find --exam [--old <коміт>] [--runs 3] — чи знаходяться рецепти за
 #   словами Konst (tools/claude-code/cookbook_find.tsv): руками, коли правиш §2 пакетом чи міняєш модель; не на старті й не в гачку (Sol, 23.12.2026). Рішення — на --runs 9:
@@ -170,5 +171,10 @@ for f in files:
 if gone: info(f'файлів-джерел поза репо (FAB-1 Н1, борг): {len(gone)} (напр. {", ".join(list(gone)[:3])})')
 age = sum(len(re.findall(r'pending|Перевірити при|не перевірено', open(f, encoding='utf-8').read())) for f in files)
 info(f'міток «pending / перевірити при / не перевірено»: {age}')   # 6. вік — лише число
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cookbook_build as bld   # 8. готовий код ⟂ збірка
+RS = bld.recipes(root); TS = bld.tests(root)
+for k in [k for k in RS if k in TS or bld.takes(RS[k])]:
+    m, w = bld.state(root, k, RS); debt = m == '✗' and k not in TS
+    (info if m in '✓ⓘ' else lambda s: out('⚠' if debt else '✗', s))(f'{k}: {w}' + (' — cookbook_build.py run ' + k if m == '✗' and not debt else ''))
 print(f'кукбук: записів {len(heads)} · індекс §3 {len(idx)} · ✗ {bad} · ⚠ {warn}')
 sys.exit(1 if bad else 0)

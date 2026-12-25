@@ -18,6 +18,8 @@
 #      → block (marker_verdict); цифра «5 год» ≡ останній замір list_events у журналі — тінь (mark_numbers): Stop буває раніше за запис журналу. Зуб: PG_INJECT=7.
 #   ⑦ (REV-7 Г10, EquipLens S63: агент відклав роботу «до стиснення»; Konst 21.11 — стиснення автоматичне) звіт обіцяє роботу
 #      «після стиснення» / «чекаю стиснення» / «відкладаю до стиснення» (поза «…» і кодом; «після скиду» — ні: це ліміт) → block «працюй далі». Зуб: PG_INJECT=8.
+#   ⑪ (пропуск Konst 25.12.2026: «довірився б на слово… це був би фейл») «рецепт A140 готовий / перевірено / можна передавати» — лише коли
+#      `cookbook_build.py` каже, що за цим текстом рецепта його зібрано (готового коду в рецепті нема — тиша) → інакше block. Зуб: PG_INJECT=13.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
 # Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9|10 bash promise-guard.sh selftest — кожен ✗ (10 — суддю тіні code-chat вимкнено; зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
@@ -100,6 +102,22 @@ def defer_verdict(msg):
             "Стиснення не потребує паузи й не чекає тебе: закоміть стан (самері §0) і продовжуй роботу в цьому ж ході. "
             "Стоп — лише за лімітом (`tools/claude-code/CLAUDE_CODE.md` «Паралельні сесії» п.(5)) або словом Konst; тоді пиши «після скиду», не «після стиснення».")
 
+RECIPE_OK = re.compile(r"(?<![\w])(?<!не )(?<!ще не )(?:готов(?:ий|о|а)(?![\w])|перевірен\w*|підтверджу\w*|можна\s+(?:переда\w+|брати|віддавати)|передай\w*|хай\s+чита\w+)", re.I)
+def recipe_verdict(msg):
+    """⑪ заява «рецепт готовий» без збірки за його текстом. → причина або None."""
+    if INJ == '13': return None
+    body = re.sub(r"«[^«»]*»|```.*?```", ' ', msg, flags=re.S)
+    ids = [k for l in body.split('\n') if RECIPE_OK.search(l) and re.search(r'рецепт', l, re.I) for k in re.findall(r'(?<![\w-])([ABT]\d{1,3})(?![\w.])', l)]
+    root = os.environ.get('PG_CORE') or os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    if not ids or not os.path.isdir(os.path.join(root, 'kernel/cookbook')): return None
+    sys.path.insert(0, os.path.dirname(HERE)); import cookbook_build as bld
+    for k in dict.fromkeys(ids):
+        mark, why = bld.state(root, k)
+        if mark == '✗' and 'такого рецепта' not in why:
+            return (f"Ворота «сказав — перевір» (Konst 25.12.2026): у звіті рецепт {k} названо готовим, а він не доведений збіркою: {why}. "
+                    f"Прожени `python3 tools/claude-code/cookbook_build.py run {k}` (з кореня ядра) або напиши прямо «{k} ще не зібрано».")
+    return None
+
 def verdict(d):
     msg = d.get('last_assistant_message') or ''
     if CLAIM.search(msg) and INJ != '2':
@@ -108,6 +126,8 @@ def verdict(d):
                       "\nВиправ ✗ (ревізія → коміт → push), тоді пиши «можна /compact». ✗ не пояснювати — виправляти.")
     dv = defer_verdict(msg)
     if dv: return dv
+    rv = recipe_verdict(msg)
+    if rv: return rv
     sg = seal_gap(msg)   # ④ REV-4: «ревізія ✓» лише з печаткою revision на поточному HEAD
     if sg: return sg
     rows = added_rows(d); bad = []; opened = []
@@ -628,6 +648,24 @@ def selftest_block():
         else: os.environ[k] = v
     return out
 
+def selftest_recipe():
+    """⑪: тимчасове ядро — A9 з готовим кодом без збірки, A8 без коду."""
+    with tempfile.TemporaryDirectory() as t:
+        os.makedirs(t + '/kernel/cookbook')
+        open(t + '/kernel/cookbook/Lens_iOS_cookbook_1_platform.md', 'w', encoding='utf-8').write('## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n## A8. Y\nпроза\n')
+        was = os.environ.get('PG_CORE'); os.environ['PG_CORE'] = t
+        try:
+            return [(n, bool(recipe_verdict(m)) == w) for n, m, w in (
+                ('⑪: «рецепт `A9` готовий», збірки нема → block (випадок A140)', 'Рецепт `A9` готовий, можна передавати сесії.', True),
+                ('⑪: «рецепт A9 перевірено іспитом» → block', '- рецепт A9 перевірено двома моделями', True),
+                ('⑪: рецепт без готового коду → тиша', 'Рецепт `A8` готовий.', False),
+                ('⑪: «рецепт A9 ще не готовий» → тиша', 'Рецепт `A9` ще не готовий: збірки нема.', False),
+                ('⑪: цитата в лапках → тиша', 'Я сказав «рецепт A9 готовий» зарано.', False),
+                ('⑪: рецепт згадано без заяви → тиша', 'Дописав у рецепт `A9` рядок.', False))]
+        finally:
+            if was is None: os.environ.pop('PG_CORE')
+            else: os.environ['PG_CORE'] = was
+
 def selftest():
     t = tempfile.mkdtemp(); root = os.path.join(t, 'w'); k = os.path.join(root, 'k'); os.makedirs(k)
     G = lambda *a: subprocess.run(['git', '-C', k, *a], capture_output=True, text=True, check=True).stdout.strip()
@@ -688,6 +726,7 @@ def selftest():
     row(''); cases.append(('open: відкритих нема → тиша', open_ctx() is None))
     row('| 14.11 | **пропуск Konst** — без хешу |\n'); n = [stop(D('ок')) is not None for _ in range(5)]
     cases.append(('стеля: 3 зупинки поспіль, 4-та пропускає, далі знову суд', n == [True, True, True, False, True]))
+    cases += selftest_recipe()
     cases += selftest_block()
     cases += selftest_claim()
     cases += selftest_seal()

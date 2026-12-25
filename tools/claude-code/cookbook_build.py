@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# живе доки: рецепти кукбуку пропонують узяти готовий код з продукту (`Репо:шлях` + «узяти готове», «готовий код», «--kind text»).
+"""Збірка рецепту: рецепт із готовим кодом доводиться збіркою за його текстом, не запитаннями до моделі.
+Чому (Konst 25.12.2026: «якщо б вона його прочитала би, то зайшла би в тупік»): A140 пройшов два іспити запитаннями, агент сказав «можна передавати», а зібране рівно за
+текстом не показувало обраної сцени — двох викликів у рецепті не було. Світ: блок коду зветься перевіреним, лише коли його виконує машина (docs.ray.io «How to write code snippets»; temporal.io «how to keep docs code examples from breaking», 25.12.2026).
+  python3 tools/claude-code/cookbook_build.py run A140    → збірка + кожна вада мусить почервоніти → печатка в kernel/cookbook/build/stamps.json
+  python3 tools/claude-code/cookbook_build.py check [A140] [--quiet]  → печатка ≡ тексту рецепту, тесту й коду продукту (продукту поруч нема — «код не звірено»)
+  python3 tools/claude-code/cookbook_build.py selftest    → зуби без браузера
+Тест рецепта — kernel/cookbook/build/<номер>.mjs: бере каркас І правила з тексту рецепту (--recipe=), код — з продукту (--src=), знає --teeth, --drop=<вада>, --code (хеш узятого коду);
+перший рядок з «// продукт: <Репо>» — звідки код (типово QR-Lens). Стережуть: commit_files.py п. 23 (коміт) · promise-guard.sh ⑪ (заява «рецепт готовий») · cookbook_check.py п. 8 (старт)."""
+import datetime, hashlib, json, os, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'hooks'))
+from commit_files import cb_recipes, CB_VOL
+ROOT = os.path.dirname(os.path.dirname(HERE)); DIR = 'kernel/cookbook/build'; STAMPS = DIR + '/stamps.json'
+CODE = re.compile(r'`[A-Z][\w-]*:[^`\s]+\.(?:html|css|m?jsx?|tsx?|py)(?:[:#][^`]*)?`')
+TAKE = re.compile(r'(?i)(?:у|в)зяти готове|готовий код|--kind text|скопіюй')
+OWN = re.compile(r'(?m)^.*(?:Іспит рецепту|Збірка рецепту):.*$')   # записи про перевірку тексту не міняють
+
+def takes(text): return bool(CODE.search(text) and TAKE.search(text))
+def h(s): return hashlib.sha256((s if isinstance(s, bytes) else s.encode())).hexdigest()[:12]
+def text_hash(t): return h(re.sub(r'\s+', ' ', OWN.sub('', t)).strip())
+
+def gap(k, text, stamps, test):
+    """Рецепт ⟂ печатка → чого бракує, або ''. test — байти тесту чи None."""
+    if test is None: return 'пропонує готовий код, а тесту збірки нема' if takes(text) else ''
+    s = stamps.get(k)
+    if not s: return 'збірку не проганяли'
+    if s.get('text') != text_hash(text): return 'текст змінився після збірки'
+    if s.get('test') != h(test): return 'тест змінився після збірки'
+    return ''
+
+def judge(old, new, stamps, tests):
+    """Сторож коміту: old / new — {номер: текст}. Мовчить про рецепти, яких коміт не чіпав; рецепт без тесту, що вже пропонував код, — борг (⚠ старту), не ✗."""
+    bad = []
+    for k, t in new.items():
+        g = gap(k, t, stamps, tests.get(k))
+        if not g or (k not in tests and k in old and takes(old[k])): continue
+        if old.get(k) == t and stamps.get(k, {}).get('test') == h(tests.get(k) or b''): continue
+        bad.append(f'{k}: {g} — ' + (f'python3 tools/claude-code/cookbook_build.py run {k}' if k in tests else f'напиши {DIR}/{k}.mjs (зразок — A140.mjs), тоді cookbook_build.py run {k}'))
+    return bad
+
+def recipes(root):
+    out = {}; d = os.path.join(root, 'kernel/cookbook')
+    for f in sorted(os.listdir(d)):
+        if CB_VOL.match('kernel/cookbook/' + f): out.update(cb_recipes(open(os.path.join(d, f), encoding='utf-8').read()))
+    return out
+def tests(root):
+    d = os.path.join(root, DIR); return {f[:-4]: open(os.path.join(d, f), 'rb').read() for f in os.listdir(d) if re.fullmatch(r'[ABT]\d+\.mjs', f)} if os.path.isdir(d) else {}
+def stamps(root):
+    try: return json.load(open(os.path.join(root, STAMPS), encoding='utf-8'))
+    except (OSError, ValueError): return {}
+def product(root, test):
+    m = re.search(r'// продукт: ([\w-]+)', (test or b'').decode('utf-8', 'replace')); n = m.group(1) if m else 'QR-Lens'
+    p = os.path.join(os.path.dirname(os.path.abspath(root)), n); return n, p if os.path.isdir(p) else None
+
+def state(root, k, R=None):
+    """→ (мітка, слово): ✓ зібрано · ✗ бракує · ⓘ коду продукту поруч нема."""
+    R = R or recipes(root); T = tests(root); S = stamps(root)
+    if k not in R: return '✗', 'такого рецепта нема'
+    g = gap(k, R[k], S, T.get(k))
+    if g: return '✗', g
+    if k not in T: return '✓', 'готового коду не пропонує — збирати нічого'
+    n, src = product(root, T[k]); d = f'зібрано {S[k]["date"]}, вад спіймано {S[k]["teeth"]}'
+    if not src: return 'ⓘ', f'{d}; код {n} не звірено — репо поруч нема'
+    r = subprocess.run(['node', os.path.join(root, DIR, k + '.mjs'), '--code', '--recipe=' + os.path.join(root, STAMPS), '--src=' + src], capture_output=True, text=True, timeout=30)
+    if r.returncode or r.stdout.strip() != S[k].get('code'): return '✗', f'код {n} змінився після збірки — run {k}'
+    return '✓', d
+
+def run(root, k):
+    R, T = recipes(root), tests(root)
+    if k not in R or k not in T: sys.exit(f'✗ {k}: ' + ('рецепта нема в томах' if k not in R else f'нема {DIR}/{k}.mjs'))
+    n, src = product(root, T[k])
+    if not src: sys.exit(f'✗ {k}: код — у {n}, а репо поруч нема (add_repo, лише читання)')
+    with tempfile.NamedTemporaryFile('w', suffix='.md', encoding='utf-8') as f:
+        f.write(R[k]); f.flush()
+        go = lambda *a: subprocess.run(['node', os.path.join(root, DIR, k + '.mjs'), '--recipe=' + f.name, '--src=' + src, *a], capture_output=True, text=True, timeout=120)
+        teeth = go('--teeth').stdout.split(); code = go('--code').stdout.strip()
+        if len(teeth) < 2 or not code: sys.exit(f'✗ {k}: тест без вад (--teeth) чи хешу коду (--code) — печатки не буде')
+        base = go(); print(base.stdout + base.stderr[-600:], end='')
+        if base.returncode: sys.exit(f'✗ {k}: за текстом рецепту не збирається — правити рецепт, не тест')
+        with ThreadPoolExecutor(2) as ex: res = list(ex.map(lambda x: go('--drop=' + x), teeth))
+    blind = [x for x, r in zip(teeth, res) if r.returncode != 1 or '✗' not in r.stdout or 'збірка не склалась' in r.stdout]
+    for x, r in zip(teeth, res): print(f'вада «{x}»: ' + ('✗ як і треба — ' + next((l[2:90] for l in r.stdout.splitlines() if l.startswith('✗')), '') if x not in blind else 'НЕ спіймано ' + (r.stdout + r.stderr)[-200:]))
+    if blind: sys.exit(f'✗ {k}: тест не бачить вад: {", ".join(blind)}')
+    S = stamps(root); S[k] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'text': text_hash(R[k]), 'test': h(T[k]), 'code': code, 'teeth': len(teeth)}
+    open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
+    print(f'✓ {k}: рецепт зібрано за його текстом, вад спіймано {len(teeth)} — печатка в {STAMPS}')
+
+def selftest():
+    A = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n'; P = '## A8. Y\nпроза\n'; t = b'test'; s = lambda x: {'A9': {'text': text_hash(x), 'test': h(t)}}
+    C = [('новий рецепт з кодом, тесту нема → ✗', bool(judge({}, {'A9': A}, {}, {}))),
+         ('новий рецепт без коду → тиша', judge({}, {'A8': P}, {}, {}) == []),
+         ('тест є, збірки не було → ✗', bool(judge({}, {'A9': A}, {}, {'A9': t}))),
+         ('печатка на цьому тексті → тиша', judge({}, {'A9': A}, s(A), {'A9': t}) == []),
+         ('рядок зник після збірки → ✗ (справжній випадок A140)', 'текст змінився' in ''.join(judge({'A9': A + 'QRZ.sharp()\n'}, {'A9': A}, s(A + 'QRZ.sharp()\n'), {'A9': t}))),
+         ('тест послаблено після збірки → ✗', 'тест змінився' in ''.join(judge({'A9': A}, {'A9': A}, s(A), {'A9': b'x'}))),
+         ('дописано лише рядок іспиту → тиша', judge({'A9': A}, {'A9': A + '**Іспит рецепту:** 25.12.2026 · Haiku\n'}, s(A), {'A9': t}) == []),
+         ('старий рецепт з кодом без тесту, дрібна правка → тиша (борг — на старті)', judge({'A9': A}, {'A9': A + 'слово\n'}, {}, {}) == []),
+         ('у старий рецепт дописали готовий код → ✗', bool(judge({'A9': P}, {'A9': A}, {}, {})))]
+    if os.environ.get('CB_INJECT') == '1': C = [(n, False) for n, _ in C[:1]] + C[1:]
+    for n, ok in C: print('✓' if ok else '✗', n)
+    print(f'пунктів ✓ {sum(o for _, o in C)} з {len(C)}'); return 0 if all(o for _, o in C) else 1
+
+if __name__ == '__main__':
+    a = [x for x in sys.argv[1:] if x != '--quiet']; quiet = '--quiet' in sys.argv; cmd = a[0] if a else ''
+    if cmd == 'selftest': sys.exit(selftest())
+    if cmd == 'run' and len(a) == 2: run(ROOT, a[1]); sys.exit(0)
+    if cmd == 'check':
+        R = recipes(ROOT); T = tests(ROOT); rc = 0
+        for k in a[1:] or [k for k in R if k in T or takes(R[k])]:
+            m, w = state(ROOT, k, R); debt = m == '✗' and k not in T and k in R; rc |= m == '✗' and (not debt or bool(a[1:]))
+            if not (quiet and m in '✓ⓘ'): print('⚠' if debt and not a[1:] else m, f'{k}: {w}')
+        sys.exit(rc)
+    sys.exit(__doc__)

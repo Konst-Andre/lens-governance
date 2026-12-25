@@ -80,6 +80,9 @@
   22. «новий рецепт знає сусідів» (Konst 25.12.2026: К-18 записано без слова про A130 і A140) — суд у `commitmsg`: новий запис томів чи лотка без рядка
      «**Звірено з рецептами:** `A130` — чим інше» (рецепт, що вже був, і хоч кілька слів) або «нема — шукав: слова» → ✗. Чи сусід доречний, машина не
      судить — друкує ⓘ зі схожими, яких не названо (`cookbook_check.py find`, Haiku). Не бачить: `--amend`, що прибирає рядок (HEAD — той самий коміт).
+  23. «рецепт із готовим кодом доводиться збіркою» (Konst 25.12.2026: «якщо б вона його прочитала би, то зайшла би в тупік»; A140) — суд у `commitmsg`:
+     змінений чи новий рецепт томів, що пропонує взяти готовий код продукту, без чинної печатки `cookbook_build.py run` (текст ≡ · тест ≡) → ✗. Свідомо —
+     рядок «збірка: <чому ні>» у повідомленні коміту. Рецепт, що вже пропонував код без тесту, при дрібній правці — тиша, борг показує ⚠ старту.
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -652,6 +655,16 @@ def selftest():
         cm17 = lambda m: subprocess.run(['git', '-C', d, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', m + '\n\nClaude-Session: https://claude.ai/code/session_X'], capture_output=True, text=True)
         r = cm17('правка'); say(r.returncode != 0 and 'п. 17' in r.stderr, 'п. 17: справжній git commit без «стиснено:» → зупинено')
         r = cm17('правка\n\nстиснено: цитата переїхала в бриф пункту'); say(r.returncode == 0, 'п. 17: рядок «стиснено: …» → пройшов')
+        # 23 · рецепт із готовим кодом доводиться збіркою (справжній git commit)
+        os.makedirs(d + '/kernel/cookbook/build', exist_ok=True); v23 = d + '/kernel/cookbook/Lens_iOS_cookbook_1_platform.md'; b23 = '**Іспит рецепту:** 25.12.2026 · x\n**Звірено з рецептами:** нема — шукав: завіса\n'
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import cookbook_build as bld
+        a23 = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n' + b23; open(v23, 'w', encoding='utf-8').write(a23); g('add', '-A')
+        r = cm17('рецепт'); say(r.returncode != 0 and 'п. 23' in r.stderr, 'п. 23: рецепт із готовим кодом без збірки → коміт зупинено')
+        open(d + '/kernel/cookbook/build/A9.mjs', 'w').write('x'); st23 = lambda t: open(d + '/' + bld.STAMPS, 'w').write(json.dumps({'A9': {'text': bld.text_hash(t), 'test': bld.h(b'x')}}))
+        st23(cb_recipes(a23)['A9']); g('add', '-A'); r = cm17('рецепт'); say(r.returncode == 0, 'п. 23: печатка на цьому тексті → пройшов: ' + r.stderr[:120])
+        open(v23, 'w', encoding='utf-8').write(a23.replace('готове:**', 'готове, без одного рядка:**')); g('add', '-A'); r = cm17('правка'); say(r.returncode != 0 and 'текст змінився' in r.stderr, 'п. 23: текст змінився після збірки → зупинено')
+        r = cm17('правка\n\nзбірка: лише слово, коду не чіпає'); say(r.returncode == 0, 'п. 23: рядок «збірка: чому ні» → пройшов')
+        g('rm', '-rqf', 'kernel/cookbook'); g('-c', 'core.hooksPath=/dev/null', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'прибрано'); __import__('shutil').rmtree(d + '/kernel/cookbook', ignore_errors=True)
         # 18 · рецепт складає іспит
         r18 = lambda n, w, ex='': f'## A{n}. Рецепт {n}\n' + ' '.join(f'{w}{i} крок' for i in range(90)) + '\n' + ex + '\n'
         x18 = '**Іспит рецепту:** 22.12.2026 · удвох'; C = cb_recipes
@@ -929,6 +942,21 @@ def cb_examined(top):
     return cb_exam(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_VOL.match(f)]), allr(':', vols))
 
 
+def cb_built(top):
+    """П. 23: змінені рецепти з готовим кодом ⟂ печатка збірки (індекс, не диск)."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import cookbook_build as bld
+    vols = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_VOL.match(f)]; tf = [f for f in zlist(top, 'ls-files', '--', bld.DIR) if f.endswith('.mjs')]
+    if not (set(vols) | set(tf) | {bld.STAMPS}) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
+    def allr(ref, fs):
+        out = {}
+        for f in fs: out.update(cb_recipes(git(top, 'show', ref + f) or ''))
+        return out
+    show = lambda f: subprocess.run(['git', '-C', top, 'show', ':' + f], capture_output=True).stdout
+    try: st = json.loads(show(bld.STAMPS) or b'{}')
+    except ValueError: st = {}
+    return bld.judge(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_VOL.match(f)]), allr(':', vols), st, {os.path.basename(f)[:-4]: show(f) for f in tf})
+
+
 def commitmsg(path):
     """REV-7 Д8 (EquipLens S62): хмарна сесія (є CLAUDE_CODE_REMOTE_SESSION_ID) — повідомлення коміту мусить мати трейлер `Claude-Session:`
     (інакше коміт невидимий для `--grep` гачків і ревізії: у ядрі таких 14 з 602). Локально (змінної нема) — тиша."""
@@ -958,6 +986,13 @@ def commitmsg(path):
         if tw:
             print('✗ коміт зупинено (п. 22 «новий рецепт знає своїх сусідів»):', file=sys.stderr)
             for b in tw[:6]: print('  · ' + b, file=sys.stderr)
+            return 1
+    if not merging and not re.search(r'(?mi)^збірка:[ \t]*\S.{14,}', body):   # п. 23
+        try: bl = cb_built(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
+        except Exception as e: bl = []; print(f'ⓘ п. 23 (збірка рецепта) не судив: {type(e).__name__}: {e}', file=sys.stderr)
+        if bl:
+            print('✗ коміт зупинено (п. 23 «рецепт із готовим кодом доводиться збіркою»; свідомо — рядок «збірка: чому ні» у повідомленні коміту):', file=sys.stderr)
+            for b in bl[:6]: print('  · ' + b, file=sys.stderr)
             return 1
     if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^щосесійне:[ \t]*\S.{14,}', body):   # п. 20
         try:

@@ -55,7 +55,7 @@ def git(top, *a, raw=False):
 # з двома й більше словами кирилицею (текст людині: повідомлення, підказка, порада). Коментарі зрізано; код без людського тексту — тиша.
 HUMAN = re.compile("['\"`][^'\"`\\n]*[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[\\s,.:;—–-]+[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[^'\"`\\n]*['\"`]")
 SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/")   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
-NODE_TOOL = re.compile(r"(?:require\(\s*|from\s+)['\"](?:playwright|node:(?:fs|test|child_process)\b)")   # Node-прилад (суддя, знімальник, тест, скрипт термінала): код сторінки ні playwright, ні node:fs / node:test не тягне (хибне svitlo-uz S1, 22.12.2026)
+NODE_TOOL = re.compile(r"(?:require\(\s*|from\s+)['\"](?:playwright|(?:node:)?(?:fs|test|child_process)['\"])")   # Node-прилад (суддя, знімальник, тест, скрипт термінала): код сторінки ні playwright, ні node:fs / node:test не тягне (хибне svitlo-uz S1, 22.12.2026; без «node:» — хибне QR CC-35, 25.12.2026: тест збірки рецепту)
 def archived(top):   # перенесене в archive/ байт у байт (R100) — вигляд не мінявся, судити нічого (хибне QR CC-22 14.12 і CC-33 24.12.2026); в інше місце (docs/, site/) — судимо: там файл стає видимим
     return {c[2] for c in (l.split("\t") for l in git(top, "diff", "-M", "HEAD", "--name-status").splitlines()) if c[0] == "R100" and re.search(r"(^|/)archive/", c[2])}
 def human_js(top):
@@ -459,6 +459,8 @@ if mode == "selftest":
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: той самий файл без playwright (код сторінки) → огляд")
         open(f"{tmp}/site/shots/x_head.js", "w").write("import test from 'node:test';\ntest('дві адреси однієї черги', () => {});\n")
         say(gate(ev("git add -A && git commit -m x")) is None, "svitlo-uz S1: тест на node:test з кириличною назвою → тиша")
+        open(f"{tmp}/site/shots/x_head.js", "w").write("import http from 'http';import fs from 'fs';\nok('шапка стоїть на місці', 1);\n")
+        say(gate(ev("git add -A && git commit -m x")) is None, "QR CC-35: тест з 'fs' без «node:» → тиша")
         open(f"{tmp}/site/shots/x_head.js", "w").write("lp.className = 'ph-lzp';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби Г6: код сторінки примірки shots/*.js без тексту людині → огляд (S62: плита Кс2)")
         subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", "site/shots/x_head.js"], capture_output=True); os.remove(f"{tmp}/site/shots/x_head.js")

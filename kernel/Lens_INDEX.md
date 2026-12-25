@@ -344,7 +344,7 @@ GATE 06.10.2026 ще: `G8` — шляхи й у черзі ядра · `G10` —
 |---|---|---|
 | **репо `kernel/`** *(корінь)* | маршрутизатори й інструмент: `Lens_INDEX` · `Lens_validate.py` · `Lens_ARCHIVE_INDEX` · `Lens_PROFILE` · `Lens_PROJECT_instruction` · `Lens_NEWPROJECT_bootstrap` · маніфести стендів | **джерело правди.** Канон правиться тут |
 | **репо `kernel/wsd/`** | `Work_Standard.md` · `Lens_governance_protocol.md` · `Lens_verdict_protocol.md` · `Lens_patch_check_protocol.md` · `Work_Standard_HISTORY.md` | те саме |
-| **репо `kernel/cookbook/`** | `Lens_cookbook_INDEX.md` · 6 томів · `Lens_cookbook_delta_running.md` | те саме |
+| **репо `kernel/cookbook/`** | `Lens_cookbook_INDEX.md` · 6 томів · `Lens_cookbook_delta_running.md` · `build/` — тести збірки рецептів із готовим кодом | те саме |
 | **репо `kernel/modules/`** | донор-модулі коду: `Lens_module_*.md` | те саме |
 | **репо `tools/` · `sessions/Lens_gov/` · `.claude/`** | інструменти обох дверей · живі самері governance (Ф2) · хук старту Claude Code | те саме |
 | **репо `archive/`** | `summaries/Lens_gov/` · `superseded/` · моноліт кукбуку — те, що відслужило «живе доки» | `git mv`, **не** `rm` — нічого не гине |
