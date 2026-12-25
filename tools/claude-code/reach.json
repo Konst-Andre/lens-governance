@@ -105,11 +105,12 @@
  },
  "qr-lens": {
   "auto": true,
-  "date": "24.12.2026",
+  "date": "25.12.2026",
   "frame": true,
   "seal": true,
   "tools": [
    "Lens_validate.py",
+   "asset_same.py",
    "audit_class.py",
    "cf_budget.sh",
    "core_sync.py",
