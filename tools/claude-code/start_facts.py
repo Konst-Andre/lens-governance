@@ -178,7 +178,7 @@ def sweep_branches(repo, skip=(), on_main=False):
     входять у поточну роботу, — ⓘ з командою конектора (git-проксі й класифікатор не пускають `git push --delete`; дім процедури — CLAUDE_CODE.md
     «Видалити гілку на GitHub»). Входить = верхівка — предок HEAD після перемотки і предок гілки, що лишається на origin (main · поточна · `skip`);
     ядро й репо без самері (on_main) — предок origin/main. Не чіпає поточну, гілку, до якої перемотано (`skip`), і верхівку ≡ HEAD / origin/main
-    (свіжа гілка живої паралельної сесії — як handoff_check (18)). Не входить — ⚠ без команди. Неглибокий клон може сховати предка — тоді ⚠, не видалення.
+    (свіжа гілка живої паралельної сесії — як handoff_check (18)). Не входить — ⚠ без команди. Неглибокий клон ховає предка: спершу добираємо історію, не вийшло — ⓘ «не звірено» (зуб START_INJECT=shallow).
     Зуб: START_INJECT=nobranch — рядків нема."""
     if os.environ.get('START_INJECT') == 'nobranch':
         return []
@@ -190,6 +190,9 @@ def sweep_branches(repo, skip=(), on_main=False):
         return []
     if git(repo, 'fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main', '+refs/heads/claude/*:refs/remotes/origin/claude/*', t=60).returncode:
         return []
+    shallow = lambda: git(repo, 'rev-parse', '--is-shallow-repository').stdout.strip() == 'true'
+    if shallow() and os.environ.get('START_INJECT') != 'shallow':   # QR S36, 25.12: клон старту — 50 комітів, злита гілка виглядала «+2593 комітів»; повну історію env_check бере однаково, але вже після цього рядка
+        git(repo, 'fetch', '-q', '--unshallow', 'origin', t=60)   # так само робить dorny/paths-filter (пошук 25.12.2026)
     rp = lambda ref: git(repo, 'rev-parse', '--verify', '-q', ref).stdout.strip()
     anc = lambda a, b: git(repo, 'merge-base', '--is-ancestor', a, b).returncode == 0
     head, main = rp('HEAD'), rp('refs/remotes/origin/main')
@@ -212,6 +215,9 @@ def sweep_branches(repo, skip=(), on_main=False):
         out.append(f'ⓘ гілки, що повністю входять у {"origin/main" if on_main else "поточну"} (нічого не губиться): {len(gone)} — видали сам конектором '
                    f'Lens_GitHub gh_branch (action delete, repo {slug}): ' + ' · '.join(f'`{h}` (expected_head `{sha[:7]}`)' for h, sha in gone[:SWEEP_SHOW])
                    + more + '; не `git push --delete` (класифікатор і git-проксі не пускають); після — git ls-remote')
+    if stray and shallow() and os.environ.get('START_INJECT') != 'shallow':   # історію не добрали — не знаємо, а не «поза поточною»
+        out.append(f'ⓘ гілки не звірено — клон обрізаний: {len(stray)} (' + ' · '.join(f'`{h}`' for h, _ in stray[:SWEEP_SHOW]) + '); git fetch --unshallow origin, тоді start_facts.py start')
+        stray = []
     for h, n in stray:
         out.append(f'⚠ гілка поза поточною: `{h}` (+{n} комітів) — не зливай сам: показати Konst')
     return out
@@ -496,6 +502,9 @@ def selftest():
                 t('ядро (а): сесія ядра — «нове самері ядра» у sessions/Lens_gov/, без S<N>', any('сесія ядра — нове самері' in l and 'sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_' in l for l in out))
                 t('QR CC-34 гілки: влита, але молодша за 2 доби (жива паралельна сесія) — не радимо прибрати (зуб START_INJECT=alive)', not any('`claude/k-live`' in l for l in out))
                 t('S85 гілки ядра: предок origin/main — ⓘ з командою конектора', any(l.startswith('ⓘ') and 'origin/main' in l and '`claude/k-old`' in l and 'gh_branch' in l for l in out))
+                sf = Path(tdb, 'shal'); sh(tdb, 'git', 'clone', '-q', '--depth', '1', '--branch', 'main', f'file://{ok_}', str(sf)); was = git(sf, 'rev-parse', '--is-shallow-repository').stdout.strip()
+                sw = sweep_branches(sf, on_main=True)
+                t('QR S36 гілки: клон старту обрізаний — злита гілка не «поза поточною» (зуб START_INJECT=shallow)', was == 'true' and not any('поза поточною' in l for l in sw) and any('`claude/k-old`' in l and l.startswith('ⓘ') for l in sw))
                 a = Path(tdb, 'root2', 'AE'); (a / 'docs' / 'summary').mkdir(parents=True); (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').write_text('# AE\n')
                 sh(a, 'git', 'init', '-q', '-b', 'main'); sh(a, 'git', 'config', 'user.email', 't@t'); sh(a, 'git', 'config', 'user.name', 't')
                 sh(a, 'git', 'add', '-A'); sh(a, 'git', 'commit', '-qm', 'ae\n\nClaude-Session: https://claude.ai/code/session_OLD')
