@@ -355,8 +355,8 @@ def _items6_all(ans):
     m = re.search(r'(?ms)^## 6\b[^\n]*\n(.*?)(?=^## \d+\b|\Z)', ans)
     if not m: return None
     L = m.group(1).splitlines(); B = r'\s*(?:[-*•]|\d+[.)])\s+'   # EXAM-2 крок 1 (Sol №1): нумерований список — теж пункти
-    it = [l for l in L if re.match(B + r'\S', l) and not re.match(B + r'—\s*$', l) and not re.match(B + r'свідомо пропущено\b', l, re.I)]
-    if not it and not any(re.match(r'\s*(?:[-*•]\s+)?(—|свідомо пропущено\b)', l, re.I) for l in L): return None   # ні списку, ні явного «—» — неповний
+    it = [l for l in L if re.match(B + r'\S', l) and not re.match(B + r'—\s*$', l) and not re.match(B + r'\**свідомо пропущено\b', l, re.I)]
+    if not it and not any(re.match(r'\s*(?:[-*•]\s+)?\**(—|свідомо пропущено\b)', l, re.I) for l in L): return None   # ні списку, ні явного «—» — неповний
     return it   # лічильник «Свідомо лишено» — не пункт (питання 6, EquipLens S40)
 
 def items6(ans):
@@ -950,7 +950,7 @@ def selftest():
     case('повна відповідь, блок 6 «—» → «незрозуміло 0», вихід 0, мітка з HEAD', code == 0 and 'незрозуміло 0' in out and state(rs)[:2] == (True, 0))
     case('рівень у рядку «іспит …» і в мітці', 'effort medium' in out and '"effort": "medium"' in open(mark_path()).read())
     case('стан на тому самому HEAD → «іспит ✓ · незрозуміло 0»', state(rs)[2] == 'іспит ✓ · незрозуміло 0')
-    fake(full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» · `a.md:2`\n- свідомо пропущено: 7\n'); out, code = run(d)
+    fake(full + '- черга каже X · `docs/CHERGA.md:3` ⟂ `docs/summary/P.md:5`\n- застаріле «чекає» · `a.md:2`\n- **Свідомо пропущено: 7** (розділу нема).\n'); out, code = run(d)
     case('2 суперечності + рядок «свідомо пропущено: 7» у блоці 6 → «незрозуміло 2» (лічильник — не пункт), стан без ✓', 'незрозуміло 2' in out and state(rs)[2] == 'іспит · незрозуміло 2')
     vf = os.path.join(d, 'v.md'); W = lambda t: (open(vf, 'w').write(t), vf)[1]
     S = 'Prod/docs/summary/P_SUMMARY_2026-11-18.md'
