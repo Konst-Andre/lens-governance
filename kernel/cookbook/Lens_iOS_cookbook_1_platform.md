@@ -188,7 +188,7 @@ input,select,textarea{ font-size:16px !important; }              /* anti auto-zo
 input,textarea{ -webkit-user-select:text; -webkit-touch-callout:default; }
 *{ -webkit-tap-highlight-color:transparent; }                    /* сірий tap highlight */
 button{ font-family:inherit; border:none; cursor:pointer; background:none; color:inherit; }  /* ❗ background:none ОБОВ'ЯЗКОВО */
-button:disabled{ touch-action:none; pointer-events:none; }
+button:disabled{ touch-action:none; }   /* без pointer-events:none — дотик пройшов би на елемент під кнопкою (MDN pointer-events) */
 .scroll-a{ -webkit-overflow-scrolling:touch; }
 ```
 
@@ -198,14 +198,15 @@ display-only елементи з inline `<em>` → `pointer-events:none` (double
 
 **Фон під сторінкою, що росте (26.11.2026).** iOS не знає `background-attachment:fixed` — рахує як `scroll` (WebKit bug 196327 · 275247): аврора на `html` тягнеться за висотою документа, і коли розкривається акордеон, фон у вікні «світлішає». Ліки — окремий шар `body::before{position:fixed;inset:0;z-index:-1}` з фоном; `backdrop-filter` — не на блоках, що змінюють висоту (iOS перемальовує розмиття, ще одне «блимання»). *Прецедент:* сторінка маршруту EquipLens S47 (Konst 26.11: «задній фон блимає при відкритті акордеону… стає світлішим»); вирок — iPhone.
 
-**Виділений текст у полі — не тим кольором (27.12.2026).** iOS не слухає `::selection` (WebKit bug 273951, 27.12.2026 відкритий) і фарбує виділене кольором `caret-color`, ≈ чверть сили поверх поля: темний акцент світлої теми дає «болото» (замір знімка iPhone: `#43700b` × 0,24 = `rgb(193,208,173)`). Світлий курсор назавжди — погано видно, де пишеш. Тому колір міняємо лише на час виділення; кожна тема — свої числа, решті браузерів — `::selection`:
+**Виділений текст у полі — не тим кольором (27.12.2026).** iOS не слухає `::selection` (WebKit bug 273951, 27.12.2026 відкритий) і фарбує виділене кольором `caret-color`, напівпрозоро поверх поля: темний акцент світлої теми дає «болото» (замір одного знімка, iPhone, iOS 18, PWA: `#43700b` дав `rgb(193,208,173)`, тобто ≈ 24 %; формула WebKit не опублікована). Світлий курсор назавжди — погано видно, де пишеш. Тому колір міняємо лише на час виділення; кожна тема — свої числа, решті браузерів — `::selection`:
 ```css
 .find{caret-color:var(--accent)} .find[data-range]{caret-color:var(--range)} .find::selection{background:var(--range-fill);color:var(--ink)}
 ```
 ```js
 document.addEventListener('selectionchange', () => find.toggleAttribute('data-range', document.activeElement === find && find.selectionStart !== find.selectionEnd));
 ```
-⚠ Зміну кольору посеред виділення на iPhone ще не перевірено (`svitlo-uz` 0.1.109; discuss.prosemirror.net/t/3024: iOS бере новий колір саме тоді, коли з'являється виділення). **Те саме сімейство — система фарбує сама:** числа, схожі на телефон, стають синіми посиланнями → `<meta name="format-detection" content="telephone=no">` · темний Android затемнює світлу тему → `color-scheme:only light` · виділяти можна не лише в полях → `user-select:none` на решті інтерфейсу.
+Слухати саме `document`: у Safari 17 подія приходить лише туди, з 18-ї спливає з поля. Контраст: курсор до поля ≥ 3:1 (тому лайм — лише на час виділення), літери до виділеного ≥ 4,5:1. Без JS — `caret-color:auto`: системний синій, чужий для палітри, але читабельний. **Перевірка на телефоні, обидві теми:** перший фокус · довге натискання · перетягнути маркери · «Вибрати все» · зняти виділення дотиком (курсор мусить повернутись темним) · вставити поверх.
+⚠ Зміну кольору посеред виділення на iPhone ще не перевірено (`svitlo-uz` 0.1.109; discuss.prosemirror.net/t/3024: iOS бере новий колір саме тоді, коли з'являється виділення). **Те саме сімейство — система фарбує сама:** числа, схожі на телефон, стають синіми посиланнями → `<meta name="format-detection" content="telephone=no">` · темний Android затемнює світлу тему → `color-scheme:only light` · інтерфейс виділяється як текст → `user-select:none`, але не на тому, що люди копіюють (номер, адреса, код). Аудит Sol 27.12: `reviews/xreview/2026-12-26_аудит-рецепта-a24-виділений-текст-не-тим-кольоро.md`.
 
 **❗ `button{background:none}` — критичний, не косметика.** Без нього iOS малює системний `ButtonFace` (≈`#e7e7e9`) на будь-якій `<button>` БЕЗ явного `background`. Кнопки з власним фоном (пілюлі, CTA) виглядають ок → баг невидимий, поки не зʼявиться кнопка, що покладається на фон **батька** (напр. `.theme-item` у дропдауні: фон дає `.theme-menu{background:var(--card)}`, сама кнопка прозора). Тоді ButtonFace перекриває тематичний `--card` → панель «сіра/інвертована» лише в одному компоненті. Симптом-якір: семпл пікселя дає `#e7e7e9`, а сусідні картки — правильний `--card`. *(Прецедент: KPI Lens Batch 14.1 — theme dropdown; root-cause знайдено семплом пікселя, не на око.)*
 
