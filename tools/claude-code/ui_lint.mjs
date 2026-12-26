@@ -13,6 +13,7 @@
 // 10 дія в прокрутці · 11 кнопки ряду · 12 сирота · 13 злито · 14 однакові заголовки · 15 дата й час · 16 зливається (16-б край кнопки) · 17 паритет тем · 18 кромка (шіт — мобільний; ПК ≥ 1024: панель без маски · маска топить смугу · кромка на липкій шапці — UIL-18) · 19 картка-список · 20 вкладена прокрутка · 21 шапка в прокрутці · 22 емодзі в кнопці · 23 нативне вікно · 24 фон у рамці · 25 кант рветься · 26 поле губиться; поза probe — натискання (:active / JS pointerdown, touchstart).
 // 31 форма виділення · 32 пунктир < 3:1 · 22 емодзі-значок без підпису → ✗ · 33 різнобій списків — AE S94, 20.10.2026.
 // 34 пояснення під кнопкою (→ «i») · 35 наведення (ПК, ≥ 1024: нема або ледь видно; S107 — і «лише тінь < 0,12») — AE S96, 20.10.2026.
+// 50 лінія в підсвітці (палець на рядку: видима лінія торкається підсвітки → ✗ із заокругленням чи нерівними полями, ⚠ з прямими; лінія з полем лише з одного боку картки → ⚠) — пропуск Konst, Світло УЗ S10, 26.12.2026.
 // 49 чужа кирилиця (намальована «т» прямого шрифту має три стовбури → ⚠: болгарські форми, «Свimло») — знахідка Світло УЗ S4, слово Konst «під'єднати до машини», 24.12.2026.
 // 48 жовтий став коричневим (літери жовті в одній темі, коричневі в іншій → ⚠) — пропуск Konst, Світло УЗ S3, 23.12.2026.
 // 47 технічний шум (наказовий тон · стіна слів · довге речення · слово машини · канцелярія · код помилки · помилка абзацом) — суддя text_noise.mjs; окремий блок «ТЕКСТ ЛЮДИНІ» наприкінці, не серед ⚠; ворота done питають про шум у тексті диффу — пропуск Konst, QR CC-29, 22.12.2026.
@@ -554,6 +555,8 @@ const DEFECTS = {
   'кант рветься': `<div class=card><button style="min-height:48px;width:160px;border:1px solid;border-color:rgba(255,255,255,.5) rgba(255,255,255,.2) #000;border-radius:14px;background:#888">Закрити</button></div>`,   // QR CC-15: «коло, обрізане знизу»
   'поле губиться': `<div style="background:#0a0e14;padding:16px"><div style="background:#161c25;border:1px solid transparent;border-radius:10px;padding:8px"><input style="background:none;border:0;font-size:16px;color:#ccc;min-height:44px" value="пошук"></div></div>`,   // QR CC-15: поле без кільця на майже чорному
   'кнопка-посилання': `<div class=card><button style="min-height:44px;padding:0 14px;border:0;background:none;color:#00577D;text-decoration:underline">Повернути</button></div>`,   // AE S135: «Повернути» підкреслено
+  'лінія в підсвітці': `<style>.lr{height:auto;padding:0;border-radius:17px;overflow:hidden}.lr button{display:block;width:100%;min-height:52px;border:0;background:none;color:inherit;font-size:16px;text-align:left;padding:0 14px}.lr div+div::before{content:"";display:block;height:1px;margin-left:14px;background:#99a}.lr button:active{transform:none;background:#cda}</style><div class="card lr"><div><button>Місто</button></div><div><button>Вулиця</button></div><div><button>Будинок</button></div></div>`,   // Світло УЗ 0.1.106: лінія з полем лише ліворуч переломлює підсвітку рядка
+  'лінія до краю': `<style>.lr{height:auto;padding:0;border-radius:17px;overflow:hidden}.lr button{display:block;width:100%;min-height:52px;border:0;background:none;color:inherit;font-size:16px;text-align:left;padding:0 14px}.lr div+div::before{content:"";display:block;height:1px;margin-left:14px;background:#99a}.lr button:active{transform:none;background:#cda}</style><div class="card lr"><div><button>Місто</button></div><div><button>Вулиця</button></div><div><button>Будинок</button></div></div>`,
   'натискання': `<div class=card><a href="#x" style="display:inline-block;padding:14px 18px">Відкрити звіт</a></div>`,
   'плашка в тон тла': `<div style="background:#FFFEF6;padding:16px"><div style="background:#FFF8D0;padding:10px;width:220px">Нурофен форте №12</div></div>`,   // AE S93: жовтий рядок на кремовому
   'панелі зливаються': `<div style="display:flex;height:100vh"><nav style="width:72px;background:#fff;border-right:1px solid #e7e7e7"></nav><section style="width:200px;background:#fff">Сценарії</section></div>`,   // AE S93: рейка й список
@@ -722,6 +725,52 @@ async function lint(target, states, width, theme, browser, scope = SCOPE) {
       await el.evaluate(e => e.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch', isPrimary: true }))); await settle(350);
       if (before === css && before === js) res.push({ lvl: '⚠', kind: 'натискання', where: sig[j].toLowerCase(), msg: 'на натискання вигляд не змінюється (ні :active, ні JS pointerdown) — палець не відчуває кнопку; рецепт — кукбук A67', state: st ? `стан ${i}` : 'початковий' });
     }
+    // 50. лінія в підсвітці (пропуск Konst Світло УЗ S10, 26.12.2026: «ховер контактує і конфліктує з дивайдером… щоб не я це знаходив»).
+    //     Для кожної широкої кнопки, поруч із якою є тонка лінія (псевдоелемент, <hr>, рамка лише згори / знизу): натиснути (:active + pointerdown) і подивитись,
+    //     чи видима лінія ще торкається підсвітки (проміжок ≤ 1,5 px). Підписи тут не згортаємо, як у «натисканні»: середній рядок має дві лінії, перший — одну.
+    //     Практика — гасити сусідні лінії (:has(), Smashing Magazine 2023) або не мати ліній зовсім (сегментований список Material 3), звірено 26.12.2026.
+    {
+      const LINES = `(e => { const A = c => { const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return c === 'transparent' ? 0 : 1; const v = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return v[3] ?? 1; };
+        const op = x => { let o = 1; for (; x; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; }, px = parseFloat, R = e.getBoundingClientRect();
+        let top = e; for (let k = 0; k < 4 && top.parentElement && top.parentElement !== document.body; k++) top = top.parentElement;
+        const out = [], put = (x, l, t, w, h, vis, sfx) => { if (w >= R.width * .4 && h > 0 && h <= 2.5) out.push({ l, t, r: l + w, b: t + h, vis, n: x.tagName.toLowerCase() + (x.classList[0] ? '.' + x.classList[0] : '') + sfx, x }); };
+        const all = [...top.querySelectorAll('*')]; if (all.length > 400) return [];
+        for (const x of all) { if (x === e || e.contains(x)) continue; const r = x.getBoundingClientRect(), s = getComputedStyle(x); if (!r.width || s.display === 'none' || s.visibility === 'hidden') continue;
+          const o = op(x), solid = q => q.backgroundImage !== 'none' ? 1 : A(q.backgroundColor);
+          if (r.height > 0 && r.height <= 2.5) put(x, r.left, r.top, r.width, r.height, o * Math.max(solid(s), px(s.borderTopWidth) ? A(s.borderTopColor) : 0, px(s.borderBottomWidth) ? A(s.borderBottomColor) : 0) > .04, '');
+          else if (!px(s.borderLeftWidth) && !px(s.borderRightWidth)) { const bt = px(s.borderTopWidth), bb = px(s.borderBottomWidth);
+            if (bt) put(x, r.left, r.top, r.width, bt, o * A(s.borderTopColor) > .04, ' (рамка)'); if (bb) put(x, r.left, r.bottom - bb, r.width, bb, o * A(s.borderBottomColor) > .04, ' (рамка)'); }
+          for (const ps of ['::before', '::after']) { const q = getComputedStyle(x, ps); if (q.content === 'none' || q.content === 'normal' || q.display === 'none') continue; const h = px(q.height), w = px(q.width); if (!(h > 0 && h <= 2.5 && w > 0)) continue;
+            const L0 = r.left + px(s.borderLeftWidth), T0 = r.top + px(s.borderTopWidth); let l, t;
+            if (/absolute|fixed/.test(q.position)) { l = L0 + px(q.left); t = T0 + px(q.top); }
+            else if (/block|flex|grid/.test(q.display) && !/inline/.test(q.display)) { l = L0 + px(s.paddingLeft) + px(q.marginLeft); t = ps === '::before' ? T0 + px(s.paddingTop) + px(q.marginTop) : r.bottom - px(s.borderBottomWidth) - px(s.paddingBottom) - px(q.marginBottom) - h; } else continue;
+            put(x, l, t, w, h, o * +q.opacity * solid(q) > .04, ps); } }
+        return out; })`;
+      const SKIN = `(e => { const px = parseFloat, r = e.getBoundingClientRect(), s = getComputedStyle(e), k = [px(s.borderLeftWidth), px(s.borderTopWidth), px(s.borderRightWidth), px(s.borderBottomWidth)], c = /padding|content/.test(s.backgroundClip) ? 1 : 0;
+        const out = [{ sig: s.backgroundColor + s.backgroundImage, l: r.left + c * k[0], t: r.top + c * k[1], r: r.right - c * k[2], b: r.bottom - c * k[3], rad: Math.max(...['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].map(z => px(s['border' + z + 'Radius']))) }];
+        for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps), on = q.content !== 'none' && q.display !== 'none' && /absolute/.test(q.position) && px(q.width) >= r.width * .6 && px(q.height) >= r.height * .5, l = r.left + k[0] + px(q.left), t = r.top + k[1] + px(q.top);
+          out.push(on ? { sig: q.backgroundColor + q.backgroundImage + q.opacity, l, t, r: l + px(q.width), b: t + px(q.height), rad: px(q.borderTopLeftRadius) } : { sig: '' }); }
+        return out; })`;
+      const rows = await p.evaluate(`(() => { const L = ${LINES}, out = [], one = {}, seen = new Set();
+        for (const e of document.querySelectorAll('a[href],button,[role=button],summary,label[for]')) { const s = getComputedStyle(e), r0 = e.getBoundingClientRect(); if (out.length >= 12 || r0.width < 160 || r0.height < 32 || s.visibility === 'hidden' || e.disabled || e.closest('[hidden]')) continue;
+          e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(), c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!c || !(c === e || e.contains(c))) continue;
+          const near = L(e).filter(q => q.vis && q.l < r.right && q.r > r.left && (Math.abs(q.t - r.bottom) <= 5 || Math.abs(q.b - r.top) <= 5)); if (!near.length) continue;
+          for (const q of near) { let b = q.x; while (b && b !== document.body && !(Math.max(parseFloat(getComputedStyle(b).borderTopLeftRadius), parseFloat(getComputedStyle(b).borderBottomRightRadius)) >= 8 && b.getBoundingClientRect().height > r.height * 1.5)) b = b.parentElement;
+            if (!b || b === document.body || seen.has(q.n)) continue; const k = b.getBoundingClientRect(), gl = q.l - k.left, gr = k.right - q.r; if (Math.min(gl, gr) <= 2.5 && Math.max(gl, gr) >= 8) { seen.add(q.n); one[q.n] = [Math.round(gl), Math.round(gr)]; } }
+          e.dataset.uilRow = out.length; out.push(e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList[0] ? '.' + e.classList[0] : '')); }
+        return { out, one }; })()`);
+      const nm = st ? `стан ${i}` : 'початковий';
+      for (const [n, [l, r]] of Object.entries(rows.one)) res.push({ lvl: '⚠', kind: 'лінія до краю', where: n, state: nm, msg: `лінія між рядками має поле лише з одного боку картки (${l} px ⟂ ${r} px) — однакові поля з обох боків` });
+      for (let j = 0; j < rows.out.length; j++) { const el = p.locator(`[data-uil-row="${j}"]`); tr(`стан ${i}: лінія біля ${rows.out[j]}`);
+        let nodeId; try { ({ nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-uil-row="${j}"]` })); } catch { continue; } if (!nodeId) continue;
+        try { await el.evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' })); const was = await el.evaluate(new Function('e', `return ${SKIN}(e).map(x => x.sig)`));
+          await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] }); await el.evaluate(e => e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }))); await settle(400);
+          const now = await el.evaluate(new Function('e', `return { skin: ${SKIN}(e), lines: ${LINES}(e).filter(q => q.vis).map(({ x, ...q }) => q) }`));
+          await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }); await el.evaluate(e => e.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch', isPrimary: true }))); await settle(350);
+          const hit = []; now.skin.forEach((h, z) => { if (h.sig && h.sig !== was[z] && h.b) for (const q of now.lines) if (q.l < h.r && q.r > h.l && Math.max(q.t - h.b, h.t - q.b) <= 1.5) hit.push({ q, bad: h.rad >= 6 || Math.abs((q.l - h.l) - (h.r - q.r)) > 3 }); });
+          if (hit.length) { const bad = hit.some(x => x.bad); res.push({ lvl: bad ? '✗' : '⚠', kind: 'лінія в підсвітці', where: rows.out[j], state: nm, msg: `палець на рядку: видима лінія (${[...new Set(hit.map(x => x.q.n))].join(', ')}) торкається підсвітки${bad ? ' і ламається об її край' : ''} — на час натискання гаси лінії над і під рядком (:has()) або дай підсвітці поле ≥ 3 px` }); }
+        } catch { try { await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }); } catch {} } }
+    }
     // 35. наведення (пропуск Konst AE S96, 20.10.2026 з ПК: «рядок під курсором ледь помітний… кнопки не мають ховера взагалі») — лише ПК (ширина ≥ 1024: миша).
     //     :hover примусово (CSS.forcePseudoState, як :active вище); вигляд = тло · межа · тінь · колір · підкреслення · обведення. Не змінився → ⚠ «без наведення»;
     //     змінилось лише тло, і нове до старого < 1,12:1 (на тлі батька) → ⚠ «ледь видно». Поріг — замір AE: #FFFEF6 на білому 1,01 (Konst: «ледь помітно»), #EFEEE8 — 1,16 (видно).
@@ -885,6 +934,10 @@ if (a[0] === 'selftest') {
     const [pm, pn] = await Promise.all([R(box(true), 'topmodal'), R(box(false), 'topnone')]);
     const m = pm.some(x => x.kind === 'вилазить'), n = pn.some(x => x.kind === 'вилазить');
     return [(!m && n ? '✓' : '✗') + ` вікно верхнього шару за межами вікна-предка → тиша; не у верхньому шарі → «вилазить» (${m} · ${n})`, !(!m && n)]; });
+  T.push(async () => { // №50 (Світло S10): лінії гаснуть з обох боків → тиша; гасне лише верхня → ✗ (зуби: саме так було в чернетці 0.1.107); підсвітка з полем 4 px → тиша
+    const h = c => `<style>.lr{height:auto;padding:0;border-radius:17px;overflow:hidden}.lr button{display:block;width:100%;min-height:52px;border:0;background:none;color:inherit;font-size:16px;text-align:left;padding:0 14px}.lr div+div::before{content:"";display:block;height:1px;margin-left:14px;background:#99a}.lr button:active{transform:none;background:#cda}${c}</style><div class="card lr"><div><button>Місто</button></div><div><button>Вулиця</button></div><div><button>Будинок</button></div></div>`, K = r => r.filter(x => /^лінія/.test(x.kind)).length;
+    const [f, o, g] = (await Promise.all([R(h('.lr div+div::before{margin-inline:14px}.lr div:has(>button:active)::before,.lr div:has(>button:active)+div::before{opacity:0}'), 'lnfix'), R(h('.lr div+div::before{margin-inline:14px}.lr div:has(>button:active)::before{opacity:0}'), 'lnhalf'), R(h('.lr div+div::before{margin-inline:14px}.lr button{border:4px solid transparent;border-radius:17px;background-clip:padding-box}.lr button:active{background:#cda padding-box}'), 'lngap')])).map(K);
+    return [(!f && o && !g ? '✓' : '✗') + ` лінія ⟂ підсвітка: гаснуть обидві → тиша, лише верхня → ✗, поле 4 px → тиша (${f} · ${o} · ${g})`, !(!f && o && !g)]; });
   T.push(async () => { // AE S101: та сама підказка, але схована до місця (visibility:hidden, доки «toggle» не поставив) → «підказка стрибає» мовчить (зуби в обидва боки)
     const jf = (await R(`<style>.tp{position:fixed;inset:auto;margin:0;padding:8px;border:1px solid #888;background:#fff}.tp:popover-open:not([data-placed]){visibility:hidden}</style><div class=card><button popovertarget=tp1 style="min-height:44px;min-width:120px;margin-left:200px">i</button><div popover id=tp1 class=tp>Пояснення</div></div><script>document.addEventListener('toggle',e=>{const t=e.target;if(e.newState!=='open'){t.removeAttribute('data-placed');return}const r=document.querySelector('[popovertarget=tp1]').getBoundingClientRect();t.style.left=r.left+'px';t.style.top=(r.bottom+6)+'px';t.setAttribute('data-placed','')},true)</script>`, 'popfixed')).some(x => x.kind === 'підказка стрибає');
     return [(!jf ? '✓' : '✗') + ` підказка, схована до місця → «підказка стрибає» мовчить (${jf})`, jf]; });
