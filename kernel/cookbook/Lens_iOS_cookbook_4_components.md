@@ -1431,7 +1431,7 @@ function linFresh(r){delete r.dataset.now;r.classList.add('is-fresh');setTimeout
 .tst-x{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--tst-mark)!important}
 .tst button:focus-visible{outline:2px solid var(--tst-mark);outline-offset:-3px}
 .tst-cross{position:relative;z-index:1;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;transition:transform .26s cubic-bezier(.34,1.4,.64,1)}
-.tst-x:active .tst-cross{transform:rotate(45deg) scale(.86);transition-duration:.09s}
+.tst-x:active .tst-cross{transform:rotate(90deg) scale(.86);transition-duration:.09s} /* 90, не 45: на 45° хрестик під пальцем читається як «плюс» (Світло УЗ, 27.12.2026) */
 /* відлік: типово «Ямка»; data-x = ring · melt · panes. Помилка чекає людину — відліку нема */
 .tst-clock{position:absolute;inset:0;pointer-events:none}.tst-clock>*{display:none}
 .tst:not([data-x]) .tst-pit{display:block;position:absolute;inset:5px;border-radius:50%;overflow:hidden;clip-path:circle(50%);background:var(--tst-pit)}
