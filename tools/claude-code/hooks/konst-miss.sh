@@ -157,6 +157,7 @@ WORDS = [   # слово Konst → прилад, про який агент му
      "→ update_trigger model haiku → звіт рядком «пінг HH:MM → вікно до HH:MM»."),
 ]
 ICON_UI = re.compile(r"\s+(?:\S+\s+)?(таб\w*|чіп\w*|пункт\w*|острів\w*|кнопк\w*|меню|панел\w*|капсул\w*|лінз\w*)", re.I)   # значок + (≤ 1 слово) + елемент інтерфейсу
+ICON_HOW = re.compile(r"(як (?:в|у)станов\w*|(?:інструкц|підказк|крок)\w*)\s+(?:\S+\s+){0,3}$", re.I)   # «інструкція, як встановити іконку» — про встановлення PWA, не про вигляд іконки (хибне, Світло УЗ S14, 27.12.2026)
 ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|apple-touch|фавікон|favicon|\bapp\b", re.I)
 
 def word(d):
@@ -167,6 +168,7 @@ def word(d):
     for key, rx, msg in WORDS:
         if not rx.search(p): continue
         if key == 'icon' and not ICON_APP.search(p) and all(ICON_UI.match(p[m.end():]) for m in rx.finditer(p)): continue   # «значки табів» — елемент інтерфейсу, не іконка застосунку (хибне EquipLens S63)
+        if key == 'icon' and all(ICON_HOW.search(p[:m.start()]) for m in rx.finditer(p)): continue
         mk = os.path.join(md, f'lens-kmword-{sid}-{key}')
         if key != 'warm' and os.path.exists(mk) and os.environ.get('KM_INJECT') != 'word': continue   # «прогрій» — повторна команда (раз на вікно 5 год), не раз на сесію (аудит 10.12 №7)
         open(mk, 'w').close(); out.append(msg)
@@ -260,6 +262,8 @@ def selftest():
           ('слово: «значок застосунку з табами» → нагадування (є слово застосунку)', {'session_id': 'w5', 'prompt': 'значок застосунку як у табів'}, True),
           ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False),
           ('слово: звіт субагента в <system-reminder id=…> з «ICON-1» → тиша (хибне Світло УЗ S4)', {'session_id': 'w6c', 'prompt': '<system-reminder>\n<tools-used>Grep</tools-used>\n</system-reminder>\n<system-reminder id="a6">\nAnother Claude session sent a message while you were working:\n<agent-message from="a1">ICON-1: незрозуміло, чого бракує</agent-message>\n</system-reminder id="a6">'}, False),
+          ('слово: «косяк з інструкцією як встановити іконку» → тиша', {'session_id': 'w7a', 'prompt': 'косяк с інструкцією як встановити іконку для android / chrome'}, False),
+          ('слово: інструкція встановлення і вигляд іконки разом → нагадування', {'session_id': 'w7b', 'prompt': 'інструкція як встановити іконку добра, а сама іконка темна'}, True),
           ('слово: службова вставка, а тоді слово Konst з «ICON-1» → нагадування', {'session_id': 'w6d', 'prompt': '<system-reminder>\nдата\n</system-reminder>\nподивись, що з іконкою ICON-1'}, True),
           ('слово: сповіщення з шапкою «[SYSTEM NOTIFICATION» і «незрозуміло» в команді → тиша (хибне QR CC-28)', {'session_id': 'w6b', 'prompt': '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event\n<task-notification>\n<summary>grep незрозуміло</summary>'}, False)]
     wc += [('прогрів: «прогрій на 6» → нагадування про правило', {'session_id': 'w7', 'prompt': 'прогрій на 6'}, True),
