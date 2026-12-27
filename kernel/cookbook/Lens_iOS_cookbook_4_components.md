@@ -1257,3 +1257,116 @@ nav.onclick = e => { pin = id; mark(pin); target.scrollIntoView({block:'start'})
 **Перевірка.** `QR-Lens:admin/smoke.mjs` (режими, план, години, день, каталог; зуби `planmode`, `plandup`, `testshow`, `autooff`) · `QR-Lens:tools/qr_push_ui_test.mjs` (табло, чужа рамка — тиша). **Світ (пошук 22.12.2026):** пробна відправка на один пристрій з редактора — стандарт (docs.customer.io «Send test»); лічильник довжини рахувати **після** підстановки змінних (braze.com «Push best practices»). **Анти:** прев'ю-копія замість справжнього застосунку · один список підписок на тест і команду · автоматика поза каталогом · «Надіслати» без числа отримувачів.
 
 **Іспит рецепту:** 22.12.2026 — разом з `A134`, підсумок там.
+
+## A141. Рядки в картці й списку: між ними розріз, рядок під пальцем западає ✅ iPhone (Світло УЗ 0.1.108–0.1.110; Konst 27.12.2026: «розрізи виглядають класно, як на світлій, так і на темній. Втоплення працює класно»)
+
+**Тригер.** У картці кілька рядків один під одним (налаштування, адреса, меню, список записів), між ними лінії, і рядок можна натиснути. Або: «підсвітка ламається об лінію», «лінія впирається в край», «забагато рисок».
+
+**Навіщо.** Розріз каже «це різні рядки», підсвітка — «ось цей, під пальцем». Вони не сперечаються, бо мають кожен своє місце: підсвітка відступає від межі рядка на 4 px і розрізу не торкається. Тому розріз **стоїть завжди**. Гасити лінії під дотиком пробували (0.1.107) — не брати: лінія гасне 180 мс, а короткий дотик триває ≈ 80, тож вона не зникає, а блимає (Konst 27.12: «при короткому тапі вони не зникають взагалі, а просто блимають»).
+
+**Коли не треба.** Рядок лише показує й нічого не робить → натиску нема, западати нічому; «поточний / вибраний» там — вага тексту чи знак, **не плашка** (`A93`: стан ≠ кнопка; Konst того ж дня відкинув теплу плашку на рядку «зараз»: «наче ти створив картку… ніби можна натиснути»). Рядків понад 7 — спершу питання, чи це не таблиця (`ui_lint` №29).
+
+**Звірено з рецептами:** `A65` / `A51` — звідки мова «втоплене» (тут вона в розрізі й на мить дотику) · `A66.1` — у темній обране тримає тон, не тінь · `A67` — сам відгук на натиск і JS-клас, бо `:active` на iOS гасне пізно · `A93` — стан ≠ кнопка · `A108` — розділювач між двома діями в ряд (вертикальний), тут — між рядками. Про лінії між рядками рецепта не було (шукав: розділювач, дивайдер, divider, separator, hairline, шеврон).
+
+### A141.1 · Чим розділити рядки — вибір
+
+| вигляд | клас у каркасі | бери, коли | не бери, коли |
+|---|---|---|---|
+| **Розріз** — 2 px: темний верх, світлий низ, кінці тануть на 9 % | типово | картка має товщину (скло, тінь, западина): поверхня ніби надрізана | пласка картка без тіні — розріз читається як брудна лінія |
+| **Лінія** — волосина 1 px з полями з обох боків | `flat` | пласка картка без глибини | поруч є втоплене чи підняте: лінія випадає з мови матеріалу |
+| **Проміжок** — рядки окремими плитками, лінії нема й у спокої | не тут | рядки незалежні: різні дії, їх можна міняти місцями | рядки — частини одного цілого (місто → вулиця → будинок): розпадеться зв'язок |
+| **Нічого** — лише відступ | прибери `li+li::before` | рядки однорядкові й короткі, відступ ≥ 12 px | у рядка два поверхи тексту: межі зливаються |
+
+Світ (пошук 26.12.2026): Material — розділювачі ощадно, для груп, не для кожного рядка; альтернатива — повітря (m1.material.io/components/dividers); сусідні лінії гасять через `:has()` (Smashing Magazine, 2023); «сегментований» список Material 3 — без ліній, з проміжками.
+
+### A141.2 · Каркас — готовий, у продукті міняються лише змінні
+
+```html
+<style>
+:root{color-scheme:light dark;--lin-ink:#1b231d;--lin-sub:#56645a;--lin-accent:#41740c;
+ --lin-card:#f7f9f1;--lin-edge:#4a624a38;
+ --lin-line:#4a624a2e;--lin-dark:#2a443042;--lin-light:#fffffff2;
+ --lin-sunk:linear-gradient(180deg,#d3dfc0,#e3ecd4);--lin-sunk-shade:inset 0 2px 4px #2a443038}
+@media(prefers-color-scheme:dark){:root{--lin-ink:#eef5ea;--lin-sub:#a9bcae;--lin-accent:#c9ea78;
+ --lin-card:#16291f;--lin-edge:#cfe9d02b;
+ --lin-line:#dff3da24;--lin-dark:#020809a6;--lin-light:#e6ffe326;
+ --lin-sunk:linear-gradient(180deg,#26382c,#3a5038);--lin-sunk-shade:inset 0 2px 5px #020809b8}}
+.lin{--gap:4px;--r:18px;--side:14px;list-style:none;margin:0;padding:0;border:1px solid var(--lin-edge);border-radius:var(--r);background:var(--lin-card);overflow:hidden}
+/* розріз — власність нижнього рядка; поля з обох боків однакові; стоїть завжди, переходів не має */
+.lin>li+li::before{content:"";display:block;height:2px;margin-inline:var(--side);background:linear-gradient(var(--lin-dark) 50%,var(--lin-light) 50%);-webkit-mask:linear-gradient(90deg,#0000,#000 9% 91%,#0000);mask:linear-gradient(90deg,#0000,#000 9% 91%,#0000)}
+.lin.flat>li+li::before{height:1px;background:var(--lin-line);-webkit-mask:none;mask:none}
+.lin-row{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:10px;box-sizing:border-box;width:100%;min-height:56px;margin:0;padding:8px var(--side);border:0;background:none;color:var(--lin-ink);font:650 17px/1.25 system-ui,sans-serif;text-align:start;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.lin-row small{display:block;color:var(--lin-sub);font-size:13px;font-weight:600}
+/* западає підкладка, не кнопка: текст стоїть, кут підкладки = кут картки − поле − рамка */
+.lin-row::before{content:"";position:absolute;z-index:-1;inset:var(--gap);border-radius:calc(var(--r) - var(--gap) - 1px);background:var(--lin-sunk);box-shadow:var(--lin-sunk-shade);opacity:0;pointer-events:none;transition:opacity .22s ease}
+.lin-row:is(.is-pressed,[data-now])::before{opacity:1;transition:opacity .06s ease}
+/* список, який гортають: чекаємо 50 мс — палець, що лише почав гортати, рядка не засвічує */
+.lin.scrolls .lin-row.is-pressed::before,.lin.scrolls .lin-row.is-pressed::after{transition-delay:.05s}
+/* щойно змінений рядок: 0,4 с стоїть, 0,7 с тане */
+.lin-row.is-fresh::before{animation:lin-fresh 1.1s ease-out}@keyframes lin-fresh{0%,36%{opacity:1}}
+.lin-row::after{content:"";flex:none;width:20px;height:20px;background:var(--lin-accent);-webkit-mask:var(--chev) 50%/contain no-repeat;mask:var(--chev) 50%/contain no-repeat;transition:transform .22s cubic-bezier(.3,.75,.25,1);
+ --chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 6.6c1.9 1.6 3.4 3.1 4.6 4.7.4.5.4 1 0 1.5-1.2 1.6-2.7 3.1-4.6 4.7'/%3E%3C/svg%3E")}
+.lin-row:is(.is-pressed,[data-now])::after{transform:translateX(3px)}
+.lin-row:focus-visible{outline:2px solid var(--lin-accent);outline-offset:-5px;border-radius:var(--r)}
+@media(prefers-reduced-motion:reduce){.lin-row::before,.lin-row::after{transition-duration:0s!important;animation-timing-function:step-end!important}}
+@media(forced-colors:active){.lin>li+li::before{background:CanvasText}.lin-row::after{background:ButtonText}}
+</style>
+<ul class="lin">
+ <li><button type="button" class="lin-row"><span><small>Місто</small>Вигадане</span></button></li>
+ <li><button type="button" class="lin-row"><span><small>Вулиця</small>Зоряна</span></button></li>
+ <li><button type="button" class="lin-row"><span><small>Будинок</small>12</span></button></li>
+</ul>
+<script>
+// натиском керує лише клас: :active на iPhone тримається й тоді, коли палець уже гортає (WebKit 221366)
+let row=null;const off=()=>{row?.classList.remove('is-pressed');row=null};
+document.addEventListener('pointerdown',e=>{off();row=e.target.closest?.('.lin-row');row?.classList.add('is-pressed')});
+for(const t of ['pointerup','pointercancel','blur'])addEventListener(t,off);
+let x=0,y=0;document.addEventListener('pointerdown',e=>{x=e.clientX;y=e.clientY});
+document.addEventListener('pointermove',e=>{if(row&&Math.hypot(e.clientX-x,e.clientY-y)>10)off()});
+// вибір веде далі: рядок лишається втопленим, доки екран не піде; перехід скасовано — delete рядок.dataset.now
+function linNow(r){r.dataset.now=''}
+// повернулись зі зміною: рядок показує себе й тане
+function linFresh(r){delete r.dataset.now;r.classList.add('is-fresh');setTimeout(()=>r.classList.remove('is-fresh'),1100)}
+</script>
+```
+
+### A141.3 · Порт у продукт — покроково
+
+1. **Матеріал — з продукту, не звідси.** `--lin-card`, `--lin-edge` — твоя картка; `--lin-sunk` — твій «well» (`A65`) з відтінком акценту; `--lin-accent` — твій. Темна тема — свої числа: там рядок **світлішає тоном**, тінь лише допомагає (`A66.1`).
+2. **Відгук продукту вже є** (`A67`, свій клас натиску) — не додавай другого: заміни `.is-pressed` своїм класом усюди, а з `<script>` лиши тільки `linNow` і `linFresh`. `:active` у стилі не дописуй: він живе сам по собі й не гасне, коли палець поїхав гортати. Рядок має свій `scale` чи `translate` на натиск — прибери: западає підкладка, а кнопка стоїть.
+3. **Між рядками є ще вузли** (`<label>`, схований `<select>`, повідомлення) — `+li` до наступного рядка не дістане. Перевір очима саме **нижню** лінію: верхня стоїть і так. Ліки — загорнути рядок з його вузлами в один елемент або взяти сусіда через один: `.picker~.picker::before`.
+   **`::before` рядка вже зайнятий** (підсвіткою, позначкою) або рядок — `<label>` з перемикачем — розріз малюй тлом рядка, без псевдоелемента (так у «Сповіщеннях» 0.1.110):
+   `background:linear-gradient(90deg,#0000,var(--lin-dark) 9% 91%,#0000) 50% 0/calc(100% - 22px) 1px no-repeat,linear-gradient(90deg,#0000,var(--lin-light) 9% 91%,#0000) 50% 1px/calc(100% - 22px) 1px no-repeat`. Тоді стан рядка міняй лише `background-color`: коротке `background` зітре розріз, і він блимне. Підкладці такого рядка — `inset:6px 4px 4px`: розріз займає в ньому перші 2 px.
+4. **Лінія зараз — `border-bottom` чи `border-top` рядка** — перенеси в `li+li::before`: рамка ходить від краю до краю, а розрізу треба поля й танучі кінці.
+5. **Рядок міняється, коли з нього повернулись** (вибрали нову вулицю): `linFresh(рядок)` — та сама підкладка ще 0,4 с і згасання 0,7 с; людина бачить, що саме змінилось.
+6. **Список, що гортається** (вулиці, міста) — клас `scrolls`: пауза 50 мс. Вибір, що веде далі, лишає рядок втопленим — `linNow(рядок)` першим у твоєму `click`, доки екран не піде: між відпусканням і вибором нема проблиску, і навіть дотик на 70 мс устигає проявитись. Не перейшли (нема мережі, скасували) — `delete рядок.dataset.now`.
+   ⚠ Перемикач `<input type="checkbox" switch>` у списку, що гортається: палець, який почав рух на ньому, на iPhone не гортає, а перемикає (bugs.webkit.org 321591, 12.08.2026) — бери звичайний `checkbox` зі своїм виглядом.
+7. **Обране в довгому списку** — першим рядком, один раз, під ним той самий розріз; решта — у звичному порядку. У пошуку порядку не міняй (Konst 27.12: «відкриваєш вікно, то не видно, що вибрано, треба гортати»). Обране в спокої — вага тексту й галочка, не плашка.
+
+**Відгук за часом** (замір `svitlo-uz:tools/shots/address-steps.mjs`, рушій Chromium):
+
+| жест | що бачить око | числа |
+|---|---|---|
+| короткий дотик ≈ 70 мс | рядок устиг западти й так і лишився до переходу | поява 60 мс (у списку + 50 мс паузи), пік 0,91 |
+| довгий дотик | западає й тримається, відвів палець — тане | 1,00 весь час, згасання 220 мс |
+| повів гортати | рядок не засвітився | 0,00: рух понад 10 px скасовує раніше, ніж мине пауза |
+
+### A141.4 · Складності, що коштували раундів
+
+- **Лінія, що гасне під пальцем, блимає** — дотик коротший за згасання. Рух, довший за жест, не дограє: або він коротший за 80 мс, або його нема.
+- **Підсвітка миттєвим `background`** — у списку спалахує на кожному гортанні й гасне ривком; градієнт не вміє переходу. Ліки — підкладка `::before` з `opacity`.
+- **`::before` потрібен і розрізу, і підкладці** (розріз під обраним рядком) — розріз віддай `span` усередині: `[aria-current]>span::before`.
+- **Поле лише ліворуч** (як у системних списках iOS): коли праворуч лінія впирається в край картки, а підсвітка заокруглена, — «переламано». Поля однакові.
+- **Світла нитка по краю втопленого**: `border` лишається поза `inset`-тінню → у втопленого `border:0`, поле дає `inset` підкладки.
+- **Обвід `0 0 0 1px` «щоб було видно»** — кант; глибину дають тон і тінь (Konst, раунд 33: «без кантів»).
+- **Сірий прямокутник поверх твого западання** — системна підсвітка дотику; вимкни її на `:root` (`A24`), інакше відгуків два.
+- **`:active` на iOS тримається після дотику й вмикається посеред гортання** — тому в каркасі його нема: клас, `pointercancel` і поріг 10 px.
+- **Рядок без `type="button"`** усередині форми надсилає її на дотик.
+
+**Перевірка.** `node tools/claude-code/ui_lint.mjs <сторінка> --state "…"` — №50: «лінія в підсвітці» ✗ (видима лінія за ≤ 1,5 px від підсвітки) і «лінія до краю» ⚠ (поле лише з одного боку); натискає кожен рядок сам, в обох темах; на розрізі з відступом 4 px чисто. Збірка рецепта — `python3 tools/claude-code/cookbook_build.py run A141` (тест — `kernel/cookbook/build/A141.mjs`). Очима: середній рядок (дві лінії), перший (кут картки), останній. Пристрій: палець поклав і повів гортати — рядок мусить відпустити.
+
+**Анти:** підсвітка від краю до краю з прямими лініями поруч · плашка на рядку, що нічого не робить · лінії й проміжки в одній картці разом · шеврон у колі на кожному рядку («надто гучні», Konst 26.12): тиха дужка, а на дотик вона подається вперед на 3 px.
+
+**Готовий код:** каркас вище — він і є кодом (`A141.2`); жива реалізація — `svitlo-uz:site/public/releases/0.1.110/style.css` (`.address-card`), `svitlo-uz:site/public/releases/0.1.110/address-steps.css` (`.step-rows`) і `svitlo-uz:site/public/releases/0.1.110/push-window.css` (`.nw-set`, розріз тлом), код лише зразок.
+
+**Іспит рецепту:** 27.12.2026 — збірка дослівно з тексту: 13 вад із 13 спіймано; аудит Sol (gpt-6.2-sol · medium) — `reviews/xreview/2026-12-27_аудит-рецепта-a141-і-нової-редакції-a24.md`, 11 зауважень, прийнято 10 · частково 1, усі внесено. Не заміряно: пауза й утримання на самому iPhone — у продукті вони зі своїм класом, каркас з `linNow` на телефоні ще не був.
