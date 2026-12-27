@@ -180,44 +180,50 @@ iOS НЕ підтримує `screen.orientation.lock()` (native-only; caniuse `m
 ```css
 *,*::before,*::after{ box-sizing:border-box; margin:0; padding:0; }
 html{ -webkit-text-size-adjust:100%; background:var(--bg); }     /* double-tap autofit / overscroll колір */
-html,body{ height:100%; overflow:hidden; overscroll-behavior:none; }   /* pull-to-refresh + scroll chain */
-html{ overscroll-behavior-y:none; }                                /* pull-to-refresh і «гумка» кореня */
+html{ overscroll-behavior-y:none; }                                /* «гумка» кореня і pull-to-refresh: на старих iOS бувало мимо (WebKit 275947, 28.06.2024) — судить телефон */
 a,button,summary,label,[role=button]{ touch-action:manipulation; } /* double-tap zoom — лише на елементах дії, не на html */
 body{ -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }  /* long-press menu */
-input,select,textarea{ font-size:16px !important; }              /* anti auto-zoom при focus */
-input,textarea{ -webkit-user-select:text; -webkit-touch-callout:default; }
-:root{ -webkit-tap-highlight-color:transparent; }                /* сірий спалах; успадковується. Лише коли КОЖНА кнопка, посилання й summary мають свій відгук */
-button{ font-family:inherit; border:none; cursor:pointer; background:none; color:inherit; }  /* ❗ background:none ОБОВ'ЯЗКОВО */
+:is(input,textarea,[contenteditable],.copyable),:is([contenteditable],.copyable) *{ -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; }  /* .copyable — те, що люди копіюють: номер, адреса, код */
+input,select,textarea{ font-size:max(16px,1em); }                /* anti auto-zoom при focus: не менше 16, більше поле не зменшуємо */
+button{ font-family:inherit; border:none; cursor:pointer; background:none; color:inherit; }  /* ❗ background:none — коли всі кнопки твої; лишаєш десь системну — на свій клас, не на button */
 button:disabled{ touch-action:none; }   /* без pointer-events:none — дотик пройшов би на елемент під кнопкою (MDN pointer-events) */
-.scroll-a{ -webkit-overflow-scrolling:touch; }
 ```
+
+**Лише коли скрол живе у власному контейнері (`#app`):** `html,body{height:100%;overflow:hidden;overscroll-behavior:none}`. Документ, що скролиться сам (сторінка-список), цього не бере — інакше стоїть намертво.
+**Лише коли кожна кнопка, посилання й `summary` мають свій видимий відгук в обох темах:** `:root{-webkit-tap-highlight-color:transparent}` (успадковується). Доти — на самому елементі чи заголовку, що спалахує.
+**Не треба:** `-webkit-overflow-scrolling:touch` — з iOS 13 інерція є сама (webkit.org/blog/9674, 20.12.2019), а властивість ще й створює зайвий шар накладання.
 
 display-only елементи з inline `<em>` → `pointer-events:none` (double-tap autofit).
 
-**Поправка 26.11.2026 (світ ⟂ рецепт).** `touch-action:manipulation` / `pan-x pan-y` на `html`/`body` ламає поведінку полів вводу в iOS (github.com/coder/cmux/pull/372) — лише на елементах дії. `html,body{height:100%;overflow:hidden}` — лише коли скрол живе у власному контейнері (`#app`); документ, що скролиться сам (сторінка-список), його не бере. **Прибрав підсвічування — дай своє натискання:** `:active` з фоном, видимим в обох темах (`var(--line)` або аналог), інакше тап «німий». *Прецедент:* сторінка маршруту EquipLens S47 — без правила на темній темі сіре підсвічування iOS лише гасило текст: «блимає, ніби рендериться» (Konst 26.11).
+**Поправка 26.11.2026 (світ ⟂ рецепт).** `touch-action:manipulation` / `pan-x pan-y` на `html`/`body` ламає поведінку полів вводу в iOS (github.com/coder/cmux/pull/372) — лише на елементах дії. **Прибрав підсвічування — дай своє натискання:** `:active` з фоном, видимим в обох темах (`var(--line)` або аналог), інакше тап «німий». *Прецедент:* сторінка маршруту EquipLens S47 — без правила на темній темі сіре підсвічування iOS лише гасило текст: «блимає, ніби рендериться» (Konst 26.11).
 
-**Фон під сторінкою, що росте (26.11.2026).** iOS не знає `background-attachment:fixed` — рахує як `scroll` (WebKit bug 196327 · 275247): аврора на `html` тягнеться за висотою документа, і коли розкривається акордеон, фон у вікні «світлішає». Ліки — окремий шар `body::before{position:fixed;inset:0;z-index:-1}` з фоном; `backdrop-filter` — не на блоках, що змінюють висоту (iOS перемальовує розмиття, ще одне «блимання»). *Прецедент:* сторінка маршруту EquipLens S47 (Konst 26.11: «задній фон блимає при відкритті акордеону… стає світлішим»); вирок — iPhone.
+**Фон під сторінкою, що росте (26.11.2026).** iOS не знає `background-attachment:fixed` — рахує як `scroll` (WebKit bug 196327 · 275247): аврора на `html` тягнеться за висотою документа, і коли розкривається акордеон, фон у вікні «світлішає». Ліки — окремий шар `body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--aurora)}`, базовий колір — на `html`, а `body` прозорий (непрозорий сховає шар); `backdrop-filter` — не на блоках, що змінюють висоту (iOS перемальовує розмиття, ще одне «блимання»). *Прецедент:* сторінка маршруту EquipLens S47 (Konst 26.11: «задній фон блимає при відкритті акордеону… стає світлішим»); вирок — iPhone.
 
-**Слово в полі залите чужим кольором (27.12.2026) — спершу з'ясуй, що саме залито.** Обидві заливки беруть колір курсора (`caret-color`), тож на око однакові:
+**Слово в полі залите чужим кольором (27.12.2026) — спершу з'ясуй, що саме залито.** Обидві беруть колір курсора (`caret-color`), тож на око схожі — розрізняй за ознаками, не за кольором:
 
 | ознака на знімку | що це | ліки |
 |---|---|---|
 | курсор стоїть у кінці слова, над клавіатурою підсвічено пропозицію | найімовірніше **мітка автозаміни**. Доводить пробіл: натисни його — набране **замінилось** (дописалось продовження — то інше, підказка, і ліки інші) | `autocorrect="off"` там, де важать точні літери: код, назва, прізвище, пошук за довідником (`spellcheck="false"` її **не** вимикає). Пошук звичайною мовою й довгий текст — лишити. Android: підказки клавіатури це може не прибрати — перевір окремо |
-| маркери-краплі по краях, меню «Скопіювати», курсора нема | **виділення** | колір на час виділення — нижче |
+| маркери-краплі по краях, системне меню копіювання, курсора нема | **виділення** | колір на час виділення — нижче |
 
-Замір двох знімків (iPhone, iOS 18, PWA): `#43700b` дав `rgb(193,208,173)` і `rgb(201,213,184)`, тобто 21–24 % поверх поля — обидва рази це була мітка автозаміни, хоч спершу її прийняли за виділення й лікували не те (`svitlo-uz` 0.1.109 → 0.1.110). Світ (27.12.2026): bugs.webkit.org/show_bug.cgi?id=236588 — підсвітка кандидата автозаміни; перемикач `autocorrect` — Apple «Designing Forms». Чи зникла мітка на iPhone — 🧪.
+Замір двох знімків (iPhone, iOS 18, PWA): `#43700b` дав `rgb(193,208,173)` і `rgb(201,213,184)`, тобто ≈ 21–24 % поверх поля (оцінка: незалитого поля поруч не міряли) — обидва рази це була мітка автозаміни, хоч спершу її прийняли за виділення й лікували не те (`svitlo-uz` 0.1.109 → 0.1.110). Світ (27.12.2026): bugs.webkit.org/show_bug.cgi?id=236588 — підсвітка кандидата автозаміни; перемикач `autocorrect` — Apple «Designing Forms». Чи зникла мітка на iPhone — 🧪.
 
 Виділення (🧪 — на iPhone ще не доведено; почни з одного контрастного `caret-color` на тему, перемикання нижче — лише коли його мало): iOS не слухає `::selection` (WebKit bug 273951, 27.12.2026 відкритий) і теж бере `caret-color`. Світлий курсор назавжди — погано видно, де пишеш, тому колір міняємо лише на час виділення; кожна тема — свої числа, решті браузерів — `::selection`:
 ```css
 .find{caret-color:var(--accent)} .find[data-range]{caret-color:var(--range)} .find::selection{background:var(--range-fill);color:var(--ink)}
 ```
 ```js
-document.addEventListener('selectionchange', () => find.toggleAttribute('data-range', document.activeElement === find && find.selectionStart !== find.selectionEnd));
+// find — одне поле тексту, вже в документі; stop() — коли поле прибирають з екрана
+function markRange(find){
+  const stop=new AbortController(), on={signal:stop.signal}, mark=()=>find.toggleAttribute('data-range',document.activeElement===find&&find.selectionStart!==find.selectionEnd);
+  document.addEventListener('selectionchange',mark,on);for(const t of ['focus','input','blur'])find.addEventListener(t,mark,on);
+  return ()=>stop.abort();
+}
 ```
-Слухати саме `document`: у Safari 17 подія приходить лише туди, з 18-ї спливає з поля. Контраст: курсор до поля ≥ 3:1 (тому лайм — лише на час виділення), літери до виділеного ≥ 4,5:1. Без JS — `caret-color:auto`: системний синій, чужий для палітри, але читабельний. **Перевірка на телефоні, обидві теми:** перший фокус · довге натискання · перетягнути маркери · «Вибрати все» · зняти виділення дотиком (курсор мусить повернутись темним) · вставити поверх.
-⚠ Зміну кольору посеред виділення на iPhone ще не перевірено (`svitlo-uz` 0.1.109; discuss.prosemirror.net/t/3024: iOS бере новий колір саме тоді, коли з'являється виділення). **Те саме сімейство — система фарбує сама:** **сірий прямокутник спалахує на заголовку чи порожньому місці** → iPhone вважає натискним усе, що має `tabindex` (заголовок вікна, який дістає фокус для читача екрана) чи обробник `click`; ліки — `-webkit-tap-highlight-color:transparent` на самому заголовку; на `:root` (успадковується) — лише коли прилад звірив, що кожна кнопка, посилання й `summary` мають свій відгук, інакше вони оніміють (`svitlo-uz` 0.1.110: знайшлось 17 місць; суддя — `svitlo-uz:tools/shots/ticks.mjs`, «сіріє під пальцем») · числа, схожі на телефон, стають синіми посиланнями → `<meta name="format-detection" content="telephone=no">` · темний Android затемнює світлу тему → `color-scheme:only light` · інтерфейс виділяється як текст → `user-select:none`, але не на тому, що люди копіюють (номер, адреса, код). Аудит Sol 27.12: `reviews/xreview/2026-12-26_аудит-рецепта-a24-виділений-текст-не-тим-кольоро.md`.
+`--accent`, `--range`, `--range-fill`, `--ink` — свої в кожній темі. Слухати саме `document`: у Safari 17 подія приходить лише туди, з 18-ї спливає з поля. Контраст: курсор до поля ≥ 3:1 (тому лайм — лише на час виділення), літери до виділеного ≥ 4,5:1 — рахуй кожну тему (у Світло УЗ темна мала `#f0f4eb` на `#5f7a35` = 4,36; `#5c7632` дає 4,60). Без JS лишається `--accent`: він теж мусить мати ≥ 3:1 до поля. **Перевірка на телефоні, обидві теми:** перший фокус · довге натискання · перетягнути маркери · «Вибрати все» · зняти виділення дотиком (курсор вертається до свого кольору цієї теми) · виділити відоме слово **знову** і вставити поверх: слово замінилось, а не дописалось.
+⚠ Зміну кольору посеред виділення на iPhone ще не перевірено (`svitlo-uz` 0.1.109; discuss.prosemirror.net/t/3024: iOS бере новий колір саме тоді, коли з'являється виділення). **Те саме сімейство — система фарбує сама:** **сірий прямокутник спалахує на заголовку чи порожньому місці** → iPhone вважає натискним усе, що має обробник `click` (за нашим досвідом — і заголовок вікна з `tabindex`; у документації Apple цього нема, 27.12.2026); ліки — `-webkit-tap-highlight-color:transparent` на самому заголовку; на `:root` (успадковується) — лише коли прилад звірив, що кожна кнопка, посилання й `summary` мають свій відгук, інакше вони оніміють (`svitlo-uz` 0.1.110: знайшлось 17 місць; суддя — `svitlo-uz:tools/shots/ticks.mjs`, «сіріє під пальцем», код лише зразок; звичайних посилань і `[role=button]` без `tabindex` він не бачить — їх очима) · числа, схожі на телефон, стають синіми посиланнями → `<meta name="format-detection" content="telephone=no">` · темний Android затемнює світлу тему → `color-scheme:only light` · інтерфейс виділяється як текст → `user-select:none`, але не на тому, що люди копіюють (номер, адреса, код). Аудити Sol: `reviews/xreview/2026-12-26_аудит-рецепта-a24-виділений-текст-не-тим-кольоро.md` · весь рецепт — `reviews/audit/2026-12-27_a24-аудит-з-підсиленням.md`.
 
-**❗ `button{background:none}` — критичний, не косметика.** Без нього iOS малює системний `ButtonFace` (≈`#e7e7e9`) на будь-якій `<button>` БЕЗ явного `background`. Кнопки з власним фоном (пілюлі, CTA) виглядають ок → баг невидимий, поки не зʼявиться кнопка, що покладається на фон **батька** (напр. `.theme-item` у дропдауні: фон дає `.theme-menu{background:var(--card)}`, сама кнопка прозора). Тоді ButtonFace перекриває тематичний `--card` → панель «сіра/інвертована» лише в одному компоненті. Симптом-якір: семпл пікселя дає `#e7e7e9`, а сусідні картки — правильний `--card`. *(Прецедент: KPI Lens Batch 14.1 — theme dropdown; root-cause знайдено семплом пікселя, не на око.)*
+**❗ Своїй кнопці — явний `background`, хоч би `none`: критично, не косметика.** Без нього iOS малює системний `ButtonFace` (≈`#e7e7e9`) на будь-якій `<button>` БЕЗ явного `background`. Кнопки з власним фоном (пілюлі, CTA) виглядають ок → баг невидимий, поки не зʼявиться кнопка, що покладається на фон **батька** (напр. `.theme-item` у дропдауні: фон дає `.theme-menu{background:var(--card)}`, сама кнопка прозора). Тоді ButtonFace перекриває тематичний `--card` → панель «сіра/інвертована» лише в одному компоненті. Симптом-якір: семпл пікселя дає `#e7e7e9`, а сусідні картки — правильний `--card`. *(Прецедент: KPI Lens Batch 14.1 — theme dropdown; root-cause знайдено семплом пікселя, не на око.)*
 
 ## A25. Pinch-zoom — JS block
 
