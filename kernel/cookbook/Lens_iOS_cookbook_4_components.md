@@ -443,19 +443,9 @@ function makePicker(cfg){ // {root,btn,cur,list,options,allowOther,otherInput,fl
 
 ## A59. Мікро-компоненти: toast / sync-pill / sparkline / confirmAction ✅
 
-### toast (слайд-ап над таб-баром)
+### toast → `A142`
 
-```css
-.toast{position:fixed;left:50%;bottom:calc(var(--nav-h,64px) + 14px);transform:translateX(-50%) translateY(20px);background:var(--text-primary);color:var(--surface-1);padding:11px 18px;border-radius:22px;z-index:400;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-```
-
-```js
-let _tt=null;
-function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(_tt);_tt=setTimeout(()=>t.classList.remove('show'),1900);}
-```
-
-Offset над баром через `--nav-h` (той самий вимір A55/A56); slide-up `.2s` (A57); **`_tt` clearTimeout** — повторний toast не плодить таймери; `pointer-events:none` (не краде тапи).
+Тост — у **`A142`**: каркас, знак, відлік, рух, «Повернути» (зібрано 27.12.2026 зі слів Konst: «об'єднати в один рецепт тостів»). Найпростіший варіант звідси (плашка з текстом, 1,9 с; живе в Drive Lens) — там-таки, A142.1.
 
 ### sync-pill — ідіома «тихо на успіху, гучно на проблемі»
 
@@ -492,7 +482,7 @@ function confirmAction(title,desc,onOk){
 
 **Межа (A108, 10.10.2026):** підтвердження з рядка **всередині шіта** — на місці (контрол стає «↩ | Прибрати»), не другим шітом іншої висоти; `confirmAction` — для дії з екрана без шіта. Один шіт `sh-confirm` під будь-яке видалення (запис/заправка). **cloneNode-reset:** кнопка постійна в DOM, `onOk` щоразу інший → клонувати вузол, щоб скинути попередній listener. Це не guard (A21), а свідомий **reset one-shot handler** на постійній кнопці.
 
-**Анти:** toast без `clearTimeout` (накладання таймерів); sync гучний на synced (шум); прямий `addEventListener` на постійну confirm-кнопку без reset (стек old-handlers). **Зв’язок:** A55/A56 (`--nav-h` для toast), A57 (тривалості), A30 (livePulse), A35 (кольори станів), A21 (listener-стек — confirmAction вирішує reset’ом), wsd 3.9 (sparkline як дозволений RESERVED). *Drive Lens: toast/sync Batch 13–16; confirmAction Batch 10; sparkline RESERVED 16a. Зведено аудитом Round 2.*
+**Анти:** sync гучний на synced (шум); прямий `addEventListener` на постійну confirm-кнопку без reset (стек old-handlers). **Зв’язок:** A142 (тост), A57 (тривалості), A30 (livePulse), A35 (кольори станів), A21 (listener-стек — confirmAction вирішує reset’ом), wsd 3.9 (sparkline як дозволений RESERVED). *Drive Lens: toast/sync Batch 13–16; confirmAction Batch 10; sparkline RESERVED 16a. Зведено аудитом Round 2.*
 
 ## A64. Баланс контрол-ряду між хедером і списком — подвійний зазор ✅
 
@@ -1185,7 +1175,7 @@ nav.onclick = e => { pin = id; mark(pin); target.scrollIntoView({block:'start'})
 1. **Усе в щиті — чернетка.** Жоден перемикач нічого не надсилає. Прев'ю показує чернетку, рядок стану в шапці — те, що в команди **зараз**. Дві правди видно поруч і не плутаються.
 2. **Записує лише смуга внизу** — «Скасувати · <дія словами>». З'являється, коли чернетка відрізняється від записаного, і зникає, коли повернув як було. Напис називає наслідок: «Вимкнути у команди», «Запланувати з 24.12», «Зберегти дату» — не «ОК» і не ✓. Світ: contextual save bar (shopify.dev, 22.12.2026).
 3. **Перші 350 мс смуга не бере дотик:** вона виростає там, де щойно був палець.
-4. **Після запису — тост «Вимкнено · Повернути · ✕»** з кільцем, що тане 8 с. «Повернути» — новий запис попереднього стану, не «скасування запиту». Діє, лише поки на сервері ще той стан, що записала ця дія: хтось зберіг новіше з іншого телефона — тост каже «Уже змінено» й не пише (у QR Lens цього захисту нема — керує одна людина; зауваження Sol, 22.12.2026). Питання «ви впевнені?» нема: дія відворотна (`A108`).
+4. **Після запису — тост «Вимкнено · Повернути · ✕»** з кільцем, що тане 8 с. «Повернути» — новий запис попереднього стану, не «скасування запиту». Діє, лише поки на сервері ще той стан, що записала ця дія: хтось зберіг новіше з іншого телефона — тост каже «Уже змінено» й не пише (у QR Lens цього захисту нема — керує одна людина; зауваження Sol, 22.12.2026). Питання «ви впевнені?» нема: дія відворотна (`A108`). Сам тост — каркас `A142` (`act`, `data-x="ring"`).
 5. **Шапка:** назва й короткий стан · тема однією круглою кнопкою · ✕. Між круглими — 12 px, ціль 44 px. Дії запису в шапці нема, тож промах повз ✕ — лише зміна теми.
 6. **Збій:** стан у шапці не бреше, смуга лишається — можна натиснути ще раз; текст каже, що не змінилось.
 7. **Другорядне керування не займає висоту щита.** Назва набору, кошик, «оновити» потрібні зрідка — рядок відкривається **поверх** списку повторним дотиком по вже обраній плитці й не зсуває нічого під пальцем (Konst 22.12: рядок назви «обмежує мені висоту щита» → +52 px списку, зсув 0 px; прийнято 23.12). Не для дії, яку шукають щоразу: повторний дотик не видно, про нього кажуть один раз.
@@ -1370,3 +1360,227 @@ function linFresh(r){delete r.dataset.now;r.classList.add('is-fresh');setTimeout
 **Готовий код:** каркас вище — він і є кодом (`A141.2`); жива реалізація — `svitlo-uz:site/public/releases/0.1.110/style.css` (`.address-card`), `svitlo-uz:site/public/releases/0.1.110/address-steps.css` (`.step-rows`) і `svitlo-uz:site/public/releases/0.1.110/push-window.css` (`.nw-set`, розріз тлом), код лише зразок.
 
 **Іспит рецепту:** 27.12.2026 — збірка дослівно з тексту: 13 вад із 13 спіймано; аудит Sol (gpt-6.2-sol · medium) — `reviews/xreview/2026-12-27_аудит-рецепта-a141-і-нової-редакції-a24.md`, 11 зауважень, прийнято 10 · частково 1, усі внесено. Не заміряно: пауза й утримання на самому iPhone — у продукті вони зі своїм класом, каркас з `linNow` на телефоні ще не був.
+
+## A142. Тост: повідомлення, що з'являється вогником, показує стан знаком і саме йде ✅ машина · 🧪 iPhone (Світло УЗ 0.1.111; вигляд обрав Konst 27.12.2026, раунд 49; темп і тінь на телефоні ще не прийнято)
+
+**Тригер.** Треба коротко відповісти людині: «скопійовано», «збережено», «немає інтернету», «вимкнено · повернути». Або: «тост вискакує різко», «знак вилітає за край», «незрозуміло, скільки йому лишилось», «огроменна кнопка „Повернути“».
+
+**Навіщо.** Один компонент на всі короткі відповіді застосунку: людина з першого погляду бачить **що сталося** (знак і колір), **скільки є часу** (світло в хрестику спадає) і **що можна зробити** (одна дія). Тут зібрано все про тости: `A59` (найпростіший тост) і `A135` п. 4 (коли потрібне «Повернути») ведуть сюди.
+
+**Коли не треба.** Стан, який триває (нема мережі, стара версія) і має лишатись на очах, — рядок у самому екрані (`A93`) · помилка поля — під полем · рішення «так чи ні» — кнопки на місці (`A108`) · відповідь видно й так (перемикач уже перемкнувся) — мовчи. Світ обережний: Primer радить тостів уникати, бо частина людей їх не встигає прочитати ([primer.style/accessibility/toasts](https://primer.style/accessibility/toasts/), 27.12.2026). Тому правило: **що сказав тост, те має бути видно й без нього**.
+
+**Звірено з рецептами:** `A59` — попередній тост, текст без знака; лишився в A142.1 рядком «короткий» · `A135` — модель «чернетка → запис → Повернути», звідти 8 с і правило «на сервері ще мій запис» · `A108` — підтвердження на місці · `A93` — стан, що триває · `A109` — край прокрутки, тост над ним · `A67` — відгук на натиск: свій клас замість `:active` · `A124` — вікна й підкладка.
+
+### A142.1 · Що обрати
+
+| питання | варіант | бери, коли | не бери, коли |
+|---|---|---|---|
+| матеріал | **«Відтінок»** `data-mat="tint"` — успіх зелений, помилка тепла, новина нейтральна | типово: стан видно боковим зором | у продукті кольори станів уже зайняті іншим змістом |
+| | **«Скло»** `data-mat="glass"` — тіло однакове, стан каже лише знак | тостів багато, екран строкатий | знак дрібний чи без бейджа |
+| хрестик | **«Ямка»** (типово, обрано Konst) — світло у втопленому кружку спадає | хрестик мусить читатись як кнопка | — |
+| | **«Кільце»** `data-x="ring"` — дуга тане довкола | є «Повернути»: межу часу видно найкраще — **з дією каркас вмикає його сам** | поруч уже є кругові індикатори |
+| | **«Тане сам»** `data-x="melt"` — гаснуть риски хрестика | найтихіший екран | час важливий: відлік майже непомітний |
+| | **«Шибки»** `data-x="panes"` — чотири світні плитки гаснуть по черзі | у продукті є мотив плиток, вікон, сітки | строгий робочий інструмент |
+| обсяг | заголовок · заголовок + уточнення · з однією дією · короткий (`brief`, 3,2 с) | «що сталося» — заголовок, «що далі» — уточнення | двох дій у тості нема: це вже вікно |
+
+**Найпростіший тост** (службове «збережено» в маленькому інструменті, без знака, хрестика й відліку) — той самий каркас не потрібен: текст у плашці, `opacity` і зсув 20 px за 0,2 с, `clearTimeout` перед новим таймером, `pointer-events:none`, 1,9 с — і лише для двох-трьох слів: довше не встигнуть прочитати. Так живе Drive Lens (`A59`).
+
+### A142.2 · Каркас — готовий, у продукті міняються змінні й знак
+
+```html
+<style>
+:root{color-scheme:light dark;
+ --tst-ink:#1b2a20;--tst-sub:#43534a;--tst-mark:#3c5a3c;--tst-paper:#f4f8ea;--tst-glint:#fff;--tst-foot:#6b87552b;
+ --tst-body:linear-gradient(158deg,#fffffbe6 0,#f3f8eae0 46%,#dfeccfe4 100%);--tst-good:linear-gradient(158deg,#fbffe4ec,#e6f4b8e6 55%,#d2e996ea);--tst-bad:linear-gradient(158deg,#fff8f2ee,#fbdccfe8 55%,#f4c3b4ea);
+ --tst-near:0 1px 2px #20332133,0 3px 7px -1px #2033212e;
+ --tst-pit:#5b7a3f24;--tst-pit-in:inset 0 1.5px 3px #2f4a2038;--tst-time:#a6cf48;--tst-time-on:.7;
+ --tst-off:#5d6f78;--tst-lit:#ffc65c;--tst-frame:#4d6b52;--tst-ok:#4f7d17;--tst-ok-ink:#fff;--tst-no:#b8412f;--tst-no-ink:#fff;--tst-no-mark:#8c3528;--tst-no-pit:#a4483a24;--tst-pane:#ffc65c}
+@media(prefers-color-scheme:dark){:root{
+ --tst-ink:#eef5ea;--tst-sub:#d6e2d9;--tst-mark:#cfe6cf;--tst-paper:#22342c;--tst-glint:#e9ffe04d;--tst-foot:#02080a66;
+ --tst-body:linear-gradient(152deg,#4a635af0 0,#2b413bea 48%,#1f312eee 100%);--tst-good:linear-gradient(152deg,#4e6739f6,#365032f0 50%,#273f2cf4);--tst-bad:linear-gradient(152deg,#764b45f2,#51342fee 50%,#3b2725f2);
+ --tst-near:0 1px 2px #02080a99,0 3px 7px -2px #02080a80;
+ --tst-pit:#02080a4d;--tst-pit-in:inset 0 1.5px 3px #02080a99;--tst-time:#c6e86f;--tst-time-on:.46;
+ --tst-off:#17262c;--tst-lit:#ffc65c;--tst-frame:#a9c6ac;--tst-ok:#c6e86f;--tst-ok-ink:#22300f;--tst-no:#ff9d86;--tst-no-ink:#3a130b;--tst-no-mark:#ffc4b6;--tst-no-pit:#02080a4d;--tst-pane:#9e7b39}}
+.tst{--r:27px;position:fixed;z-index:60;inset:auto 0 calc(12px + var(--bottom,env(safe-area-inset-bottom,0px)));margin-inline:auto;isolation:isolate;box-sizing:border-box;
+ width:max-content;max-width:min(390px,calc(100% - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+ display:grid;grid-template-columns:34px minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto;align-items:center;column-gap:11px;min-height:54px;padding:5px 5px 5px 12px;border-radius:var(--r);color:var(--tst-ink);font:540 13px/1.3 system-ui,sans-serif}
+.tst>:not(.tst-shade,.tst-skin){grid-row:1}.tst[hidden],.tst [hidden]{display:none}
+.tst[data-place=top]{inset:calc(8px + env(safe-area-inset-top,0px)) 0 auto}
+/* тінь окремо від тіла: тіло відкриває обріз, а він зрізав би й тінь */
+.tst-shade,.tst-skin{position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.tst-shade{z-index:-2;box-shadow:var(--tst-near)}
+/* край без лінії: зверху ловить світло, знизу темнішає */
+.tst-skin{z-index:-1;background:var(--tst-body);box-shadow:inset 0 1.5px 1px -.5px var(--tst-glint),inset 0 -7px 10px -8px var(--tst-foot);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5)}
+.tst[data-mat=tint][data-tone=success] .tst-skin{background:var(--tst-good)}
+.tst[data-mat=tint][data-tone=error] .tst-skin{background:var(--tst-bad)}
+.tst[data-tone=error]{--tst-mark:var(--tst-no-mark);--tst-pit:var(--tst-no-pit)}
+.tst-copy{min-width:0;padding-block:3px;overflow-wrap:anywhere;text-wrap:balance}
+.tst-copy b{display:block;font-size:15px;font-weight:700;line-height:1.25}.tst-copy span{display:block;margin-top:2px;color:var(--tst-sub)}
+/* знак: .l — «світло» знака, скільки б частин не було: горить — вдалося, темне — ні, половина — новина */
+.tst-sign{position:relative;width:34px;height:34px}.tst-sign>svg{display:block;width:34px;height:34px}
+.tst-sign .p{fill:var(--tst-off)}.tst-sign .l{fill:var(--tst-lit)}.tst-sign .f{fill:none;stroke:var(--tst-frame);stroke-width:2}
+.tst[data-tone=error] .tst-sign .l,.tst[data-tone=info] .tst-sign .l:nth-of-type(2n){opacity:0}
+.tst-badge{position:absolute;right:-3px;bottom:-2px;width:17px;height:17px;border-radius:50%;display:none;place-items:center;background:var(--tst-ok);color:var(--tst-ok-ink)}
+.tst-badge svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.tst-badge.no{background:var(--tst-no);color:var(--tst-no-ink)}.tst[data-tone=success] .tst-badge.ok,.tst[data-tone=error] .tst-badge.no{display:grid}
+.tst button{border:0;font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tst-do{min-height:44px;padding:0 14px;border-radius:22px;background:var(--tst-pit);font-size:15px!important;font-weight:700!important;max-width:46vw;overflow-wrap:anywhere}.tst-do:active{filter:brightness(.92)}
+.tst-do[data-left]::after{content:" · " attr(data-left);content:" · " attr(data-left)/"";font-variant-numeric:tabular-nums}
+/* дія разом з уточненням — рядком нижче, інакше тексту лишається 110 px */
+.tst:has(.tst-copy span:not([hidden])) .tst-do{grid-area:2/2/auto/span 2;justify-self:start;max-width:100%;margin-bottom:5px}
+.tst-x{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:none;color:var(--tst-mark)!important}
+.tst button:focus-visible{outline:2px solid var(--tst-mark);outline-offset:-3px}
+.tst-cross{position:relative;z-index:1;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;transition:transform .26s cubic-bezier(.34,1.4,.64,1)}
+.tst-x:active .tst-cross{transform:rotate(45deg) scale(.86);transition-duration:.09s}
+/* відлік: типово «Ямка»; data-x = ring · melt · panes. Помилка чекає людину — відліку нема */
+.tst-clock{position:absolute;inset:0;pointer-events:none}.tst-clock>*{display:none}
+.tst:not([data-x]) .tst-pit{display:block;position:absolute;inset:5px;border-radius:50%;overflow:hidden;clip-path:circle(50%);background:var(--tst-pit)}
+.tst-pit::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:var(--tst-pit-in)}
+.tst-pit i{position:absolute;inset:0;background:linear-gradient(#fff0,var(--tst-time) 7px);opacity:var(--tst-time-on);transform:translateY(100%)}
+.tst[data-x=ring]:not([data-tone=error]) .tst-ring{display:block;width:44px;height:44px;fill:none;stroke:var(--tst-mark);stroke-width:1.9;stroke-linecap:round;stroke-dasharray:1 1}
+.tst-cross .c2{opacity:0}.tst[data-x=melt]:not([data-tone=error]) .tst-cross path{opacity:.34}.tst[data-x=melt]:not([data-tone=error]) .tst-cross .c2{opacity:1;stroke-dasharray:1 1}
+.tst[data-x=panes] .tst-panes{display:grid;grid-template:16px 16px/16px 16px;gap:2px;position:absolute;inset:5px;border-radius:11px;overflow:hidden}.tst-panes i{border-radius:4px;background:var(--tst-pit)}.tst-panes b{display:block;height:100%;border-radius:4px;background:var(--tst-pane);opacity:0}
+.tst-say{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.tst-cross{transition:none}}
+@media(prefers-reduced-transparency:reduce){.tst-skin{background-color:var(--tst-paper)!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(forced-colors:active){.tst{border:1px solid CanvasText;color:CanvasText}.tst-skin{background:Canvas!important;-webkit-backdrop-filter:none;backdrop-filter:none}.tst-copy span,.tst-x{color:CanvasText!important}}
+</style>
+<div class="tst-say" role="status" aria-atomic="true"></div>
+<div class="tst" role="group" aria-label="Повідомлення" data-tone="info" data-mat="tint" hidden>
+ <span class="tst-shade"></span><span class="tst-skin"></span>
+ <span class="tst-sign" aria-hidden="true"><svg viewBox="0 0 36 36"><rect class="p" x="4" y="4" width="28" height="28" rx="7.5"/><path class="l" d="M11.5 4H18v28h-6.5A7.5 7.5 0 0 1 4 24.5v-13A7.5 7.5 0 0 1 11.5 4z"/><path class="l" d="M18 4h6.5a7.5 7.5 0 0 1 7.5 7.5v13a7.5 7.5 0 0 1-7.5 7.5H18z"/><rect class="f" x="4" y="4" width="28" height="28" rx="7.5"/></svg><i class="tst-badge ok"><svg viewBox="0 0 16 16"><path d="m3 8.5 3.3 3.3L13 4.8"/></svg></i><i class="tst-badge no"><svg viewBox="0 0 16 16"><path d="M8 2.5v6.200M8 13v.1"/></svg></i></span>
+ <div class="tst-copy"><b></b><span hidden></span></div>
+ <button type="button" class="tst-do" hidden></button>
+ <button type="button" class="tst-x" aria-label="Закрити повідомлення"><span class="tst-clock" aria-hidden="true"><span class="tst-pit"><i></i></span><svg class="tst-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" pathLength="1" transform="rotate(-90 22 22)"/></svg><span class="tst-panes"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></span></span><svg class="tst-cross" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/><path class="c2" pathLength="1" d="m7 7 10 10"/><path class="c2" pathLength="1" d="M17 7 7 17"/></svg></button>
+</div>
+<script>
+const tst=(()=>{
+ const box=document.querySelector('.tst'),say=document.querySelector('.tst-say'),q=s=>box.querySelector(s),calm=matchMedia('(prefers-reduced-motion:reduce)');
+ const skin=q('.tst-skin'),shade=q('.tst-shade'),sign=q('.tst-sign'),copy=q('.tst-copy'),act=q('.tst-do'),x=q('.tst-x'),cross=q('.tst-cross');
+ const EASE='cubic-bezier(.32,.72,0,1)',FOLD='cubic-bezier(.5,.05,.15,1)',SOFT='cubic-bezier(.4,0,.6,1)';
+ let runs=[],main=null,entering=false,clock=[],left=0,due=null,timer=0,hover=false,back=null,turn=0,next=null;const fingers=new Set();const usual=box.dataset.x??'';
+ const play=(n,frames,time)=>{const r=n.animate(frames,time);runs.push(r);return r};
+ const still=()=>{runs.forEach(r=>r.cancel());runs=[];main=null;entering=false};
+ const rest=()=>[copy,act,x].filter(n=>n.offsetWidth);
+ // вогник — ліва частина плашки, посунута в середину; обріз відкриває лише правий край, а їде весь тост одним зсувом
+ const shape=()=>{const w=box.offsetWidth,h=box.offsetHeight,r=h/2,dx=(w-h)/2;box.style.transformOrigin=`${r}px 50%`;
+  return {dx,up:box.dataset.place==='top'?-1:1,shut:`inset(0 ${2*dx}px 0 0 round ${r}px)`,open:`inset(0 0px 0 0 round ${getComputedStyle(box).borderTopLeftRadius})`,mid:r-sign.offsetLeft-sign.offsetWidth/2}};
+ function enter(){
+  still();const g=shape(),all={duration:640,fill:'backwards'},at=y=>`translate(${g.dx}px,${y*g.up}px)`,dark=box.dataset.tone==='error';
+  const run=main=play(box,[{transform:at(12)+' scale(.6)',opacity:0,easing:EASE},{transform:at(0)+' scale(1)',opacity:1,offset:.26,easing:EASE},{transform:'translate(0px,0px) scale(1)',opacity:1}],all);entering=true;
+  play(skin,[{clipPath:g.shut},{clipPath:g.shut,offset:.26,easing:EASE},{clipPath:g.open}],all);
+  play(sign,[{transform:`translateX(${g.mid}px)`},{transform:`translateX(${g.mid}px)`,offset:.26,easing:EASE},{transform:'translateX(0px)'}],all);
+  play(shade,[{opacity:0},{opacity:0,offset:.6},{opacity:1}],{duration:740,fill:'backwards'});
+  box.querySelectorAll('.tst-sign .l').forEach((n,i)=>{const o=getComputedStyle(n).opacity;play(n,dark?[{opacity:1},{opacity:1,offset:.5},{opacity:0}]:[{opacity:0},{opacity:0,offset:.4},{opacity:o}],{duration:460,delay:110*i,fill:'backwards'})});
+  rest().forEach((n,i)=>play(n,[{opacity:0,transform:n===x?'rotate(-70deg) scale(.5)':'translateX(-7px)'},{opacity:1,transform:'none'}],{duration:300,delay:340+60*i,fill:'backwards',easing:EASE}));
+  run.finished.then(()=>{if(main===run)entering=false},()=>{});
+ }
+ function leave(){
+  // закрили, поки розкривався: той самий рух назад, без стрибка
+  if(entering){entering=false;runs.forEach(r=>{if(r.playState==='running')r.updatePlaybackRate(-1.3)});return main}
+  still();const g=shape(),f={fill:'forwards'},home='translate(0px,0px) scale(1)',spark=`translate(${g.dx}px,0px) scale(1)`;
+  rest().forEach(n=>play(n,[{opacity:1},{opacity:0}],{duration:180,easing:SOFT,...f}));
+  play(cross,[{transform:'rotate(0deg) scale(1)'},{transform:'rotate(135deg) scale(.5)'}],{duration:230,easing:SOFT,...f});
+  play(shade,[{opacity:1},{opacity:0}],{duration:200,easing:SOFT,...f});
+  play(skin,[{clipPath:g.open},{clipPath:g.shut}],{duration:320,delay:100,easing:FOLD,...f});
+  play(sign,[{transform:'translateX(0px)'},{transform:`translateX(${g.mid}px)`}],{duration:320,delay:100,easing:FOLD,...f});
+  return main=play(box,[{transform:home,opacity:1},{transform:home,opacity:1,offset:100/580,easing:FOLD},{transform:spark,opacity:1,offset:420/580,easing:SOFT},{transform:`translate(${g.dx}px,${8*g.up}px) scale(.72)`,opacity:0}],{duration:580,...f});
+ }
+ function tick(ms){   // малюнок відліку; час рахує таймер, не анімація
+  const time={duration:ms,fill:'both'},melt=[{strokeDashoffset:0},{strokeDashoffset:1}],kind=box.dataset.x;
+  if(kind==='ring')return [q('.tst-ring circle').animate(melt,time)];
+  if(kind==='melt')return [...box.querySelectorAll('.c2')].map(n=>n.animate(melt,time));
+  if(kind==='panes')return [...box.querySelectorAll('.tst-panes b')].map((n,i)=>n.animate([{opacity:1},{opacity:0}],{duration:260,delay:ms*(i+1)/4-300,fill:'both',easing:'ease-out'}));
+  return [q('.tst-pit i').animate([{transform:'translateY(6%)'},{transform:'translateY(100%)'}],time)];
+ }
+ // «Менше руху» з дією: малюнка нема, зате видно секунди — з того самого таймера, з тими самими паузами
+ const count=ms=>{let id=0;const draw=n=>act.dataset.left=Math.max(1,Math.ceil(n/1000));draw(ms);
+  return {play(){id=setInterval(()=>due!==null&&draw(due-performance.now()),200)},pause(){clearInterval(id)},cancel(){clearInterval(id);delete act.dataset.left}}};
+ const wipe=()=>{clearTimeout(timer);timer=0;due=null;left=0;clock.forEach(r=>r.cancel());clock=[]};
+ function sync(){   // один таймер рахує залишок: і число, і малюнок стають на паузу разом
+  if(box.hidden||left<=0)return;const wait=document.hidden||hover||fingers.size||box.contains(document.activeElement);
+  if(wait&&due!==null){left=Math.max(1,due-performance.now());clearTimeout(timer);due=null;clock.forEach(r=>r.pause())}
+  else if(!wait&&due===null){due=performance.now()+left;timer=setTimeout(hide,left);clock.forEach(r=>r.play())}
+ }
+ function hide(){
+  if(box.hidden||box.inert)return;const kept=clock,mine=turn,inside=box.contains(document.activeElement);clock=[];kept.forEach(r=>r.pause());wipe();
+  box.inert=true;hover=false;fingers.clear();if(inside&&back?.isConnected)back.focus({preventScroll:true});
+  if(mine!==turn){kept.forEach(r=>r.cancel());return}   // фокус повернувся на кнопку, а вона вже показала нове
+  const end=()=>{box.hidden=true;box.inert=false;kept.forEach(r=>r.cancel());still();say.textContent='';setTimeout(()=>{if(next&&box.hidden){const n=next;next=null;show(...n)}})};
+  if(calm.matches)end();else leave().finished.then(end,()=>kept.forEach(r=>r.cancel()));
+ }
+ // showModal() робить усе поза собою недосяжним: тост переїздить у верхнє вікно, щойно воно відкрилось, і назад, щойно закрилось
+ let opened=[];const top=()=>{const now=[...document.querySelectorAll('dialog:modal')];opened=[...opened.filter(d=>now.includes(d)),...now.filter(d=>!opened.includes(d))];return opened.at(-1)??document.body};
+ function rehome(){const home=top(),on=document.activeElement;if(box.parentNode===home)return;home.append(say,box);if(box.contains(on))on.focus({preventScroll:true})}
+ new MutationObserver(rehome).observe(document,{subtree:true,attributeFilter:['open']});
+ // tone: info · success · error (чекає людину) · brief — коротка відповідь на перемикач · act {text,run} — одна дія, з нею відлік — «Кільце» · look — свій хрестик · ms — свій час · place: 'top', коли знизу відкрите вікно
+ function show(title,{tone='info',detail='',brief=false,act:todo=null,ms=0,place='bottom',look=null,from=null}={}){
+  // «Повернути» не витісняють: інше повідомлення чекає, доки дія мине; нова дія стає замість старої
+  if(!todo&&!box.hidden&&!box.inert&&!act.hidden){next=[title,arguments[1]];return}
+  const fresh=box.hidden||box.inert,on=document.activeElement;turn++;
+  rehome();
+  if(!box.contains(on))back=from??(on===document.body?null:on);
+  wipe();still();if(fresh){hover=false;fingers.clear();box.dataset.place=top()===document.body?place:'top'}   // місце — на все життя тоста; заміна посеред появи — без старого руху
+  const kind=look??(todo?'ring':usual);if(kind)box.dataset.x=kind;else delete box.dataset.x;
+  box.dataset.tone=tone;copy.firstElementChild.textContent=title;copy.lastElementChild.textContent=detail;copy.lastElementChild.hidden=!detail;
+  if(on===act)x.focus({preventScroll:true});act.hidden=!todo;act.textContent=todo?.text??'';act.onclick=todo?()=>{hide();todo.run()}:null;box.inert=false;box.hidden=false;
+  const mine=turn;say.textContent='';setTimeout(()=>{if(mine===turn&&!box.inert)say.textContent=[title,detail,todo?.text].filter(Boolean).join('. ')},60);
+  if(fresh&&!calm.matches)enter();
+  if(tone!=='error'){left=ms>0?ms:(brief?3200:todo?8000:detail?7600:6400);clock=calm.matches?todo?[count(left)]:[]:tick(left);clock.forEach(r=>r.pause());sync()}
+ }
+ x.onclick=hide;
+ box.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'){hover=true;sync()}});box.addEventListener('pointerleave',()=>{hover=false;sync()});
+ box.addEventListener('pointerdown',e=>{fingers.add(e.pointerId);sync()});for(const t of ['pointerup','pointercancel'])addEventListener(t,e=>{if(fingers.delete(e.pointerId))sync()});
+ box.addEventListener('focusin',sync);box.addEventListener('focusout',()=>queueMicrotask(sync));
+ box.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hide()}});document.addEventListener('visibilitychange',sync);
+ return {show,hide};
+})();
+</script>
+```
+
+Виклик: `tst.show('Посилання скопійовано',{tone:'success'})` · `tst.show('Графік змінився',{detail:'Світло буде до 18:30'})` · `tst.show('Вимкнено',{act:{text:'Повернути',run:повернути}})` · `tst.show('Немає інтернету',{tone:'error'})` · `tst.hide()`. Найстаріша iOS — 15.6 (`:modal`); на старішій виклик упаде.
+
+### A142.3 · Порт у продукт — покроково
+
+1. **Матеріал — з продукту.** `--tst-body` — тон твоїх вікон, непрозорість 0,88–0,95; `--tst-good` і `--tst-bad` — той самий кут і точки, лише відтінок. Темна тема — свої числа, не копія. Тема в продукті перемикається атрибутом (`data-theme`) — перенеси другий блок змінних під нього, і атрибут, і змінні тримай на `<html>`: тост переїздить між `body` і вікнами, з `#app` він кольорів не візьме.
+2. **Знак — свій силует, правило спільне.** Слот 34×34 px. Візьми річ, яку людина вже знає з екрана: табло — віконце, облік обладнання — бирка, склад — пакунок, аптека — упаковка. Частини, що «світяться», — клас `l` (скільки завгодно): **горить — вдалося, темне — ні, половина — новина**. Бейдж 17 px (галочка, оклик) — щоб стан читався й без кольору. Рух знайде `.l` сам.
+3. **Місце.** Є нижня панель — `--bottom` на `.tst` = її повна виміряна висота (`--nav-h`, `A55`; вона вже містить нижній безпечний відступ, вдруге не додавай). Панелі нема — нічого не став. Знизу відкрите вікно чи людина щойно міняла щось унизу — `place:'top'`: тост не затуляє того, на що вона дивиться. Місце — на все життя тоста: вікно закрили — він не перескакує.
+4. **Справжнє `showModal()`** робить усе поза собою недосяжним, навіть якщо тост видно зверху. Каркас стежить за атрибутом `open`: тост переїздить у верхнє вікно, щойно воно відкрилось, і назад, щойно закрилось. На самому `<dialog>` не має бути `transform` чи `filter` — `position:fixed` усередині рахуватиметься від нього; рухай внутрішню обгортку. Кнопка, з якої все почалось, лишилась у закритому вікні — передай іншу: `from`.
+5. **Тексти.** Заголовок — що сталося, минулим часом («Посилання скопійовано»); уточнення — що далі. Кнопка — дієслово-наслідок. Тон — `lens-governance:tools/claude-code/VOICE.md`.
+6. **Відгук пальцю.** Хрестик і дія — звичайні кнопки: підключи їх до свого тика й класу натиску (`A67`), а `:active` у двох рядках каркаса заміни своїм класом (у Світло УЗ — `[data-a105-held]`).
+7. **«Повернути»** — новий запис попереднього стану, лише поки на сервері ще твій запис (`A135` п. 4). Звірка й запис — **однією дією сервера** (умова у самому `UPDATE` чи номер версії): двома запитами між ними встигне чужа зміна. Дані лише на телефоні — звіряти ні з чим, досить тримати прибране до кінця відліку. Та сама дія має бути доступна й без тоста (кошик, історія): VoiceOver може дійти до кнопки пізніше, ніж мине час.
+8. **Один тост за раз.** Нове повідомлення замінює старе й починає свій час. Виняток — «Повернути»: інше повідомлення чекає, доки воно мине (останнє з черги), а друга дія поспіль стає замість першої — прибираєш кілька речей, то й кажи разом: «Прибрано 3 · Повернути». Помилка, яку можна пропустити, живе ще й на екрані.
+
+### A142.4 · Рух і час — числа
+
+| що | скільки | чому так |
+|---|---|---|
+| поява | 640 мс, `cubic-bezier(.32,.72,0,1)`: до 26 % — вогник зі знаком посередині, далі розкривається | 480–580 мс на iPhone читались різко |
+| тінь | проступає з 60 %, разом 740 мс | раніше за тіло — видно порожню пляму |
+| частини знака | по 460 мс, крок 110 мс | «загоряється», а не «вискакує»; за помилки — навпаки, світло на мить є й гасне |
+| вихід | 580 мс: текст гасне 180 → плашка згортається 100–420 → вогник сідає | 333 мс із текстом 120 мс — «зник, не встиг глянути» |
+| закрили посеред появи | той самий рух назад, ×1,3 | інакше стрибок |
+| життя | 3,2 с коротка відповідь · 6,4 с заголовок · 7,6 с з уточненням · 8 с з дією · помилка — без часу | світ радить не менше 6 с і більше для довших текстів (пошук 27.12.2026) |
+
+**Поведінка.** Час стоїть, поки палець, курсор чи фокус на тості або застосунок сховано, — разом із малюнком. Фокуса тост не забирає; `Escape` закриває, коли фокус у ньому; фокус повертається туди, де був. Читач екрана чує окрему область `role="status"`, однакове повідомлення вдруге — теж. «Менше руху» — без анімацій, час той самий, а з дією видно секунди: «Повернути · 5»; «менше прозорості» — суцільне тіло з кольором стану; примусові кольори — рамка.
+
+### A142.5 · Складності, що коштували раундів
+
+- **Знак вилітає за край плашки** (запис iPhone, 27.12): обріз (`clip-path`) на iPhone відстає від зсуву на кілька кадрів, ≈ 70 мс. Ліки — **їде весь тост одним зсувом**, а обріз відкриває лише правий край; знак рухається тільки на свою маленьку поправку.
+- **Тінь зникає під час появи** — обріз зрізає і її. Тінь — окремим шаром під тілом.
+- **Кант довкола скла** — «рамка, а не річ». Край робить світло: зверху внутрішній відблиск, знизу затемнення.
+- **Довга тінь (34 px)** на iPhone читалась брудом — лишилась лише ближня.
+- **Новий тост посеред появи старого** їхав за розмірами старого, і знак ставав не туди. Каркас спершу знімає старий рух. (У Світло УЗ 0.1.111 ця вада ще є.)
+- **Дрібний текст на кольоровому тілі:** у темній темі на зеленому тілі продукту над світлим тлом вийшло 3,6:1. У каркасі тіло темніше, текст світліший — 4,8:1. Міряй на чорному й на білому, не на своєму тлі.
+- **Дія поруч із довгим текстом** лишає тексту ≈ 110 px, і він стоїть стовпчиком. Є уточнення — кнопка рядком нижче.
+- **«Збережено» витіснило «Повернути»** за секунду після видалення (іспит, 27.12) — дія пропала. Тепер чекає черги.
+- **Вікно відкрили вже після тоста** — кнопку видно, а натиснути не можна, і час іде. Тому переїзд — за подією вікна, не за показом.
+- **Тост без `clearTimeout`** — старий таймер гасить нове повідомлення.
+
+**Перевірка.** `python3 tools/claude-code/cookbook_build.py run A142` (тест — `kernel/cookbook/build/A142.mjs`) — контраст на чорному й білому, знак усередині плями, пауза під пальцем, заміна посеред появи, вихід без стрибка, фокус, вікна, черга, 320 px, чотири хрестики, менше руху й прозорості: 21 перевірка, 27 вад. У продукті: обидві теми, 320 і 375 px, `node tools/claude-code/ui_lint.mjs`. **Судить лише iPhone:** темп, скло (у контейнері розмиття WebKit не працює), чи не відстає обріз, тінь, VoiceOver.
+
+**Анти:** дві дії в тості · помилка, що зникає сама · тост замість стану на екрані · тост на кожен дотик · відлік без паузи · стос тостів.
+
+**Готовий код:** каркас вище — він і є кодом (`A142.2`); жива реалізація — `svitlo-uz:site/public/releases/0.1.111/toast.css` і `svitlo-uz:site/public/releases/0.1.111/toast.mjs`, код лише зразок.
+
+**Іспит рецепту:** 27.12.2026 — збірка дослівно з тексту: 27 вад із 27 спіймано; іспит Haiku (medium) і Sol (gpt-6.2-sol · medium) — `reviews/xreview/2026-12-27_іспит-рецепту-a142-без-заміру-іспит-рецепту-суди.md`; аудит каркаса Sol — `reviews/xreview/2026-12-27_аудит-рецепта-a142-тост-каркас-і-текст.md`. Не заміряно: усе, що судить iPhone; каркас цієї редакції на телефоні ще не був.
