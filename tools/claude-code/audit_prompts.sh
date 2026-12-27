@@ -6,6 +6,7 @@
 # code — sonnet --effort high: прилад, сторож, тест чи код застосунку замість інструкцій (AUDIT_world_prompt.md п. 8; Konst 25.12.2026); разом з AUDIT_SINCE — лише нове.
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
+# Аудит на Sol за тими самими правилами (Konst 27.12.2026) — python3 <ядро>/tools/claude-code/xreview.py audit <файл>[:від-до] [--focus "…"]: репо без мережі, тоді світ без репо; звіт — reviews/audit/.
 #
 # живе доки: інструкції агента перевіряються аудитом Claude Code. Зразок: lens-governance:tools/claude-code/ — копіювати в tools/ репо як є
 # (frame_check ядра порівнює копію з зразком: різниця — ⚠).
