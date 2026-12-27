@@ -258,7 +258,7 @@ def machine_block(rs, pins=None):
         out.append(f'── {name} · гілка `{br}` · HEAD `{h7}` · {gate}')
         f = summ(r)
         m = re.match(r'^(.+_S)(\d+)_[^/]+\.md$', os.path.basename(f)) if f and not os.path.isdir(os.path.join(r, 'kernel')) else None
-        if m: out.append(f'⚠ перший хід (машина): народи S{int(m[2]) + 1} першим комітом (попереднє — {os.path.relpath(f, r)})')
+        if m: out.append(f'⚠ перший хід (машина): народи S{int(m[2]) + 1} першим комітом (попереднє — {os.path.relpath(f, r)}) · у стартовому це репо «лише читати» — не народжуй')
     return '\n'.join(out)
 
 def prompt(root, repo, rs, qs, mb=''):

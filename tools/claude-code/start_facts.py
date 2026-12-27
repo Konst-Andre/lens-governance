@@ -251,7 +251,7 @@ def repo_facts(repo, sid, kernel_session=False):
         elif m:
             n = int(m['n']); old = [g for k, g in summaries(f.parent) if k < n]
             out = f' · витісни {old[-1].relative_to(repo).as_posix()} → archive/summaries/ (git mv) + рядок INDEX, шляхи — греп по всіх репо' if old else ''
-            lines.append(f'⚠ народи S{n + 1} першим комітом: {f.parent.relative_to(repo).as_posix()}/{m["pre"]}{n + 1}_<ТЕМА>.md (попереднє — {rel}){out}')
+            lines.append(f'⚠ народи S{n + 1} першим комітом: {f.parent.relative_to(repo).as_posix()}/{m["pre"]}{n + 1}_<ТЕМА>.md (попереднє — {rel}){out} · у стартовому це репо «лише читати» — не народжуй')
         else:
             lines.append(f'⚠ нове самері першим комітом — поруч з {rel}, та сама форма імені (номер чи дата — за правилом репо); попереднє — за тим самим правилом')
     return lines, new
