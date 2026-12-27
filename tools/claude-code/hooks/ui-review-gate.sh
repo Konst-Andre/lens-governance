@@ -266,6 +266,9 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
     page = re.sub(r"<!--.*?-->", "", open(f, encoding="utf-8", errors="replace").read(), flags=re.S)   # згадка в коментарі — не підключення (аудит 24.12: Sol №4 ⟂ Sonnet)
     if re.search(r"\.animate\(|@keyframes", page) and not re.search(r"__xray|xray\.js", page) and not re.search(r"без рентгена, бо \S", note):
         print("✗ у файлі є рух, а «Рентгена» нема: підключи tools/claude-code/xray.js перемикачем (tools/claude-code/SHOTS.md, пункт «Рентген») — або в огляді «без рентгена, бо …»"); sys.exit(1)
+    # Важелі без кнопки, що копіює вибір: Konst мусить диктувати його голосом (Світло УЗ, раунд 52, 27.12.2026: «колись робив, потім перестав»; fit_v13 видано з «6 н/з»).
+    if re.search(r"id=.fit\b|data-k=|Важелі", page) and not re.search(r"Мій (вибір|топ)|📋", page) and not re.search(r"без копіювання, бо \S", note):
+        print("✗ у стенда є важелі, а кнопки, що копіює вибір, нема: додай «Мій вибір · Скопіювати» (маніфест стенда, Copy-bet) — або в огляді «без копіювання, бо …»"); sys.exit(1)
     b = blob_of(f)
     if not os.path.exists(f"/tmp/lens-uilint-blob-{b}"):
         ul = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x"))), "ui_lint.mjs")
@@ -537,6 +540,9 @@ if mode == "selftest":
         r = iss(f8, note, full); say(r.returncode == 1 and "Рентгена" in r.stdout, "зуби: рух без Рентгена → ✗")
         r = iss(f8, note + " · без рентгена, бо суджу на ПК", full); say("Рентгена" not in r.stdout, "рух з причиною «без рентгена, бо …» → далі")
         open(f8, "w").write("<script>x.animate([],1);window.__xray</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); open(f8, "w").write("<!-- xray.js --><script>x.animate([],1)</script>"); r = iss(f8, note, full); say("Рентгена" in r.stdout, "«Рентген» лише в коментарі → ✗"); os.remove(f8)
+        f9 = f"{sb}/P/s_v9.html"; open(f9, "w").write('<button data-k="qr">QR</button>'); r = iss(f9, note, full); say(r.returncode == 1 and "копіює вибір" in r.stdout, "зуби: важелі без «Мій вибір · Скопіювати» → ✗")
+        open(f9, "w").write('<button data-k="qr">QR</button><button>Мій вибір</button>'); r = iss(f9, note, full); say("копіює вибір" not in r.stdout, "важелі з кнопкою вибору → далі")
+        open(f9, "w").write("<p>аркуш без важелів</p>"); r = iss(f9, note, full); say("копіює вибір" not in r.stdout, "сторінка без важелів → кнопки не вимагаємо"); os.remove(f9)
         for p in (issue_mark(b5), f"/tmp/lens-uilint-blob-{b5}"):
             if os.path.exists(p): os.remove(p)
         shutil.rmtree(sbx, ignore_errors=True)
