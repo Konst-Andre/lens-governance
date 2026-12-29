@@ -205,14 +205,15 @@ CLAIM_BLOCK = False   # EquipLens S68 09.12: хибних 2 за ≈ 8 ході�
 def proof_gap(d):
     """REV-7 Г1 (рішення агента за дорученням Konst 06.12, EquipLens S62): судді тіні В-377 — у блок. → причина або None."""
     if INJ == '6': return None
-    for name, fn in (('маршрут', route_verdict), ('пам\'ять', mem_verdict), ('маркер', marker_verdict)) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
-        v = fn(d)
-        if v: return (f"Ворота «{name}» (В-377 · REV-7 Г1): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}. "
-                      f"Хибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` Г1).")
+    e = dict(d, last_assistant_message=d.get('turn_text') or d.get('last_assistant_message') or ''); bad = []   # REPORT-1: рядок шукаємо в усьому, що Konst бачить у цьому ході
+    for name, fn, x in (('маршрут', route_verdict, e), ('пам\'ять', mem_verdict, e), ('маркер', marker_verdict, e)) + ((('заява = доказ', claim_verdict, d),) if CLAIM_BLOCK else ()):
+        v = fn(x)
+        if v: bad.append(f"Ворота «{name}» (В-377 · REV-7 Г1): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}.")
+    if bad: return '\n'.join(bad) + ("\nХибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` Г1).")
     return None
 
 def stop(d):
-    v = verdict(d) or proof_gap(d)
+    v = '\n\n'.join(x for x in (verdict(d), proof_gap(d)) if x) or None   # REPORT-1: зміст і форма — разом
     if v and counter(d, True) > 3:
         counter(d, False); print("⚠ обійдено: 3 зупинки поспіль — " + v[:120].replace('\n', ' '), file=sys.stderr); return None
     if not v: counter(d, False)

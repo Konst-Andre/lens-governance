@@ -306,7 +306,7 @@ if mode == 'post':
     if out: print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': out}}, ensure_ascii=False))
     sys.exit(0)
 if mode == 'stop':
-    try: out = stop(json.loads(os.environ.get('HOOK_IN') or '{}'), ['/home/user'])
+    try: out = stop(json.loads(os.environ.get('HOOK_IN') or '{}'), ['/home/user'], os.environ.get('LENS_MARK_DIR') or '/tmp')
     except Exception: __import__('traceback').print_exc(); out = None
     if out: print(json.dumps({'decision': 'block', 'reason': out}, ensure_ascii=False))
     sys.exit(0)

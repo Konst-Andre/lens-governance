@@ -54,7 +54,7 @@ def git(top, *a, raw=False):
 # бо гачок знав лише .html / .css. Тепер ще JS (.js / .mjs) поза tools/ · docs/ · test/ · tests/ · .claude/ · .github/, де ДОДАНИЙ рядок несе рядок у лапках
 # з двома й більше словами кирилицею (текст людині: повідомлення, підказка, порада). Коментарі зрізано; код без людського тексту — тиша.
 HUMAN = re.compile("['\"`][^'\"`\\n]*[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[\\s,.:;—–-]+[А-ЯІЇЄҐа-яіїєґʼ’']{2,}[^'\"`\\n]*['\"`]")
-SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/")   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
+SKIP_JS = re.compile(r"^(tools|docs|tests?|\.claude|\.github)/|^(?!(?:.*/)?public/)(?:.*/)?tests?/")   # UIREV-1: тека тестів на будь-якій глибині (`site/test/`), крім публічної — `public/test/` людина може відкрити;   # від кореня репо: `site/tools/ae_rules.js` — текст людині, не прилад (аудит AE S143 А1; раніше (^|/) пропускав його)
 NODE_TOOL = re.compile(r"(?:require\(\s*|from\s+)['\"](?:playwright|(?:node:)?(?:fs|test|child_process)['\"])")   # Node-прилад (суддя, знімальник, тест, скрипт термінала): код сторінки ні playwright, ні node:fs / node:test не тягне (хибне svitlo-uz S1, 22.12.2026; без «node:» — хибне QR CC-35, 25.12.2026: тест збірки рецепту)
 def archived(top):   # перенесене в archive/ байт у байт (R100) — вигляд не мінявся, судити нічого (хибне QR CC-22 14.12 і CC-33 24.12.2026); в інше місце (docs/, site/) — судимо: там файл стає видимим
     return {c[2] for c in (l.split("\t") for l in git(top, "diff", "-M", "HEAD", "--name-status").splitlines()) if c[0] == "R100" and re.search(r"(^|/)archive/", c[2])}
@@ -474,6 +474,11 @@ if mode == "selftest":
         os.makedirs(f"{tmp}/site/tools", exist_ok=True); open(f"{tmp}/site/tools/rules.js", "w").write("const m = 'Додайте назву позиції';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби (AE S143 А1): текст людині в site/tools/*.js (не прилад кореня) → огляд")
         subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", "site/tools/rules.js"], capture_output=True); os.remove(f"{tmp}/site/tools/rules.js")
+        for f, want, why in (("site/test/scenes.mjs", False, "UIREV-1: назви сценаріїв у site/test/*.mjs — не екран → тиша"), ("site/public/test/page.mjs", True, "зуби UIREV-1: public/test/ бачить людина → огляд"),
+                             ("site/latest/app.mjs", True, "зуби UIREV-1: latest/ — не тека тестів → огляд")):
+            os.makedirs(os.path.dirname(f"{tmp}/{f}"), exist_ok=True); open(f"{tmp}/{f}", "w").write("const m = 'Ранок, старі години';\n")
+            say((gate(ev("git add -A && git commit -m x")) is not None) == want, why)
+            subprocess.run(["git", "-C", tmp, "rm", "-q", "--cached", f], capture_output=True); os.remove(f"{tmp}/{f}")
         open(f"{tmp}/site/r.js", "w").write("const say = 'Ця фраза звернена до вас';\n")
         say(gate(ev("git add -A && git commit -m x")) is not None, "зуби: JS поза tools/ з текстом людині (два слова кирилицею в лапках) → deny (AE S132: ⚠-текст правил пройшов повз)")
         subprocess.run(["git", "-C", tmp, "checkout", "-q", "--", "."], check=True)

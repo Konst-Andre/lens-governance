@@ -5,7 +5,7 @@
 # Аргумент — подія (setup script v2–v4) або старе ім'я v1 (pre · post · stop — середовища з текстом 08.10 працюють і далі):
 #   pre  | PreToolUse          — Write|Edit|Bash: по черзі secret-guard (HOOK-2 (4): значення секрету в записі — відмова) · run-guard (фоновий прогін судить теку — не правити, AE S156; `claude -p` без моделі чи рівня — відмова) · brief-guard (BRIEF-2) · ui-guard check · commit-gate · ui-review-gate (HOOK-2 п.4) · review-remind stand — перший з відповіддю (deny/ask) перемагає; далі rules-guard (S142) — останнім. Read|Grep|Glob — лише rules-guard
 #   post | PostToolUse         — будь-який інструмент: held (сторож стиснення, В-373); Read|Bash|Grep|WebSearch|WebFetch: ui-guard mark · після коміту review-remind post + brief-guard post одним повідомленням, інакше на Bash handoff-remind post / env-remind post · ctx_watch після коміту (В-352)
-#   stop | Stop                — тінь promise-guard shadow (лише пише вирок у /tmp/lens-shadow-<сесія>.tsv), далі перший з відповіддю: гачок пам'яті (memory-guard, HOOK-3) · перевірка перед переїздом (handoff-remind stop, HOOK-3.2) · «сказав — перевір» (promise-guard, AE S146) · «план без світу» (plan-web, HOOK-2.5)
+#   stop | Stop                — тінь promise-guard shadow (лише пише вирок у /tmp/lens-shadow-<сесія>.tsv), далі всі суди одним block (REPORT-1, stop_join.py; чернетка — `report <файл>`): гачок пам'яті (memory-guard, HOOK-3) · перевірка перед переїздом (handoff-remind stop, HOOK-3.2) · «сказав — перевір» (promise-guard, AE S146) · «план без світу» (plan-web, HOOK-2.5)
 #   UserPromptSubmit           — перший з відповіддю: handoff-remind (HOOK-3.2) · env-remind (ENV-1) · konst-miss (HOOK-5, лише на слово-тригер; Python — grep -i на кирилиці залежить від локалі); додаються: konst-miss yes (В-372) · held (В-373) · promise-guard open (AE S146) · route-remind (AE S135) · ctx_watch (В-352) · ⚠ / ✗ env_check зі старту й частина 2 профілю — у перше повідомлення. Стеля події — 30 с на весь диспетчер (code.claude.com/docs/en/hooks, 19.11.2026)
 #   SessionStart               — профіль Konst з репо (tools/claude-code/PROFILE.md) як контекст сесії, ЛИШЕ коли в середовищі LENS_PROFILE=1 (ACC-1, обидва акаунти; ACCOUNT_MOVE.md п.1-а):
 #                                у полі акаунта — лише ядро (6 рядків), інакше профіль двічі. Старт і повтор після стиснення (без matcher; на resume · fork — без повтору). Зуби: bash lens-hooks.sh profile-test
@@ -177,6 +177,11 @@ open(sys.argv[1],"w").write(json.dumps(r[0])+"\n"); open(sys.argv[2],"w").write(
   LENS_REPOS_ROOT="$t/repos" kpull "$t/copy"; LENS_REPOS_ROOT="$t/repos" kpull "$t/repos/kern"
   [ "$(git -C "$t/copy" rev-parse HEAD)" = "$want" ] && echo "✓ копія ядра поза репо сесії: підтягнуто з main" || { echo "✗ копію ядра не підтягнуто"; bad=1; }
   [ "$(git -C "$t/repos/kern" rev-parse HEAD)" != "$want" ] && echo "✓ ядро серед репо сесії: не чіпаємо (робоча копія агента)" || { echo "✗ kpull чіпав робочу копію агента"; bad=1; }
+  # REPORT-1: два суди за один раз; доповнення без повтору звіту проходить
+  rp() { printf '{"session_id":"rp1","last_assistant_message":"%s","stop_hook_active":%s}' "$1" "$2" | LENS_JOURNAL="$t/none.md" LENS_SHADOW_DIR="$t" LENS_MARK_DIR="$t" LENS_ROOT="$t/none" bash "${BASH_SOURCE[0]}" Stop; }
+  mk='- `████        41%` контекст · x\n- `████        41%` 5 год · x\n- `████        41%` тиждень · x'
+  o="$(rp "Готово, без рядка." false)"; [ "$(printf '%s' "$o" | grep -c .)" = 1 ] && case "$o" in *"«пам'ять»"*"«маркер»"*) true;; *) false;; esac && echo "✓ REPORT-1: бракує двох рядків → один block з обома" || { echo "✗ REPORT-1: «$(printf '%s' "$o" | cut -c1-300)»"; bad=1; }
+  o="$(rp "Доповнення:\nпам'ять: нового нема\n\n$mk" true)"; [ -z "$o" ] && echo "✓ REPORT-1: доповнення лише з бракованим → тиша" || { echo "✗ REPORT-1 доповнення: «$(printf '%s' "$o" | cut -c1-300)»"; bad=1; }
   rm -rf "$t"; exit $bad
 fi
 if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
@@ -220,6 +225,14 @@ fi
 # PreCompact (CTX-1, FAB-1 10.11.2026): stdout гачка Claude Code бере як інструкції для переказу при стисненні (code.claude.com/docs/en/hooks «PreCompact output»,
 #   10.11.2026; ≤ 10 000 знаків) — один файл ядра на всі репо замість розділу «Compact instructions» у кожному CLAUDE.md
 [ "$ev" = PreCompact ] && { LENS_HOOKS="$h" bash "$h/precompact_guard.sh"; exit $?; }   # AE S140 (FAB-2, «так» Konst): сторож «ревізія → /compact» — ручне стиснення з незакоміченим / незапушеним → вихід 2 (зупинено), авто — відкладає до ревізії, нижче стелі (AE S145, В-373); інструкції переказу + факти git — його stdout
+if [ "$ev" = report ]; then   # REPORT-1: чернетка звіту → усі зауваження ДО надсилання; вихід 1 — є що виправити
+  [ -f "${2:-}" ] || { echo "Запуск: bash lens-hooks.sh report <файл чернетки>"; exit 2; }
+  t="$(mktemp -d)"; e="$(python3 "$h/stop_join.py" draft "$2")"; s="$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
+  cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "$t/" 2>/dev/null
+  r="$(printf '%s' "$e" | LENS_MARK_DIR="$t" LENS_SHADOW_DIR="$t" LENS_DRAFT=1 bash "${BASH_SOURCE[0]}" Stop)"; f="$(python3 "$h/stop_join.py" form "$2")"; rm -rf "$t"
+  [ -z "$r$f" ] && { echo "✓ звіт готовий — надсилай один раз"; exit 0; }
+  printf '%s\n' "$r" "$f" | sed '/^$/d'; exit 1
+fi
 case "$ev" in pre|PreToolUse) ev=pre;; post|PostToolUse) ev=post;; stop|Stop) ev=stop;; UserPromptSubmit) ev=prompt;; *) exit 0;; esac
 # REV-5 Л5 (AE S156): ревізія судить і свіжий env_check кожного репо (handoff_check.py (16)) — на UserPromptSubmit стеля 30 с на ВЕСЬ диспетчер
 #   (code.claude.com/docs/en/hooks «Common fields», 19.11.2026), а ревізія сама 7,7 с, env_check AE 12 с → бюджет 8 с: не встиг — ⓘ «не перевірено», агент — руками.
@@ -231,6 +244,7 @@ E="/tmp/lens-hook-errors-${sid:-nosession}.log"   # AE S143: падіння га
 # журнал спрацювань (HOOK-5, 10.10.2026): кожна відповідь гачка — рядок у /tmp/lens-hooks-<сесія>.tsv (час · подія · гачок · суть);
 # на переїзді handoff_check рахує їх і вимагає вердикти в tools/claude-code/hooks/HOOK_JOURNAL.md (справжнє · хибне · дубль · пропуск)
 fire() {   # $1 — гачок, $2 — його вивід (не порожній)
+  [ -n "${LENS_DRAFT:-}" ] && { printf '%s\n' "$2"; return; }   # REPORT-1: чернетка — не спрацювання, вердикту в журналі не просить
   # стеля Claude Code: текст гачка понад 10 000 знаків модель бачить лише прев'ю на 2 000 (docs hooks «JSON output», 22.10.2026) → рядок «⚠ стеля» у журнал спрацювань
   n="$(printf '%s' "$2" | python3 -c 'import json,sys
 try:
@@ -277,14 +291,18 @@ case "$ev" in
     # EquipLens S89 (Konst 22.12.2026: «пиши, де що діє»): коміт ядра → рядок «діє: …» (core_sync.py post; не коміт — без Python)
     r=""; [ "$tool" = Bash ] && case "$in" in *git*commit*) r="$(printf '%s' "$in" | python3 "$h/../core_sync.py" post 2>>"$E")";; esac; [ -n "$r" ] && po="$(mrg "$po" "$(fire core-reach "$r")")"
     po="$(mrg "$po" "$hm")"; [ -n "$po" ] && printf '%s\n' "$po" ;;
-  stop)   # перший з відповіддю перемагає: гачок пам'яті, перевірка перед переїздом (HOOK-3.2), «сказав — перевір» (promise-guard, AE S146), «план без світу» (HOOK-2.5)
+  stop)   # усі суди разом: гачок пам'яті, перевірка перед переїздом (HOOK-3.2), «сказав — перевір» (promise-guard, AE S146), «план без світу» (HOOK-2.5)
     # тінь (FAB-1 10.11 · В-377 14.11.2026): «заява дії = доказ» + рядок «пам'ять: …» (злито з memory_line.py) проти стану git. Лише пише вирок у
     #   /tmp/lens-shadow-<сесія>.tsv, нічого не друкує й не блокує; підсумок сесії — bash promise-guard.sh tally <сесія> (рядком у журнал гачків щосамері)
     printf '%s' "$in" | bash "$h/promise-guard.sh" shadow "${sid:-nosession}" > /dev/null 2>&1
     ks() { o="$(printf '%s' "$in" | bash "$h/konst-miss.sh" stop 2>>"$E")"; [ -n "$o" ] && { fire konst-yes-stop "$o"; return 0; }; return 1; }   # EquipLens S45: прийнята 💡 без блоку «Підсилення» → block
     rj() { o="$(printf '%s' "$in" | python3 "$h/rejected-guard.py" stop 2>>"$E")"; [ -n "$o" ] && { fire rejected-guard "$o"; return 0; }; return 1; }   # EquipLens S45: 💡 повторює відхилене (REJECTED_IDEAS.md)
     cr() { o="$(printf '%s' "$in" | python3 "$h/../core_sync.py" stop 2>>"$E")"; [ -n "$o" ] && { fire core-reach-stop "$o"; return 0; }; return 1; }   # QR CC-31: коміт ядра без «діє: …» у звіті → block
-    run memory-guard.sh stop || run handoff-remind.sh stop || run promise-guard.sh stop || ks || rj || run plan-web.sh stop || cr ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
+    # REPORT-1 (Konst 29.12.2026: п'ять копій звіту підряд — «не розумію, де мені читати»): усі суди за один раз, одним block; доповнення судиться з
+    #   текстом, що вже на екрані (stop_join.py). `report <файл>` — той самий суд для чернетки, без журналу спрацювань і без позначок сесії.
+    judges() { run memory-guard.sh stop; run handoff-remind.sh stop; run promise-guard.sh stop; ks; rj; run plan-web.sh stop; cr; }
+    in="$(printf '%s' "$in" | python3 "$h/stop_join.py" join "${sid:-nosession}" 2>>"$E")"
+    judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" ${LENS_DRAFT:+draft} 2>>"$E" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
   prompt)   # перевірка перед переїздом (HOOK-3.2), інакше — аркуш середовища на прохання (ENV-1), інакше — «пропуск, знайдений Konst» (HOOK-5)
     o="$(run handoff-remind.sh "" || run env-remind.sh "" || run konst-miss.sh "")"
     y="$(printf '%s' "$in" | bash "$h/konst-miss.sh" yes 2>>"$E")"; [ -n "$y" ] && o="$(mrg "$o" "$(fire konst-yes "$y")")"
