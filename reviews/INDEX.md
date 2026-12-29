@@ -71,3 +71,4 @@
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:kernel/wsd/Work_Standard.md 29.12, другий погляд | ✓ прийнято 1 · відхилено 0 | `reviews/audit/2026-12-29_work-standard-sonnet.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:tools/cloudflare/CLOUDFLARE.md 29.12, другий погляд | ✓ прийнято 1 · відхилено 1 | `reviews/audit/2026-12-29_cloudflare-sonnet.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:tools/claude-code/templates/env_check_template.sh 29.12, другий погляд | ✓ прийнято 5 · відхилено 1 | `reviews/audit/2026-12-29_env-check-template-sonnet.md` |
+| 2026-12-29 | audit | claude-haiku-5-5 medium × 2 · gpt-6.2-sol medium × 2 · машина × 2 | `EXAM-3` крок 1: 10 підкинутих вад, хто що ловить | машина 2 · модель 7 (разом 9) · ніхто 1; хибних на 5 контролях 0 | `reviews/audit/2026-12-29_exam-3-лінійка-ревізії.md` |
