@@ -11,7 +11,8 @@
 #   і `wait`; продовження пускаємо лише з рядком для Konst чи після BLOCKS зупинок, інакше вічне коло (s-hiraoku.github.io/claude-harnesses/hook-hardening).
 # Виклик:  exam_auto.py state  ·  wait [с]  — дочекатись фону і вивести підсумок (Bash з timeout 600000)  ·  stop < hook.json (диспетчер)  ·  selftest
 #   Хто кличе: ctx_watch.hook → tick() (кожен інструмент, повідомлення, старт після стиснення) · диспетчер Stop і чернетка `report` → stop() · start_facts.py → adopt().
-#   Зуби: AUTO_INJECT=silent (збій видає за готово) · dirty (запускає на незакоміченому) · noblock (Stop мовчить) · envsid (сесія — зі змінної, не зі входу).
+#   Зуби: AUTO_INJECT=silent (збій видає за готово) · dirty (запускає на незакоміченому) · noblock (Stop мовчить) · envsid (сесія — зі змінної, не зі входу) ·
+#   oldsol (старий вирок Sol — вічний борг).
 # Аудит 29.12.2026: Sonnet 5.6 high — 17 вад, усі взято (reviews/audit/2026-12-29_exam-auto-sonnet.md); Sol high — 22, відхилено 2; Haiku 5.5 medium після правок — ще 7, відхилено 3 (вироки — у звітах, там само). Суд — за handoff_exam.state (усі моделі, поточний HEAD), не за однією міткою.
 import json, os, re, shlex, subprocess, sys, tempfile, time
 
@@ -88,11 +89,22 @@ def marks():
     finally: os.environ.pop('LENS_EXAM_WHO', None) if w0 is None else os.environ.update(LENS_EXAM_WHO=w0)
     return out
 
+def fresh(m, rs):
+    """Мітки без застарілих боргів: Sol складає раз на переїзд, і її «зупиняло 4» закрив пізніший повний іспит Haiku із «зупиняє 0» — інакше кожна
+    дрібна правка до кінця сесії тягла б повний іспит замість дельти (живий випадок 29.12.2026). Знімає лише чистий пізніший вирок
+    (так само dismiss-stale-reviews, tessl.io jbaruch/coding-policy, 29.12.2026); без вироку — борг лишається. Зуб: AUTO_INJECT=oldsol."""
+    if '' not in m or m[''][1] != 0 or not m[''][2] or INJ('oldsol'): return m
+    H = m[''][0].split(' ')
+    def older(h):
+        x = h.split(' ')
+        return h != m[''][0] and len(x) == len(H) == len(rs) and all(subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', a, b], capture_output=True).returncode == 0 for r, a, b in zip(rs, x, H))
+    return {k: v for k, v in m.items() if not k or v[1] is None or not older(v[0])}
+
 def need(rs, j=None):
     """→ 'run' | 'delta' | '' — що складати на цьому HEAD."""
     hx = _hx(); import handoff_check as hc, exam_stop as es
     if hx.state(rs)[0]: return ''
-    m = marks(); full = lambda: '' if hx.capped() else 'run'
+    m = fresh(marks(), rs); full = lambda: '' if hx.capped() else 'run'
     if '' not in m or not m[''][2]: return full()   # мітки нема чи модель не дала всіх блоків
     h = m[''][0]
     if any(st is None and ok for _, st, ok in m.values()): return '' if j and j.get('heads') == h else full()   # наш іспит ще без вироку — спершу суд (його тримає Stop)
@@ -181,7 +193,7 @@ def stop(d, root=None):
     if (not j or j.get('told')) and not os.environ.get('LENS_DRAFT'): late(d, root); j = job()
     if not j or not j.get('log'): return ''
     hx = _hx(); import handoff_check as hc
-    rs = hc.session_repos(root or os.environ.get('LENS_ROOT') or '/home/user'); p = phase(j); on, k, line = hx.state(rs); m = marks()
+    rs = hc.session_repos(root or os.environ.get('LENS_ROOT') or '/home/user'); p = phase(j); on, k, line = hx.state(rs); m = fresh(marks(), rs)
     if p == 'йде' and j.get('start'): return ''
     if p == 'йде': why = f'іспит у фоні ще йде — `{CMD}` (Bash, timeout 600000), тоді вирок і правки'
     elif on and k == 0: return ''   # чисто для всіх моделей на цьому HEAD — хоч би й складено руками
@@ -262,6 +274,9 @@ def selftest():
         open(sol, 'w', encoding='utf-8').write(f"{hc.heads([R])}\nіспит · незрозуміло 5\n{{}}\n\n## 6\n"); case('друга модель без вироку → block (№1)', 'block' in S()); os.remove(sol)
         h1 = hc.heads([R]); put('docs/README.md', '# Довідка\n\nстаре, уточнено\n'); g('commit', '-qam', 'c2'); os.remove(D + '/go')
         t = tick(290_000, 315_000); case('«зупиняє 0» і дрібна правка → дельта, не повний', 'дельта-іспит' in t and job()['kind'] == 'delta'); go(); case('кінець дельти — вирок із --delta (тест 3)', '--delta' in wait(0)[0])
+        os.environ['LENS_EXAM_WHO'] = 'sol'; sol = hx_mark(); os.environ.pop('LENS_EXAM_WHO'); g('commit', '-q', '--allow-empty', '-m', 'c2b'); h2 = hc.heads([R]); mark(2, 0, h2); put('docs/README.md', '# Довідка\n\nще уточнено\n'); g('commit', '-qam', 'c2c')
+        vs = lambda h: open(sol, 'w', encoding='utf-8').write(f"{h}\nіспит · незрозуміло 5\n{{}}\n\n## 6\n\n<!--VERDICT-->\n{json.dumps(dict(head=h, k=5, real=4, stop=4, minor=[], stops=[]))}\n"); vs(h1); a1 = need([R]); vs(h2); a2 = need([R]); os.remove(sol)
+        case('старе «зупиняло» Sol, закрите пізнішим чистим іспитом, — дельта; на тому ж HEAD — повний (зуб oldsol)', (a1, a2) == ('delta', 'run'))
         reset(); mark(2, 0, h1); put('docs/summary/S_SUMMARY_2912_s1.md', '# S1\n\n## §0 ВІДКРИТЕ\n\n**НАСТУПНИЙ КРОК** — `UI-2`.\n\n## §1 Журнал\n\nрядок\n'); g('commit', '-qam', 'c3')
         case('після «зупиняє 0» робота змінила §0 → сам не запускає', tick(290_000, 315_000) == '' and job() is None)
         reset(); os.remove(D + '/exam.md'); os.environ['LENS_EXAM_AUTO_CMD'] = 'echo "вхід не вдався"; exit 1'; tick(290_000, 315_000); go()
