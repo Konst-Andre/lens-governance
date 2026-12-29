@@ -4,7 +4,7 @@
 # Тепер: (1) `lens-hooks.sh report <файл>` судить чернетку ДО надсилання; (2) Stop каже всі зауваження разом; (3) доповнення судиться разом із
 #   тим, що вже на екрані в цьому ж ході, тож переписувати звіт не треба. Зміст (хибна заява) і далі судиться в кожному тексті окремо.
 # Виклик — диспетчер:  join <сесія> < hook.json → той самий JSON з полем turn_text  ·  merge <сесія> < рядки JSON гачків → один block
-#   draft <файл> → JSON події Stop для чернетки  ·  form <файл> → зауваження до будови  ·  selftest (SJ_INJECT=1 — доповнення не склеює → ✗)
+#   draft <файл> → JSON події Stop для чернетки  ·  form <файл> → зауваження до будови  ·  tally <сесія> → лік  ·  selftest (SJ_INJECT=1 — доповнення не склеює → ✗)
 import glob, json, os, re, sys, tempfile
 
 MARK = re.compile(r"^\s*- `[^`\n]{15}`\s")   # рядок маркера — той самий вигляд, що в promise-guard.sh MARK_ROW
@@ -35,6 +35,17 @@ def join(d, sid):
     open(f, 'w', encoding='utf-8').write(d['turn_text'])
     return d
 
+def log(sid, kind):
+    """Лік для ревізії: draft-ok · draft-fix · sent-ok · sent-block — чи чернетка справді прибирає зупинки після надсилання."""
+    if os.environ.get('LENS_DRAFT'): return
+    try: open(state(sid).replace('lens-stop-text-', 'lens-report-') + '.log', 'a').write(kind + '\n')
+    except OSError: pass
+
+def tally(sid):
+    try: L = open(state(sid).replace('lens-stop-text-', 'lens-report-') + '.log').read().split()
+    except OSError: L = []
+    n = L.count; return f"звіт (REPORT-1): чернеток {n('draft-ok') + n('draft-fix')} (з них виправлено {n('draft-fix')}) · відповідей без зупинки {n('sent-ok')} · зупинено після надсилання {n('sent-block')}"
+
 def reasons(raw):
     out = []
     for l in raw.splitlines():
@@ -45,6 +56,7 @@ def reasons(raw):
 
 def merge(raw, sid, draft=False):
     rs = reasons(raw)
+    log(sid, 'sent-block' if rs else 'sent-ok')
     if not rs:
         if not draft and os.path.exists(state(sid)): os.remove(state(sid))
         return ''
@@ -83,6 +95,7 @@ def selftest():
     c('звичайний звіт → тиша', form('**Що ти побачиш:** хмарку.\n\n**Маршрут:**\n- **Від тебе:** нічого\n\n💡 одна') == [])
     c('довгий звіт → зауваження; код і адреси не рахуються', form('а' * 2700) and not form('```\n' + 'а' * 9000 + '\n```\n[x](https://' + 'a' * 3000 + ')'))
     c('стартове без переїзду → зауваження; з переїздом → тиша', form('```text\nСтарт\n```') and not form('Переїжджаємо.\n```text\nСтарт\n```'))
+    os.environ.pop('LENS_DRAFT', None); log('t', 'draft-fix'); merge('', 't'); merge('{"reason":"x"}', 't'); c('лік: чернетка, чисто, зупинено', tally('t').endswith('без зупинки 1 · зупинено після надсилання 1') and 'чернеток 1' in tally('t'))
     __import__('shutil').rmtree(md, ignore_errors=True)
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)
     bad = sum(not v for _, v in ok); print(f'─── stop_join selftest: {len(ok) - bad}/{len(ok)} ───'); return 1 if bad else 0
@@ -96,4 +109,6 @@ if __name__ == '__main__':
         except Exception as e: print(raw); print(f'stop_join: {type(e).__name__}: {e}', file=sys.stderr)
     elif a[0] == 'merge': print(merge(sys.stdin.read(), a[1], a[2] == 'draft'), end='')
     elif a[0] == 'draft': print(json.dumps(draft(a[1]), ensure_ascii=False))
+    elif a[0] == 'tally': print(tally(a[1]))
+    elif a[0] == 'log': log(a[1], a[2])
     elif a[0] == 'form': print('\n'.join('будова: ' + x for x in form(open(a[1], encoding='utf-8').read())), end='')

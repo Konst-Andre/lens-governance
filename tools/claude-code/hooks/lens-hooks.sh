@@ -230,6 +230,7 @@ if [ "$ev" = report ]; then   # REPORT-1: чернетка звіту → усі
   t="$(mktemp -d)"; e="$(python3 "$h/stop_join.py" draft "$2")"; s="$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
   cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "$t/" 2>/dev/null
   r="$(printf '%s' "$e" | LENS_MARK_DIR="$t" LENS_SHADOW_DIR="$t" LENS_DRAFT=1 bash "${BASH_SOURCE[0]}" Stop)"; f="$(python3 "$h/stop_join.py" form "$2")"; rm -rf "$t"
+  k=draft-fix; [ -z "$r$f" ] && k=draft-ok; python3 "$h/stop_join.py" log "$s" "$k"; python3 "$h/stop_join.py" tally "$s"
   [ -z "$r$f" ] && { echo "✓ звіт готовий — надсилай один раз"; exit 0; }
   printf '%s\n' "$r" "$f" | sed '/^$/d'; exit 1
 fi

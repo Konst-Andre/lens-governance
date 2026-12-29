@@ -432,6 +432,8 @@ if __name__ == '__main__':
         n = numbers(sys.argv[2] if len(sys.argv) > 2 else ''); print(n['ctx'], n['w'] - RESERVE_OUT); sys.exit(0)
     if cmd == 'line': print(line(sys.argv[2] if len(sys.argv) > 2 else newest())); sys.exit(0)
     if cmd == 'marker':
+        # REPORT-1: маркер збирають перед самим звітом — тут і нагадуємо; stderr, щоб рядок не потрапив у блок маркера
+        print('→ звіт Konst: чернетку у файл і `bash ' + os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lens-hooks.sh') + ' report <файл>`, тоді надіслати один раз', file=sys.stderr)
         av = [x for x in sys.argv[2:] if x != '--chatgpt']; out = marker(newest(), time.time(), av[0] if av else '<причина>')
         if '--chatgpt' in sys.argv[2:] or chatgpt_used(newest()):   # S82 (Konst 15.12.2026): відповідь, де кликали модель ChatGPT (Sol · Luna · Terra), — ще рядок її ЗАЛИШКУ; нема — тиша
             try:
