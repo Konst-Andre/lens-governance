@@ -781,7 +781,7 @@ WSD_VER = re.compile(r'^2\.(?:1[6-9]|[2-9]\d)$')   # «wsd 2.42» — версі
 
 
 def g26(root):
-    """G26 — зовнішнє джерело без дати (К5-1, H-C 06.10.2026). Рядок живого .md (поза archive/ і sessions/)
+    """G26 — зовнішнє джерело без дати (К5-1, H-C 06.10.2026). Рядок живого .md (поза archive/, sessions/ і reviews/)
     із зовнішнім URL, а дати нема ні в рядку, ні в найближчому заголовку вище → ⚠ «звірено коли?».
     URL у бектиках (шаблон адреси, код) і власні адреси Konst (github.com/Konst-Andre, raw, Pages, workers.dev,
     claude.ai) — не судяться. ⚠, не ✗: дата — евристика (рядок-продовження, дата в абзаці вище)."""
@@ -791,7 +791,7 @@ def g26(root):
     date = re.compile(r'\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}|\b20\d\d\b|не перевірено|дати не видно|дат не видно')
     hits = []
     for dp, dns, fns in os.walk(root):
-        dns[:] = [d for d in dns if d not in ('.git', 'archive', 'sessions', 'node_modules')]
+        dns[:] = [d for d in dns if d not in ('.git', 'archive', 'sessions', 'reviews', 'node_modules')]   # reviews/ — чужі звіти, не канон (аудит Sol 29.12.2026: 42 хибні рядки)
         for fn in fns:
             if not fn.endswith('.md'):
                 continue

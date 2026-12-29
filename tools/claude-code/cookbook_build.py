@@ -96,7 +96,7 @@ def run(root, k):
     with tempfile.NamedTemporaryFile('w', suffix='.md', encoding='utf-8') as f:
         f.write(R[k]); f.flush()
         go = lambda *a: subprocess.run(['node', os.path.join(root, DIR, k + '.mjs'), '--recipe=' + f.name, '--src=' + src, *a], capture_output=True, text=True, timeout=120)
-        teeth = dict(x.split(':') for x in go('--teeth').stdout.split() if ':' in x); code = go('--code').stdout.strip()
+        teeth = dict(x.split(':') for x in go('--teeth').stdout.split() if ':' in x); c = go('--code'); code = c.stdout.strip() if c.returncode == 0 else ''   # впав, хоч щось і надрукував, — хешу нема (аудит Sol 29.12.2026)
         if len(teeth) < 2 or not code: sys.exit(f'✗ {k}: тест без вад (--teeth друкує «вада:номер перевірки») чи хешу коду (--code) — печатки не буде')
         base = go(); print(base.stdout + base.stderr[-600:], end='')
         if base.returncode: sys.exit(f'✗ {k}: за текстом рецепту не збирається — правити рецепт, не тест')

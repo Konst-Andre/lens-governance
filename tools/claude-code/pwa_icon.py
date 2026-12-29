@@ -230,6 +230,8 @@ def deco_check(c):
     d = c.get('deco')
     if not d:
         return
+    if not isinstance(d, dict):
+        raise SystemExit(f'конфіг deco: це об\'єкт {{"cx", "cy", "r"}}, а не «{d}»')
     if d.get('kind', 'magnifier') not in DECO:
         raise SystemExit(f'конфіг deco: вид «{d.get("kind")}» не з {list(DECO)}')
     for k in ('cx', 'cy', 'r'):
@@ -324,7 +326,7 @@ def season_check(c):
     for l in se.get('layers', []):
         if l.get('kind') not in SEASON:
             raise SystemExit(f'конфіг season: шар «{l.get("kind")}» не з {list(SEASON)}')
-        if l['kind'] in ('hat', 'snowcap', 'garland', 'globe', 'tree') and not c.get('deco'):
+        if (l['kind'] in ('hat', 'snowcap', 'garland', 'globe', 'tree') or l['kind'] == 'drift' and l.get('style') == 'hill') and not c.get('deco'):   # hill — горб під ручкою лупи
             raise SystemExit(f'конфіг season: шар «{l["kind"]}» рахується від лупи — потрібен deco')
 
 

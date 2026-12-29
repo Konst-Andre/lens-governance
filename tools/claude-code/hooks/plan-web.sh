@@ -199,7 +199,7 @@ def plan_gates(d, msg):
                for i in x['message']['content'] if isinstance(i, dict) and i.get('is_error')}   # невдалий пошук — не пошук (Sol №2)
     uses = [dict(i, _m=(x.get('message') or {}).get('id') or k) for k, x in enumerate(turn) if x.get('type') == 'assistant'
             for i in ((x.get('message') or {}).get('content') or []) if isinstance(i, dict) and i.get('type') == 'tool_use' and not (i.get('id') and i['id'] in bad_ids)]
-    asked_out = any(outward(i) for i in uses); skip = NOTFORM.search(msg) or (NOTFOUND.search(msg) and asked_out)
+    asked_out = any(outward(i) for i in uses); skip = NOTFORM.search(msg) or (NOTFOUND.search(msg) and sum(map(outward, uses)) > 1)   # порожній перший прохід не скасовує другого — про готовий план (профіль ЦИКЛ п.4; аудит Sol 29.12.2026)
     web = skip or asked_out
     # Ворота «П10» (XMODEL-1 §5 крок 4, Konst 14.12 EquipLens S78–S79: Sol кличуть лише за нагадуванням Konst): план вирішує форму,
     #   а в ході нема ні виклику xreview (Bash `xreview.py run` чи навичка external-review), ні рядка «П10: …» → нагадати одним рядком.
@@ -252,7 +252,8 @@ def selftest():
     cases = [('план без пошуку → block', D(plan, [U, T('Bash')]), True),
              ('план з WebSearch у цьому ході → тиша', D(plan, [U, T('WebSearch'), T('Bash')]), False),
              ('пошук лише в МИНУЛОМУ ході не рахується → block', D(plan, [U, T('WebSearch'), U, T('Bash')]), True),
-             ('«практики не знайшов (запити: …)» → тиша', D(plan + '\nпрактики не знайшов (запити: x)', [U, TI('WebSearch', {'query': 'x'})]), False),
+             ('«практики не знайшов (запити: …)» → тиша', D(plan + '\nпрактики не знайшов (запити: x, y)', [U, TI('WebSearch', {'query': 'x'}), TI('WebSearch', {'query': 'y'})]), False),
+             ('«практики не знайшов (запити: …)» після одного запиту → другий прохід лишається (Sol 29.12)', D(plan + '\nпрактики не знайшов (запити: x)', [U, TI('WebSearch', {'query': 'x'})]), True),
              ('аудит 24.12 №1: «практики не знайшов (запити: x)» без жодного запиту → block', D(plan + '\nпрактики не знайшов (запити: x)', [U]), True),
              ('аудит 24.12 №1: «(запити: )» порожньо → block', D(plan + '\nпрактики не знайшов (запити: )', [U, TI('WebSearch', {'query': 'x'})]), True),
              ('аудит 24.12: «крок не вирішує форму» всередині пункту — про підкрок → block', D(plan0 + '\n3. Підпис — тут крок не вирішує форму', [U]), True),

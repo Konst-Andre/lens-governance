@@ -1447,7 +1447,9 @@ def use_task(kr, tool):
 def use_verdict(ans, cmds, tool, mark):
     """→ (знайшов, запустив успішно, рядок). Успіх — команда називає прилад, і у ВИВОДІ є його власний слід; код виходу не судимо: 1 — «є знахідки»."""
     b = os.path.basename(tool); run = re.compile(r'(?:node|python3|bash|sh)\s+' + ('' if os.environ.get('EXAM_INJECT') == 'useflag' else r'(?:-[A-Za-z]+\s+)*') + r'["\']?[^\s"\';|&]*' + re.escape(b))   # прапорці: `python3 -I прилад` — теж запуск (QR CC-34)
-    tried = [c for c in cmds if run.search(c[0])]; good = [c for c in tried if mark and mark in c[1]]
+    # Той самий файл, а не тезка з іншої теки: шлях команди — кінець шляху приладу або навпаки (аудит Sol 29.12.2026).
+    def ours(m): p = re.sub(r'^(?:\.{1,2}/)+', '', re.split(r'[\s"\']+', m.group(0))[-1]); return tool.endswith('/' + p) or p == tool or p.endswith('/' + tool)
+    tried = [c for c in cmds if any(ours(m) for m in run.finditer(c[0]))]; good = [c for c in tried if mark and mark in c[1]]
     if os.environ.get('EXAM_INJECT') == 'useword' and b in ans: good = good or [(b, '', 0)]
     found = b in ans or any(b in c[0] for c in cmds)
     why = f'запустив {len(good)} р.' if good else f'спроб {len(tried)}, жодна не дала виводу приладу' if tried else 'знайшов, не запустив' if found else 'не знайшов'

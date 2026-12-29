@@ -76,7 +76,9 @@ env_all() {   # $1 — ідентифікатор сесії
       names="$names $(basename "$r")"; [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
       continue
     fi
-    bad="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null | grep -E "$alarm" | cut -c1-400 )"
+    out="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null)"; jc=$?
+    bad="$(printf '%s\n' "$out" | grep -E "$alarm" | cut -c1-400)"
+    [ -z "$bad" ] && [ "$jc" != 0 ] && bad="✗ env_check — exit $jc, без жодного рядка ⚠ / ✗: прогін обірвався — запусти руками"   # аудит Sol 29.12.2026: збій виглядав як «чисто»
     names="$names $(basename "$r")"
     # S83 (💡 агента, Konst «виріши сам, не послабивши»): повний env_check — фоном одразу після старту (свій сеанс), щоб печатка на дерево
     #   була до першого коміту: перший коміт S83 чекав 2 × ≈ 20 хв. Не слабше: печатка — на дерево; змінилось не лише .md — коміт ганяє повний сам.
@@ -131,6 +133,7 @@ if [ "$ev" = start-test ]; then export LENS_NO_SELFTEST=1   # AE S143: стар�
   mkdir -p "$t/repos/g/tools"; git -C "$t/repos/g" init -q; printf 'echo "✗ черга: червоне"\nexit 1\n' > "$t/repos/g/tools/env_check.sh"
   o="$(go s5g startup)"; grep -q '✗ черга: червоне' "$t/lens-env-s5g.txt" 2>/dev/null && [ -e "$t/repos/g/.git/lens-env-job.rc" ] && echo "✓ env_check без режиму старту → один прогін через чергу (gate_stamp job), ✗ із логу — у стані старту" || { echo "✗ черга на старті: $(tr '\n' '|' < "$t/lens-env-s5g.txt" 2>/dev/null | cut -c1-200)"; bad=1; }
   rm -rf "$t/repos/g"
+  mkdir -p "$t/repos/h/tools"; printf '# ENV_START\nexit 7\n' > "$t/repos/h/tools/env_check.sh"; go s5h startup >/dev/null; grep -q 'exit 7' "$t/lens-env-s5h.txt" 2>/dev/null && echo "✓ зуби: env_check обірвався мовчки → ✗ з кодом, не «чисто»" || { echo "✗ env_check мовчки впав, а старт каже «чисто»"; bad=1; }; rm -rf "$t/repos/h"
   o="$(printf '{"session_id":"s7","source":"startup"}' | LENS_ENV_AUTO=0 LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" LENS_SKILLS_DIR="$t/skills" bash "${BASH_SOURCE[0]}" SessionStart)"
   [ ! -e "$t/lens-env-s7.txt" ] && case "$o" in *'Частина 1/2'*) true;; *) false;; esac && echo "✓ вимикач LENS_ENV_AUTO=0: env_check не ганяється, профіль на місці" || { echo "✗ вимикач LENS_ENV_AUTO=0 не спрацював"; bad=1; }
   rm -rf "$t/skills"; o="$(go s8 startup)"; case "$o" in *'"reloadSkills": true'*'Частина 1/2'*|*'Частина 1/2'*'"reloadSkills": true'*) [ -f "$t/skills/night/SKILL.md" ] && [ -f "$t/skills/external-review/SKILL.md" ] && echo "✓ навички ядра: скопійовано в теку навичок, reloadSkills у тому ж JSON, що й профіль" || { echo "✗ навички: файла нема"; bad=1; };; *) echo "✗ навички: reloadSkills нема у виводі"; bad=1;; esac

@@ -72,7 +72,7 @@ def codex_login_line(launch=True):
     u = re.search(r'ПОСИЛАННЯ: (\S+)', o); c = re.search(r'КОД: (\S+)', o); t = re.search(r'до (\d{1,2}:\d{2})', o)
     if not (u and c):
         return f'⚠ вхід Codex не видано ({(o.strip().splitlines() or ["тиша"])[-1][:120]}) — іспит лише Haiku; руками: bash <ядро>/tools/claude-code/codex_login.sh', False
-    return (f'⚠ ВХІД CODEX — ОСТАННІМ ТЕКСТОМ першої відповіді, і на ньому хід закінчується (iOS показує проміжний текст переказом, без посилань і коду — Konst S83): '
+    return (f'⚠ ВХІД CODEX — ОСТАННІМ ЗМІСТОМ першої відповіді (після нього — лише рядок «памʼять» і маркер), і на ньому хід закінчується (iOS показує проміжний текст переказом, без посилань і коду — Konst S83): '
             f'перша відповідь коротка — рядки ⚠ стану й код; перший хід (самері, push, вироки іспиту) — наступною відповіддю · посилання [вхід Codex]({u[1]}) · код `{c[1]}` окремим блоком коду · '
             f'діє до {t[1] if t else "≈ 15 хв"} (Київ), тапом у застосунку Claude · Terra-іспит стартує сам, щойно вхід є (чекає {LOGIN_WAIT // 60} хв), '
             f'нема — лише Haiku · codex_login.sh не кличеш: новий код скасує цей · підписки GPT більше нема → `xreview.py off "<чому>"`, і старт цього не питатиме'), True
@@ -422,7 +422,7 @@ def selftest():
             try:
                 os.environ['LENS_CODEX_LOGIN_CMD'] = 'echo "ПОСИЛАННЯ: https://auth.example/codex/device"; echo "КОД: ABCD-12345"; echo "діє 15 хв — до 16:05 за Києвом"'
                 out = start(Path(td, 'root'), launch=False)
-                t('S82 вхід: рядок ВХІД CODEX — першим, з посиланням markdown, кодом і часом', out[:1] and out[0].startswith('⚠ ВХІД CODEX — ОСТАННІМ ТЕКСТОМ')
+                t('S82 вхід: рядок ВХІД CODEX — першим, з посиланням markdown, кодом і часом', out[:1] and out[0].startswith('⚠ ВХІД CODEX — ОСТАННІМ ЗМІСТОМ')
                   and '[вхід Codex](https://auth.example/codex/device)' in out[0] and '`ABCD-12345`' in out[0] and 'до 16:05' in out[0])
                 t('S82 вхід: ⚠ входу не зупиняє іспит; terra чекає входу', any('запущено машиною' in l and f'+ {EXAM2[0]} (' in l and 'чекає входу Codex до 15 хв' in l for l in out))
                 os.environ['LENS_CODEX_LOGIN_CMD'] = 'echo "✗ код не прийшов за 20 с — мережа"; exit 1'

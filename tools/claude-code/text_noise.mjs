@@ -61,7 +61,7 @@ export function collect(scope) {
 }
 // Тексти просто з коду: рядки в лапках (JS) і текст між тегами (HTML). Кожен судимо окремо — вікна тут не знаємо, тож «стіна слів» і «наказовий тон» лишаються екрану.
 export function strings(src, html = false) {
-  const out = [], push = (t, i, act) => { t = t.replace(/\\n/g, ' ').replace(/\\(['"`])/g, '$1').trim(); if (/[А-ЯІЇЄҐа-яіїєґ]{2}/.test(t)) out.push({ t, ln: src.slice(0, i).split('\n').length, act }); };
+  const out = [], push = (t, i, act) => { t = t.replace(/\\n/g, ' ').replace(/\\(['"`])/g, '$1').trim(); if (/[А-ЯІЇЄҐа-яіїєґ]{2}|\b[A-Z]\w*Error\b/.test(t)) out.push({ t, ln: src.slice(0, i).split('\n').length, act }); };
   const blank = m => m.replace(/[^\n]/g, ' '), tags = (t, i) => { let act = 0; for (const m of t.matchAll(/<(\/?)([\w-]*)[^>]*>|[^<>]+/g)) if (m[0][0] === '<') { if (/^(button|label|option|a|summary)$/.test(m[2])) act = Math.max(0, act + (m[1] ? -1 : 1)); } else push(m[0], i + m.index, act > 0); };
   if (html) { tags(src.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, blank), 0); return out; }
   const code = src.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/(^|[\s;{}(),])\/\/[^\n]*/g, blank);

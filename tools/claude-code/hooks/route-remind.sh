@@ -152,7 +152,7 @@ def readback():
     у ПЕРШІЙ відповіді сесії сам переказує прийняте, коротко й з `файл:рядок`; розбіжність, яку бачить Konst, — дешевше за діру через три ходи.
     Ціна — ≤ 6 рядків, без іншої моделі (іспит-прилад — на ревізії). Питання — той самий файл, що в іспиті (одна правда)."""
     qf = pathlib.Path(os.environ.get('LENS_HOOK_DIR') or '.') / '..' / 'handoff_exam_questions.md'
-    try: qs = [ln.strip() for ln in re.findall(r'(?ms)^## \d+\n(.*?)(?=^## \d+\n|\Z)', qf.read_text(encoding='utf-8'))]
+    try: qs = [ln.strip() for ln in re.findall(r'(?ms)^## \d+\.?\n(.*?)(?=^## \d+\.?\n|\Z)', qf.read_text(encoding='utf-8'))]
     except OSError: qs = []
     qs = ' · '.join(f'{i}) ' + q.split('?')[0].strip()   # питання цілим: обрізання на 70 знаках губило «публікація» з п. 4 (аудит S156 №2, бачено на старті S156)
                       for i, q in enumerate(qs, 1)) or 'що першим · рішення попередньої сесії й де · що чекає Konst · чого не робити · де код і гілка · що незрозуміло чи суперечить'

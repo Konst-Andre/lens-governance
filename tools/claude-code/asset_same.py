@@ -208,7 +208,7 @@ def add(top, f, o):
     open(p, 'w', encoding='utf-8').write(json.dumps(L, ensure_ascii=False, indent=1) + '\n')
     return ' '.join(judge(top, it)), 0
 
-def news(top, f, new, old):
+def news(top, f, new, old, listed=None):
     """Для сторожа коміту: ресурси, яких не було в HEAD і нема в списку → рядок або None. new / old — байти файла (old None — новий)."""
     if new is None or f == LIST or OLD.search(f): return None
     if MEDIA.search(f):
@@ -221,7 +221,7 @@ def news(top, f, new, old):
     have = {sha(new): new} if MEDIA.search(f) else atoms(new)
     fresh = {h for h in fresh if not moved(top, have[h], bool(MEDIA.search(f)))}
     if not fresh: return None
-    try: items = load(top)['items']
+    try: items = load(top)['items'] if listed is None else json.loads(listed)['items']
     except (ValueError, KeyError): items = []
     known = {h for it in items for h in it.get('sha', [])}
     if fresh <= known or any(it.get('made') and '*' in it['file'] and fnmatch.fnmatch(f, it['file']) for it in items): return None
@@ -243,10 +243,10 @@ def moved(top, b, whole):
 
 def staged(top):
     """Рядки для сторожа коміту: що в індексі нове й без джерела."""
-    out = []
+    out = []; listed = git(top, 'show', ':' + LIST) or b'{"items": []}'   # список — теж з індексу: запис, що лишився поза комітом, джерела не доводить (аудит Sol 29.12.2026)
     for f in (git(top, 'diff', '--cached', '--name-only', '--no-renames', '-z', '--diff-filter=AM') or b'').decode('utf-8', 'surrogateescape').split('\0'):
         if not f or not (MEDIA.search(f) or TEXT.search(f)): continue
-        r = news(top, f, git(top, 'show', ':' + f), git(top, 'show', 'HEAD:' + f))
+        r = news(top, f, git(top, 'show', ':' + f), git(top, 'show', 'HEAD:' + f), listed)
         if r: out.append(r)
     return out
 

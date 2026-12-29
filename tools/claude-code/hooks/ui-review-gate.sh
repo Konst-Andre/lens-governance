@@ -120,8 +120,8 @@ def src_noise(top, files):   # СХОВАНИЙ текст (помилка, то
     tn = os.path.join(os.path.dirname(os.path.dirname(os.environ.get("UI_GATE_SELF", "x/x/x"))), "text_noise.mjs")
     fs = [f for f in files if re.search(r"\.(m?js|html?)$", f) and "/shots/" not in "/" + f and os.path.isfile(os.path.join(top, f))]
     if not fs or not os.path.isfile(tn): return []
-    try: F = json.loads(subprocess.run(["node", tn, "--src", "--json", *[os.path.join(top, f) for f in fs]], capture_output=True, text=True, timeout=30).stdout or "[]")
-    except (OSError, ValueError, subprocess.TimeoutExpired): return []
+    try: F = json.loads(subprocess.run(["node", tn, "--src", "--json", *[os.path.join(top, f) for f in fs]], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired): print("✗ text_noise.mjs --src не відпрацював — текст диффу не звірено: node " + tn + " --src " + " ".join(fs[:3])); sys.exit(1)   # збій ≠ «шуму нема» (аудит Sol 29.12.2026)
     new = {}
     for f in fs:
         if not git(top, "ls-files", "--", f): new[os.path.join(top, f)] = None; continue
@@ -264,7 +264,7 @@ if mode == "issue":   # позначка видачі в sandbox — за вмі
     if weak: print("✗ «Перед видачею»: " + " · ".join(weak) + " — кожен пункт: «N ✓ доказ (число · вивід · знімок)» або «N н/з, бо …». Пункти: " + " · ".join(f"{n}) {t}" for n, t in items)); sys.exit(1)
     # Стенд з рухом без «Рентгена» Konst не може заміряти на телефоні (Світло УЗ, раунд 24, 24.12.2026: «якого фіга отакі лічильники… наш рентген»).
     page = re.sub(r"<!--.*?-->", "", open(f, encoding="utf-8", errors="replace").read(), flags=re.S)   # згадка в коментарі — не підключення (аудит 24.12: Sol №4 ⟂ Sonnet)
-    if re.search(r"\.animate\(|@keyframes", page) and not re.search(r"__xray|xray\.js", page) and not re.search(r"без рентгена, бо \S", note):
+    if re.search(r"\.animate\(|@keyframes|requestAnimationFrame\(", page) and not re.search(r"xray\.js|__xray\s*=[^=]", page) and not re.search(r"без рентгена, бо \S", note):
         print("✗ у файлі є рух, а «Рентгена» нема: підключи tools/claude-code/xray.js перемикачем (tools/claude-code/SHOTS.md, пункт «Рентген») — або в огляді «без рентгена, бо …»"); sys.exit(1)
     # Важелі без кнопки, що копіює вибір: Konst мусить диктувати його голосом (Світло УЗ, раунд 52, 27.12.2026: «колись робив, потім перестав»; fit_v13 видано з «6 н/з»).
     if re.search(r"id=.fit\b|data-k=|Важелі", page) and not re.search(r"Мій (вибір|топ)|📋", page) and not re.search(r"без копіювання, бо \S", note):
@@ -539,7 +539,7 @@ if mode == "selftest":
         f8 = f"{sb}/P/s_v8.html"; open(f8, "w").write("<script>x.animate([],1)</script>")
         r = iss(f8, note, full); say(r.returncode == 1 and "Рентгена" in r.stdout, "зуби: рух без Рентгена → ✗")
         r = iss(f8, note + " · без рентгена, бо суджу на ПК", full); say("Рентгена" not in r.stdout, "рух з причиною «без рентгена, бо …» → далі")
-        open(f8, "w").write("<script>x.animate([],1);window.__xray</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); open(f8, "w").write("<!-- xray.js --><script>x.animate([],1)</script>"); r = iss(f8, note, full); say("Рентгена" in r.stdout, "«Рентген» лише в коментарі → ✗"); os.remove(f8)
+        open(f8, "w").write("<script src=\"xray.js\"></script><script>x.animate([],1)</script>"); r = iss(f8, note, full); say("Рентгена" not in r.stdout, "рух з Рентгеном → далі"); open(f8, "w").write("<script>requestAnimationFrame(f);window.__xray</script>"); r = iss(f8, note, full); say(r.returncode == 1 and "Рентгена" in r.stdout, "зуби: рух кадрами й гола згадка __xray → ✗"); open(f8, "w").write("<!-- xray.js --><script>x.animate([],1)</script>"); r = iss(f8, note, full); say("Рентгена" in r.stdout, "«Рентген» лише в коментарі → ✗"); os.remove(f8)
         f9 = f"{sb}/P/s_v9.html"; open(f9, "w").write('<button data-k="qr">QR</button>'); r = iss(f9, note, full); say(r.returncode == 1 and "копіює вибір" in r.stdout, "зуби: важелі без «Мій вибір · Скопіювати» → ✗")
         open(f9, "w").write('<button data-k="qr">QR</button><button>Мій вибір</button>'); r = iss(f9, note, full); say("копіює вибір" not in r.stdout, "важелі з кнопкою вибору → далі")
         open(f9, "w").write("<p>аркуш без важелів</p>"); r = iss(f9, note, full); say("копіює вибір" not in r.stdout, "сторінка без важелів → кнопки не вимагаємо"); os.remove(f9)
