@@ -1148,7 +1148,8 @@ BR_DAYS = 2
 def branch_alive(repo, name, sha, base, wf=None):
     """Влита верхівка, а гілка жива: названа в workflows (бот) або молодша за BR_DAYS (паралельна сесія). Один захист на ревізію (18) і старт (start_facts sweep_branches)."""
     wf = git(repo, 'grep', '-h', '-e', '', base, '--', '.github/workflows') if wf is None else wf
-    return bool(re.search(r'(?<![\w./-])' + re.escape(name) + r'(?![\w/-])', wf)) or time.time() - int(git(repo, 'log', '-1', '--format=%ct', sha) or 0) <= BR_DAYS * 86400
+    if re.search(r'(?<![\w./-])' + re.escape(name) + r'(?![\w/-])', wf): return 'бот'
+    return 'свіжа' if time.time() - int(git(repo, 'log', '-1', '--format=%ct', sha) or 0) <= BR_DAYS * 86400 else ''
 
 def merged_branches(repo, timeout=5):
     """→ [(гілка, sha)] на origin, повністю влиті в origin/main (крім main, поточної й верхівки ≡ main); None — не перевірено."""

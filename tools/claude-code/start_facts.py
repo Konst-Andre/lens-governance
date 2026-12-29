@@ -9,7 +9,7 @@
 #                      (2) самері іншої сесії (трейлер Claude-Session; запасна — `session_<id>` шапки) → «народи S<N+1>, витісни S<N-1>»;
 #                          ядро (sessions/Lens_gov/…_<ТЕМА>_<ДДММ>.md) — лише в сесії ядра: «нове самері ядра»; docs/summary/ — «поруч, та сама форма»;
 #                      (1б) S85: старі origin/claude/*, що повністю входять у поточну (ядро — у origin/main), → ⓘ «видали конектором gh_branch»
-#                          з expected_head; не входять → ⚠ «гілка поза поточною» (sweep_branches);
+#                          з expected_head; злита, але молодша за 2 доби → ⓘ із сесією автора й готовим викликом; не входять → ⚠ «гілка поза поточною» (sweep_branches);
 #                      (3) нова сесія → іспит нового агента фоном (handoff_exam.py run; модель · effort · ціна — у рядку старту,
 #                          «так» Konst S74 12.12 на запуск машиною; вимикач LENS_EXAM_AUTO=0).
 #   lint <самері>    — сторож: ⚠ на ревізії, не блокує, на старті не друкується (S85); вирок — ⏰ 12.01.2027 у kernel/Lens_governance_CHERGA.md `START-1`:
@@ -178,7 +178,7 @@ def sweep_branches(repo, skip=(), on_main=False):
     входять у поточну роботу, — ⓘ з командою конектора (git-проксі й класифікатор не пускають `git push --delete`; дім процедури — CLAUDE_CODE.md
     «Видалити гілку на GitHub»). Входить = верхівка — предок HEAD після перемотки і предок гілки, що лишається на origin (main · поточна · `skip`);
     ядро й репо без самері (on_main) — предок origin/main. Не чіпає поточну, гілку, до якої перемотано (`skip`), і верхівку ≡ HEAD / origin/main
-    (свіжа гілка живої паралельної сесії — як handoff_check (18)). Не входить — ⚠ без команди. Неглибокий клон ховає предка: спершу добираємо історію, не вийшло — ⓘ «не звірено» (зуб START_INJECT=shallow).
+    (свіжа гілка живої паралельної сесії — як handoff_check (18)). Злита, але свіжа (< BR_DAYS) — ⓘ з сесією автора й готовим викликом: видаляти, коли та закінчила. Не входить — ⚠ без команди. Неглибокий клон ховає предка: спершу добираємо історію, не вийшло — ⓘ «не звірено» (зуб START_INJECT=shallow).
     Зуб: START_INJECT=nobranch — рядків нема."""
     if os.environ.get('START_INJECT') == 'nobranch':
         return []
@@ -186,7 +186,9 @@ def sweep_branches(repo, skip=(), on_main=False):
     ls = git(repo, 'ls-remote', '--heads', 'origin', 'refs/heads/claude/*', t=20)
     heads = [(l.split('\t')[1][len('refs/heads/'):], l.split('\t')[0]) for l in ls.stdout.splitlines() if '\t' in l]
     heads = [(h, sha) for h, sha in heads if h != cur and h not in skip]
-    if ls.returncode or not heads:
+    if ls.returncode:
+        return ['ⓘ гілки не звірено — GitHub не відповів на git ls-remote; повтори start_facts.py start']   # тиша читалась би як «чисто»
+    if not heads:
         return []
     if git(repo, 'fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main', '+refs/heads/claude/*:refs/remotes/origin/claude/*', t=60).returncode:
         return []
@@ -197,12 +199,14 @@ def sweep_branches(repo, skip=(), on_main=False):
     anc = lambda a, b: git(repo, 'merge-base', '--is-ancestor', a, b).returncode == 0
     head, main = rp('HEAD'), rp('refs/remotes/origin/main')
     keep = [k for k in ([main] if on_main else [main, rp(f'refs/remotes/origin/{cur}')] + [rp(f'refs/remotes/origin/{b}') for b in skip]) if k]
-    gone, stray = [], []
+    gone, stray, young = [], [], []
     for h, sha in sorted(heads):
         if sha in (head, main):
             continue
         if keep and (on_main or anc(sha, head)) and any(anc(sha, k) for k in keep):
-            if os.environ.get('START_INJECT') != 'alive' and hc.branch_alive(str(repo), h, sha, main): continue   # аудит sonnet 24.12: старт радив прибрати живу гілку паралельної сесії
+            al = os.environ.get('START_INJECT') != 'alive' and hc.branch_alive(str(repo), h, sha, main)
+            if al == 'свіжа': young.append((h, sha))
+            if al: continue   # аудит sonnet 24.12: старт радив прибрати живу гілку паралельної сесії
             gone.append((h, sha))
         else:
             stray.append((h, git(repo, 'rev-list', '--count', f'{main if on_main else head}..{sha}').stdout.strip() or '?'))
@@ -213,8 +217,13 @@ def sweep_branches(repo, skip=(), on_main=False):
     if gone:
         more = f' … ще {len(gone) - SWEEP_SHOW} (gh_branch list)' if len(gone) > SWEEP_SHOW else ''
         out.append(f'ⓘ гілки, що повністю входять у {"origin/main" if on_main else "поточну"} (нічого не губиться): {len(gone)} — видали сам конектором '
-                   f'Lens_GitHub gh_branch (action delete, repo {slug}): ' + ' · '.join(f'`{h}` (expected_head `{sha[:7]}`)' for h, sha in gone[:SWEEP_SHOW])
+                   f'Lens_GitHub gh_branch (action delete, repo {slug}): ' + ' · '.join(f'`{h}` (expected_head `{sha}`)' for h, sha in gone[:SWEEP_SHOW])
                    + more + '; не `git push --delete` (класифікатор і git-проксі не пускають); після — git ls-remote')
+    for h, sha in young:   # Konst 29.12.2026 («чому ти їх не чистив»): вчорашню злиту гілку старт обминав мовчки. Вік не каже, чи сесія жива, — каже її стан
+        who = re.findall(r'Claude-Session: \S*?(session_\w+)', git(repo, 'log', '-1', '--format=%B', sha).stdout)
+        out.append(f'ⓘ злита гілка, свіжа (< {hc.BR_DAYS} діб): `{h}` — чи ще працює її сесія: '
+                   + (f'claude-code-remote get_session `{who[-1]}`' if who else 'автора не видно — спитай Konst')
+                   + f'; закінчила — видали сам: Lens_GitHub gh_branch {{"action":"delete","repo":"{slug}","name":"{h}","expected_head":"{sha}"}}; працює — не чіпай')
     if stray and shallow() and os.environ.get('START_INJECT') != 'shallow':   # історію не добрали — не знаємо, а не «поза поточною»
         out.append(f'ⓘ гілки не звірено — клон обрізаний: {len(stray)}; нічого не прибирай; git fetch --unshallow origin, тоді start_facts.py start')
         stray = []
@@ -407,7 +416,7 @@ def selftest():
             t('позаду й дерево чисте — fast-forward сам', any('перемотано до `claude/old`' in l for l in out) and (r / 'x.txt').exists())
             sw = [l for l in out if 'повністю входять' in l]
             t('S85 гілки: входить у поточну після перемотки — ⓘ з конектором, назвою й expected_head', len(sw) == 1 and sw[0].startswith('ⓘ')
-              and f'`claude/part` (expected_head `{part[:7]}`)' in sw[0] and 'gh_branch' in sw[0] and 'не `git push --delete`' in sw[0])
+              and f'`claude/part` (expected_head `{part}`)' in sw[0] and 'gh_branch' in sw[0] and 'не `git push --delete`' in sw[0])
             t('S85 гілки: поточна, перемотана й ≡ main — не в переліку', bool(sw) and not any(f'`claude/{b}`' in sw[0] for b in ('new', 'old', 'fresh')))
             t('S85 гілки: не входить — ⚠ «поза поточною» з числом комітів, без команди видалення',
               any(l.startswith('⚠ гілка поза поточною: `claude/stray` (+1 комітів)') and 'gh_branch' not in l for l in out))
@@ -494,13 +503,15 @@ def selftest():
                 sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k\n\nClaude-Session: https://claude.ai/code/session_OLD')
                 ok_ = Path(tdb, 'k.git'); sh(tdb, 'git', 'init', '-q', '--bare', str(ok_)); sh(k, 'git', 'remote', 'add', 'origin', str(ok_))
                 sh(k, 'git', 'push', '-q', 'origin', 'main:claude/k-old')
-                os.environ['GIT_COMMITTER_DATE'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()); (k / 'k1.txt').write_text('1'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k1')
+                os.environ['GIT_COMMITTER_DATE'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()); (k / 'k1.txt').write_text('1'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k1\n\nClaude-Session: https://claude.ai/code/session_LIVE')
                 sh(k, 'git', 'push', '-q', 'origin', 'main:claude/k-live'); os.environ['GIT_COMMITTER_DATE'] = '2026-11-01T10:00:00Z'
                 (k / 'k2.txt').write_text('2'); sh(k, 'git', 'add', '-A'); sh(k, 'git', 'commit', '-qm', 'k2')
                 sh(k, 'git', 'push', '-q', 'origin', 'main')
                 out = start(Path(tdb, 'root2'), launch=False)
                 t('ядро (а): сесія ядра — «нове самері ядра» у sessions/Lens_gov/, без S<N>', any('сесія ядра — нове самері' in l and 'sessions/Lens_gov/Lens_governance_session_summary_<ТЕМА>_' in l for l in out))
-                t('QR CC-34 гілки: влита, але молодша за 2 доби (жива паралельна сесія) — не радимо прибрати (зуб START_INJECT=alive)', not any('`claude/k-live`' in l for l in out))
+                t('QR CC-34 гілки: влита, але молодша за 2 доби (жива паралельна сесія) — не радимо прибрати (зуб START_INJECT=alive)', not any('`claude/k-live`' in l and 'повністю входять' in l for l in out))
+                t('29.12 гілки: свіжа злита — названа, з сесією автора й готовим викликом, не тиша', any('`claude/k-live`' in l and 'get_session `session_LIVE`' in l and '"expected_head":"' + git(k, 'rev-parse', 'HEAD~1').stdout.strip() in l for l in out))
+                t('29.12 гілки: GitHub не відповів — ⓘ, не тиша', (sh(k, 'git', 'remote', 'set-url', 'origin', '/nema'), any('не відповів' in l for l in sweep_branches(k, on_main=True)), sh(k, 'git', 'remote', 'set-url', 'origin', str(ok_)))[1])
                 t('S85 гілки ядра: предок origin/main — ⓘ з командою конектора', any(l.startswith('ⓘ') and 'origin/main' in l and '`claude/k-old`' in l and 'gh_branch' in l for l in out))
                 sf = Path(tdb, 'shal'); sh(tdb, 'git', 'clone', '-q', '--depth', '1', '--branch', 'main', f'file://{ok_}', str(sf)); was = git(sf, 'rev-parse', '--is-shallow-repository').stdout.strip()
                 sw = sweep_branches(sf, on_main=True)
