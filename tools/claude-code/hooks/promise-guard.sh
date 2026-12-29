@@ -16,6 +16,9 @@
 #      «пам'ять: …» — тепер і в блоці stop() (proof_gap); запобіжник — вердикти «хибне» в журналі гачків, знаменник — ходи тіні (`tally`): хибних > 1 на 10 ходів → назад у тінь. Зуб: PG_INJECT=6.
 #   ⑥ (пропуск Konst 06.12.2026, ядро REV-7: «чому ти не видав мені таблицю лімітів») маркер — останнім блоком: нема · не останній · неповний
 #      → block (marker_verdict); цифра «5 год» ≡ останній замір list_events у журналі — тінь (mark_numbers): Stop буває раніше за запис журналу. Зуб: PG_INJECT=7.
+#   ⑫ (ROUTE-7, Konst 29.12.2026: «після кожної відповіді твоєї роботи… Маршрут, що потребується від мене, що не зроблено») звіт про роботу
+#      (≥ 400 знаків без маркера й рядка «пам'ять» і ≥ 2 робочі інструменти в ході) без блоку «Маршрут» або без його рядків «далі», «не зроблено»,
+#      «від тебе» → block (route_verdict); коротка відповідь чи відповідь без роботи — тиша. Зуб: PG_INJECT=14.
 #   ⑦ (REV-7 Г10, EquipLens S63: агент відклав роботу «до стиснення»; Konst 21.11 — стиснення автоматичне) звіт обіцяє роботу
 #      «після стиснення» / «чекаю стиснення» / «відкладаю до стиснення» (поза «…» і кодом; «після скиду» — ні: це ліміт) → block «працюй далі». Зуб: PG_INJECT=8.
 #   ⑪ (пропуск Konst 25.12.2026: «довірився б на слово… це був би фейл») «рецепт A140 готовий / перевірено / можна передавати» — лише коли
@@ -193,6 +196,8 @@ BLOCK_HINT = {'claim-no-hash': "заява дії — лише з хешем к�
               'no-line': "профіль «ЗВІТ»: перед маркером — рядок «пам'ять: <коміт> (самері §0 · доми)» або «пам'ять: нового нема»",
               'none-dirty': "«нового нема» — лише коли дерево чисте й HEAD на GitHub: закоміть і запуш або назви коміт",
               'no-sha': "у рядку «пам'ять: …» — хеш коміту або «нового нема»", 'fake-sha': "хеш у «пам'ять: …» — з git, не з голови",
+              'no-route': "профіль «ЗВІТ»: перед 💡 — «**Маршрут:**» рядками «Де ми · Далі · Не зроблено · Від тебе» з самері §0 і черги, не з пам'яті чату",
+              'route-part': "допиши названий рядок; нема чого сказати — «Не зроблено: нема», «Від тебе: нічого»",
               'no-mark': "останнім блоком — маркер: list_events (rate_limit_event) → python3 <ядро>/tools/claude-code/hooks/ctx_watch.py marker \"<причина>\", блок як є",
               'mark-not-last': "маркер — останнім: після нього нічого (рядок «пам'ять» і 💡 — перед ним)",
               'mark-partial': "маркер — цілим блоком з ctx_watch.py marker, не вручну"}
@@ -200,7 +205,7 @@ CLAIM_BLOCK = False   # EquipLens S68 09.12: хибних 2 за ≈ 8 ході�
 def proof_gap(d):
     """REV-7 Г1 (рішення агента за дорученням Konst 06.12, EquipLens S62): судді тіні В-377 — у блок. → причина або None."""
     if INJ == '6': return None
-    for name, fn in (('пам\'ять', mem_verdict), ('маркер', marker_verdict)) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
+    for name, fn in (('маршрут', route_verdict), ('пам\'ять', mem_verdict), ('маркер', marker_verdict)) + ((('заява = доказ', claim_verdict),) if CLAIM_BLOCK else ()):
         v = fn(d)
         if v: return (f"Ворота «{name}» (В-377 · REV-7 Г1): {v[1]}\nЯк виправити: {BLOCK_HINT.get(v[0], '')}. "
                       f"Хибне — вердикт «хибне» в HOOK_JOURNAL.md §1 + тест; хибних > 1 на 10 ходів — назад у тінь (`archive/summaries/Lens_gov/Lens_kernel_BRIEF_REV-7_closed.md` Г1).")
@@ -328,6 +333,39 @@ def marker_verdict(d):
     if 'контекст' not in t or not (('5 год' in t and 'тиждень' in t) or 'зміряй' in t):
         return ('mark-partial', "маркер неповний: потрібні рядки «контекст» і «5 год» + «тиждень» (або «ліміти — зміряй»)")
     return None
+
+ROUTE_HEAD = re.compile(r"(?mi)^[\s>#*_-]*маршрут[*_\s]*(?::|$)")
+def work_tools(path):
+    """Робочі інструменти ходу (після останнього справжнього повідомлення Konst); list_events і ctx_watch — збірка маркера, не робота.
+    Журналу нема — None. Сповіщення фонового завдання ходу не починає: робота до нього й після — один звіт."""
+    n = 0
+    try: L = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError: return None
+    for l in reversed(L):
+        try: r = json.loads(l)
+        except ValueError: continue
+        if r.get('isSidechain'): continue
+        c = (r.get('message') or {}).get('content')
+        if r.get('type') == 'user' and not r.get('isMeta'):
+            tx = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
+            if tx.strip() and not tx.lstrip().startswith(('<task-notification', '[SYSTEM NOTIFICATION')): break
+        if r.get('type') == 'assistant' and isinstance(c, list):
+            n += sum(1 for x in c if isinstance(x, dict) and x.get('type') == 'tool_use'
+                     and not str(x.get('name')).endswith('list_events') and 'ctx_watch.py marker' not in json.dumps(x.get('input') or {}))
+    return n
+
+def route_verdict(d):
+    """⑫ ROUTE-7: звіт про роботу без повного «Маршруту». → (вид, текст) або None. Вид: no-route · route-part."""
+    if INJ == '14': return None
+    msg = re.sub(r"```.*?```", " ", d.get('last_assistant_message') or '', flags=re.S)
+    body = '\n'.join(l for l in msg.split('\n') if not MARK_ROW.match(l) and not MLINE.match(l))
+    if len(body.strip()) < 400 or (work_tools(d.get('transcript_path') or '') or 0) < 2: return None
+    m = ROUTE_HEAD.search(body)
+    if not m: return ('no-route', "звіт про роботу без блоку «Маршрут»: Konst не бачить, де ми, що далі, що не зроблено й що потрібно від нього")
+    part = body[m.end():].lstrip('*_ '); end = re.search(r"(?m)^\s*(?:#{1,4}\s|\*\*(?!\s*(?:де ми|далі|не зроблено|від тебе|попутно))|💡|---)", part, re.I)
+    part = part[:end.start()] if end else part
+    miss = [k for k, rx in (('Далі', r"(?<!\w)далі(?!\w)"), ('Не зроблено', r"не\s+зроблено"), ('Від тебе', r"від\s+тебе")) if not re.search(rx, part, re.I)]
+    return ('route-part', "у «Маршруті» бракує: " + ', '.join(miss)) if miss else None
 
 def mark_numbers(d):
     """Тінь: відсоток «5 год» у маркері ≡ останній замір list_events у журналі сесії (рука чи старий маркер — розбіжність).
@@ -660,11 +698,36 @@ def selftest_block():
            ('маркер: «ліміти — зміряй» замість 5 год і тижня → тиша', proof_gap(D("пам'ять: нового нема\n\n- `████        41%` контекст · крок\n- `              ?` ліміти — зміряй")) is None),
            ('маркер: порожні рядки в кінці не ламають «останнім» → тиша', proof_gap(D("пам'ять: нового нема" + MK + "\n\n")) is None),
            ('маркер: після маркера пункт «- `a.py` — змінено» → block «не останнім» (аудит 06.12)', 'не останнім' in (proof_gap(D("пам'ять: нового нема" + MK + "\n\n- `a.py` — змінено")) or '')),
+           *route_cases(T, D, MK),
            ('маркер-тінь: без журналу сесії — тиша (не вигадує замір)', mark_numbers(D("пам'ять: нового нема" + MK)) is None)]
     for k, v in save.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
     return out
+
+def route_cases(T, D, MK):
+    """⑫ ROUTE-7: журнал ходу з роботою (Edit + Bash), з самим лише маркером, зі сповіщенням посередині."""
+    def tr(name, *rows):
+        p = os.path.join(T, name); open(p, 'w', encoding='utf-8').write('\n'.join(json.dumps(r) for r in rows) + '\n'); return p
+    user = lambda t: {'type': 'user', 'message': {'content': t}}
+    use = lambda *n: {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': x, 'input': {'command': y}} for x, y in n]}}
+    work = tr('r1.jsonl', user('роби'), use(('Edit', ''), ('Bash', 'git commit')))
+    mark = tr('r2.jsonl', user('роби'), use(('Edit', ''), ('Bash', 'x')), user('скільки?'), use(('mcp__x__list_events', ''), ('Bash', 'python3 a/ctx_watch.py marker "x"')))
+    wake = tr('r3.jsonl', user('роби'), use(('Edit', ''), ('Bash', 'x')), user('<task-notification>\nготово\n</task-notification>'))
+    end, long = "\n\nпам'ять: нового нема" + MK, 'Що ти побачиш: ' + 'зміна на екрані. ' * 40
+    full = '\n\n**Маршрут:**\n- **Де ми** — `X-1`\n- **Далі** — крок 2\n- **Не зроблено** — нема\n- **Від тебе** — нічого\n\n**💡 Пропоную:** ідей нема'
+    R = lambda m, tp: route_verdict(dict(D(m + end), transcript_path=tp))
+    kind = lambda v: v[0] if v else None
+    return [('⑫ довгий звіт про роботу без «Маршруту» → block', kind(R(long, work)) == 'no-route'),
+            ('⑫ той самий звіт іде в блок stop()', 'Ворота «маршрут»' in (proof_gap(dict(D(long + end), transcript_path=work)) or '')),
+            ('⑫ повний «Маршрут» → тиша', R(long + full, work) is None),
+            ('⑫ без «Від тебе» → block; «від тебе» поза блоком не рахується', kind(R('Від тебе: код. ' + long + full.replace('- **Від тебе** — нічого\n', ''), work)) == 'route-part'),
+            ('⑫ заголовком «## Маршрут» і без жирного → тиша', R(long + '\n\n## Маршрут\nДе ми: X. Далі: Y. Не зроблено: нема. Від тебе: нічого.', work) is None),
+            ('⑫ слово «маршрут» у реченні — не блок → block', kind(R(long + '\nМаршрут пішохода змінено, далі, не зроблено, від тебе.', work)) == 'no-route'),
+            ('⑫ коротка відповідь після роботи → тиша', R('Готово, перевірено.', work) is None),
+            ('⑫ довга відповідь на питання без роботи (лише маркер) → тиша', R(long, mark) is None),
+            ('⑫ сповіщення фонового завдання хід не обриває → block', kind(R(long, wake)) == 'no-route'),
+            ('⑫ журналу нема → тиша', R(long, '') is None)]
 
 def selftest_recipe():
     """⑪: тимчасове ядро — A9 з готовим кодом без збірки, A8 без коду."""
