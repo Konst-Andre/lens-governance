@@ -160,7 +160,7 @@ def verdict(d):
         return ("Ворота «записав ≠ зробив» (Konst S146): рядок «пропуск Konst» без виправлення — " + bad[0].strip()[:160] + "…\n"
                 "Рядок закритий лише з хешем коміту виправлення в бектиках (`abc1234`, що є в git) і зубом (selftest · --inject · пункт чек-листа). "
                 "Не встигаєш виправити в цьому ході — напиши в рядку «НЕ ЗРОБЛЕНО: чому · коли» і першими рядками звіту «не зроблено: …». Запис — не дія.")
-    if opened and not SAID.search(msg[:1500]):
+    if opened and not (SAID.search(msg[:1500]) or SAID.search((d.get('turn_text') or '')[:1500])):   # REPORT-1: «не зроблено» вже на екрані в цьому ж ході
         return ("Ворота «записав ≠ зробив» (Konst S146): у журналі є відкритий рядок цієї сесії «НЕ ЗРОБЛЕНО» (" + opened[0].strip()[:120] +
                 "…), а у звіті нема «не зроблено: …» на початку. Konst має бачити невиконане першим — допиши блок «не зроблено: що · чому · коли».")
     return None
@@ -352,7 +352,7 @@ def work_tools(path):
             if tx.strip() and not tx.lstrip().startswith(('<task-notification', '[SYSTEM NOTIFICATION')): break
         if r.get('type') == 'assistant' and isinstance(c, list):
             n += sum(1 for x in c if isinstance(x, dict) and x.get('type') == 'tool_use'
-                     and not str(x.get('name')).endswith('list_events') and 'ctx_watch.py marker' not in json.dumps(x.get('input') or {}))
+                     and not str(x.get('name')).endswith('list_events') and not re.search(r'ctx_watch\.py marker|lens-hooks\.sh\S* report', json.dumps(x.get('input') or {})))
     return n
 
 def route_verdict(d):
@@ -365,6 +365,7 @@ def route_verdict(d):
     if not m: return ('no-route', "звіт про роботу без блоку «Маршрут»: Konst не бачить, де ми, що далі, що не зроблено й що потрібно від нього")
     part = body[m.end():].lstrip('*_ '); end = re.search(r"(?m)^\s*(?:#{1,4}\s|\*\*(?!\s*(?:де ми|далі|не зроблено|від тебе|попутно))|💡|---)", part, re.I)
     part = part[:end.start()] if end else part
+    add = re.search(r"(?mi)^[\s>#*_-]*доповнення", body[m.end():]); part += body[m.end():][add.start():] if add else ''   # REPORT-1: рядок, дописаний доповненням, — до того самого «Маршруту»
     miss = [k for k, rx in (('Далі', r"(?<!\w)далі(?!\w)"), ('Не зроблено', r"не\s+зроблено"), ('Від тебе', r"від\s+тебе")) if not re.search(rx, part, re.I)]
     return ('route-part', "у «Маршруті» бракує: " + ', '.join(miss)) if miss else None
 
@@ -724,6 +725,7 @@ def route_cases(T, D, MK):
             ('⑫ повний «Маршрут» → тиша', R(long + full, work) is None),
             ('⑫ без «Від тебе» → block; «від тебе» поза блоком не рахується', kind(R('Від тебе: код. ' + long + full.replace('- **Від тебе** — нічого\n', ''), work)) == 'route-part'),
             ('⑫ заголовком «## Маршрут» і без жирного → тиша', R(long + '\n\n## Маршрут\nДе ми: X. Далі: Y. Не зроблено: нема. Від тебе: нічого.', work) is None),
+            ('⑫ рядок «Від тебе» дописано доповненням → тиша (REPORT-1)', kind(R(long + full.replace('- **Від тебе** — нічого\n', '') + '\n\n**Доповнення до звіту:**\n- **Від тебе:** нічого\n', work)) is None),
             ('⑫ слово «маршрут» у реченні — не блок → block', kind(R(long + '\nМаршрут пішохода змінено, далі, не зроблено, від тебе.', work)) == 'no-route'),
             ('⑫ коротка відповідь після роботи → тиша', R('Готово, перевірено.', work) is None),
             ('⑫ довга відповідь на питання без роботи (лише маркер) → тиша', R(long, mark) is None),

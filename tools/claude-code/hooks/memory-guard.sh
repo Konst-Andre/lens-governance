@@ -81,7 +81,11 @@ def real_user(x):
 def verdict(d):
     if d.get('stop_hook_active'): return None
     if not d.get('transcript_path'): return None   # AE S143: без шляху до розмови — тиша, не падіння (журнал помилок гачків)
-    L = [json.loads(l) for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8') if l.strip()]
+    L = []
+    for l in open(os.path.expanduser(d['transcript_path']), encoding='utf-8', errors='replace'):   # журнал пишеться паралельно: недописаний рядок не валить суд (REPORT-1)
+        try: x = json.loads(l)
+        except ValueError: continue
+        if isinstance(x, dict): L.append(x)
     idx = [i for i, x in enumerate(L) if real_user(x)]
     if not idx: return None
     # REV-7 Г5 (EquipLens S46 26.11, хибне): хід, що почався зі сповіщення системи (<task-notification> фонового завдання), — не відповідь Konst;
@@ -126,7 +130,9 @@ def verdict(d):
     if not cues: return None
     # REV-7 Г5 (AE S153 18.11, хибне): хід закінчено планом із питанням «так?» (профіль: «так» перед зміною файла) — запис іде разом із кодом
     #   після «так», не в цьому ході → тиша. Ризик: рішення попереднього «так» лишилось без запису, поки агент питає наступне — прийнято (REV-7 Г5)
-    if ASK_YES.search(last_text(L, idx[-1])[-400:]): return None
+    #   REPORT-1: кінець відповіді — і з самої події (чернетки ще нема в журналі), без рядків маркера
+    fin = '\n'.join(l for l in (d.get('last_assistant_message') or '').split('\n') if not re.match(r"\s*- `[^`]{15}`\s", l)).rstrip()
+    if ASK_YES.search(last_text(L, idx[-1])[-400:]) or ASK_YES.search(fin[-400:]): return None
     # AE S151 (16.11.2026, хибне): у JSON перенос — два знаки «\\n», і «EOF\\ngit commit» після heredoc не давав межі слова перед git → коміт не видно;
     #   перенос повертаємо справжнім до пошуку (зуб — «коміт з нового рядка після heredoc → тиша»)
     for x in L[idx[-1] + 1:]:
@@ -184,7 +190,12 @@ def selftest():
         open(RM, 'w', encoding='utf-8').write(row('обрано' if 'уже' in name else 'примірка'))
         got = verdict({'transcript_path': tr(msgs), 'stop_hook_active': active, 'cwd': repo}) is not None
         print(('✓ ' if got == want else '✗ ') + name); bad += got != want
-    print(f"─── memory-guard selftest: {len(cases) - bad}/{len(cases)} ───"); return bad
+    # REPORT-1: недописаний рядок журналу — суд живий; питання «так?» у чернетці, якої ще нема в журналі, — тиша
+    p = tr([U('Так, згоден'), A('ls'), R]); open(p, 'a').write('{"type":"assis'); d = {'transcript_path': p, 'cwd': repo}
+    more = [('недописаний рядок журналу не валить суд → block', verdict(d) is not None),
+            ('чернетка з «чекаю на твоє «так»» над маркером → тиша', verdict(dict(d, last_assistant_message='План. Чекаю на твоє «так»\n\n- `████        41%` контекст · x')) is None)]
+    for name, v in more: print(('✓ ' if v else '✗ ') + name); bad += not v
+    n = len(cases) + len(more); print(f"─── memory-guard selftest: {n - bad}/{n} ───"); return bad
 
 if sys.argv[1] == 'selftest': sys.exit(1 if selftest() else 0)
 try:

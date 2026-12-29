@@ -182,6 +182,11 @@ open(sys.argv[1],"w").write(json.dumps(r[0])+"\n"); open(sys.argv[2],"w").write(
   mk='- `████        41%` контекст · x\n- `████        41%` 5 год · x\n- `████        41%` тиждень · x'
   o="$(rp "Готово, без рядка." false)"; [ "$(printf '%s' "$o" | grep -c .)" = 1 ] && case "$o" in *"«пам'ять»"*"«маркер»"*) true;; *) false;; esac && echo "✓ REPORT-1: бракує двох рядків → один block з обома" || { echo "✗ REPORT-1: «$(printf '%s' "$o" | cut -c1-300)»"; bad=1; }
   o="$(rp "Доповнення:\nпам'ять: нового нема\n\n$mk" true)"; [ -z "$o" ] && echo "✓ REPORT-1: доповнення лише з бракованим → тиша" || { echo "✗ REPORT-1 доповнення: «$(printf '%s' "$o" | cut -c1-300)»"; bad=1; }
+  mkdir -p "$t/home/.claude/projects/p"; printf '{"type":"user","message":{"content":"Котрий час"}}\n' > "$t/home/.claude/projects/p/rp2.jsonl"
+  rd() { env HOME="$t/home" CLAUDE_CODE_SESSION_ID=rp2 LENS_JOURNAL="$t/none.md" LENS_MARK_DIR="$t" LENS_ROOT="$t/none" bash "${BASH_SOURCE[0]}" report "$1"; }
+  printf "%b" "Готово.\n\nпам'ять: нового нема\n\n$mk" > "$t/ok.md"; printf "%b" "Готово.\n\n**Маршрут:** далі. Мержити?" > "$t/no.md"; printf '\300\n' > "$t/bin.md"
+  o="$(rd "$t/ok.md")"; r1=$?; o2="$(rd "$t/no.md")"; r2=$?; o3="$(rd "$t/bin.md")"; r3=$?
+  case "$r1$r2$r3:$o2:$o3" in 012:*«маркер»*будова:*:*"суд не відбувся"*) echo "✓ REPORT-1: report — чиста чернетка ✓, хибна → і суди, і будова, нечитна → не ✓";; *) echo "✗ REPORT-1 report: $r1 $r2 $r3 «$(printf '%s · %s · %s' "$o" "$o2" "$o3" | cut -c1-500)»"; bad=1;; esac
   rm -rf "$t"; exit $bad
 fi
 if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
@@ -227,10 +232,12 @@ fi
 [ "$ev" = PreCompact ] && { LENS_HOOKS="$h" bash "$h/precompact_guard.sh"; exit $?; }   # AE S140 (FAB-2, «так» Konst): сторож «ревізія → /compact» — ручне стиснення з незакоміченим / незапушеним → вихід 2 (зупинено), авто — відкладає до ревізії, нижче стелі (AE S145, В-373); інструкції переказу + факти git — його stdout
 if [ "$ev" = report ]; then   # REPORT-1: чернетка звіту → усі зауваження ДО надсилання; вихід 1 — є що виправити
   [ -f "${2:-}" ] || { echo "Запуск: bash lens-hooks.sh report <файл чернетки>"; exit 2; }
-  t="$(mktemp -d)"; e="$(python3 "$h/stop_join.py" draft "$2")"; s="$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
-  cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "$t/" 2>/dev/null
-  r="$(printf '%s' "$e" | LENS_MARK_DIR="$t" LENS_SHADOW_DIR="$t" LENS_DRAFT=1 bash "${BASH_SOURCE[0]}" Stop)"; f="$(python3 "$h/stop_join.py" form "$2")"; rm -rf "$t"
-  k=draft-fix; [ -z "$r$f" ] && k=draft-ok; python3 "$h/stop_join.py" log "$s" "$k"; python3 "$h/stop_join.py" tally "$s"
+  t="$(mktemp -d)"; e="$(python3 "$h/stop_join.py" draft "$2" 2>"$t/draft-errors.log")" || { echo "✗ суд не відбувся: $(tail -n1 "$t/draft-errors.log")"; rm -rf "$t"; exit 2; }; s="$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
+  cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "${LENS_MARK_DIR:-/tmp}/lens-stop-text-$s" "$t/" 2>/dev/null
+  r="$(printf '%s' "$e" | LENS_MARK_DIR="$t" LENS_SHADOW_DIR="$t" LENS_DRAFT=1 bash "${BASH_SOURCE[0]}" Stop)"; f=""; [ "$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["stop_hook_active"])')" = True ] || f="$(python3 "$h/stop_join.py" form "$2" 2>>"$t/draft-errors.log")"
+  x="$(grep -E 'Traceback|[Ss]yntax ?[Ee]rror|Error:|command not found' "$t/draft-errors.log" 2>/dev/null | grep -v Traceback | sort -u | head -3)"; rm -rf "$t"
+  [ -n "$x" ] && { printf '%s\n' "$r" "$f" | sed '/^$/d'; echo "✗ суд неповний — впав суддя: $x"; exit 2; }
+  k=draft-fix; [ -z "$r$f" ] && k=draft-ok; python3 "$h/stop_join.py" log "$s" "$k" "$2"; python3 "$h/stop_join.py" tally "$s"
   [ -z "$r$f" ] && { echo "✓ звіт готовий — надсилай один раз"; exit 0; }
   printf '%s\n' "$r" "$f" | sed '/^$/d'; exit 1
 fi
@@ -242,6 +249,7 @@ in="$(cat)"
 tool="$(printf '%s' "$in" | grep -o '"tool_name" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
 sid="$(printf '%s' "$in" | grep -o '"session_id" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | tr -cd 'A-Za-z0-9_-')"
 E="/tmp/lens-hook-errors-${sid:-nosession}.log"   # AE S143: падіння гачка — не тиша; stderr гачків сюди, handoff_check рахує «Traceback» → ✗ (було 2>/dev/null: впалий гачок виглядав як «нема що сказати»)
+[ -n "${LENS_DRAFT:-}" ] && E="${LENS_MARK_DIR:-/tmp}/draft-errors.log"   # чернетка: падіння судді видно в самому report
 # журнал спрацювань (HOOK-5, 10.10.2026): кожна відповідь гачка — рядок у /tmp/lens-hooks-<сесія>.tsv (час · подія · гачок · суть);
 # на переїзді handoff_check рахує їх і вимагає вердикти в tools/claude-code/hooks/HOOK_JOURNAL.md (справжнє · хибне · дубль · пропуск)
 fire() {   # $1 — гачок, $2 — його вивід (не порожній)
@@ -295,7 +303,7 @@ case "$ev" in
   stop)   # усі суди разом: гачок пам'яті, перевірка перед переїздом (HOOK-3.2), «сказав — перевір» (promise-guard, AE S146), «план без світу» (HOOK-2.5)
     # тінь (FAB-1 10.11 · В-377 14.11.2026): «заява дії = доказ» + рядок «пам'ять: …» (злито з memory_line.py) проти стану git. Лише пише вирок у
     #   /tmp/lens-shadow-<сесія>.tsv, нічого не друкує й не блокує; підсумок сесії — bash promise-guard.sh tally <сесія> (рядком у журнал гачків щосамері)
-    printf '%s' "$in" | bash "$h/promise-guard.sh" shadow "${sid:-nosession}" > /dev/null 2>&1
+    [ -n "${LENS_DRAFT:-}" ] || printf '%s' "$in" | bash "$h/promise-guard.sh" shadow "${sid:-nosession}" > /dev/null 2>&1
     ks() { o="$(printf '%s' "$in" | bash "$h/konst-miss.sh" stop 2>>"$E")"; [ -n "$o" ] && { fire konst-yes-stop "$o"; return 0; }; return 1; }   # EquipLens S45: прийнята 💡 без блоку «Підсилення» → block
     rj() { o="$(printf '%s' "$in" | python3 "$h/rejected-guard.py" stop 2>>"$E")"; [ -n "$o" ] && { fire rejected-guard "$o"; return 0; }; return 1; }   # EquipLens S45: 💡 повторює відхилене (REJECTED_IDEAS.md)
     cr() { o="$(printf '%s' "$in" | python3 "$h/../core_sync.py" stop 2>>"$E")"; [ -n "$o" ] && { fire core-reach-stop "$o"; return 0; }; return 1; }   # QR CC-31: коміт ядра без «діє: …» у звіті → block
@@ -303,7 +311,8 @@ case "$ev" in
     #   текстом, що вже на екрані (stop_join.py). `report <файл>` — той самий суд для чернетки, без журналу спрацювань і без позначок сесії.
     judges() { run memory-guard.sh stop; run handoff-remind.sh stop; run promise-guard.sh stop; ks; rj; run plan-web.sh stop; cr; }
     in="$(printf '%s' "$in" | python3 "$h/stop_join.py" join "${sid:-nosession}" 2>>"$E")"
-    judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" ${LENS_DRAFT:+draft} 2>>"$E" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
+    m=""; case "$in" in *'"stop_hook_active": true'*) m=cont;; esac; [ -n "${LENS_DRAFT:-}" ] && m=draft
+    judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" $m 2>>"$E" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
   prompt)   # перевірка перед переїздом (HOOK-3.2), інакше — аркуш середовища на прохання (ENV-1), інакше — «пропуск, знайдений Konst» (HOOK-5)
     o="$(run handoff-remind.sh "" || run env-remind.sh "" || run konst-miss.sh "")"
     y="$(printf '%s' "$in" | bash "$h/konst-miss.sh" yes 2>>"$E")"; [ -n "$y" ] && o="$(mrg "$o" "$(fire konst-yes "$y")")"

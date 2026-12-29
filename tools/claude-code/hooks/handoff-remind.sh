@@ -146,6 +146,12 @@ def selftest():
                           ('Stop HOOK-3.3: 💡 без переїзду → тиша', S('Готово. 💡 Пропоную: зробити одну сторінку-мапу продукту простими словами.', s='i4'), False)]:
         out = stop(d, [t], t); ok = (out is not None and 'HOOK-3.3' in out) == want
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
+    # REPORT-1 (Sol 29.12.2026, №1): незаписана 💡 і незроблена ревізія — разом; доповнення без нового коміту — тиша, з новим — ще раз суд
+    os.remove(rm); o = stop(S(IDEA, s='j1'), [t], t); act = lambda: stop(dict(S('**Доповнення:** ідею записав.', True, 'j1'), turn_text=IDEA.replace('нема', 'сторінку-мапу продукту простими словами')), [t], t)
+    o2 = act(); open(os.path.join(r, 'k.md'), 'w').write('k'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'k'); o3 = act()
+    ok = o is not None and 'HOOK-3.3' in o and 'REV-2' in o and o2 is None and o3 is not None and 'REV-2' in o3
+    print(('✓' if ok else '✗') + ' Stop REPORT-1: 💡 й ревізія одним зауваженням; після правки без ревізії — знову block'); bad += not ok
+    sealed()
     open(os.path.join(r, '.git', 'lens-readonly'), 'w').close()
     ok = stop(S('Переїжджаємо. ```text\nСтарт: …\n```', s='p4'), [t], t) is None
     print(('✓' if ok else '✗') + ' Stop: клон лише для читання (.git/lens-readonly) → тиша (хибне AE S103)'); bad += not ok
@@ -275,19 +281,22 @@ def unquoted(t):
 
 def stop(d, roots, mark_dir='/tmp'):
     """Stop: переїзд оголошує агент (стартове чи «переїжджаємо» у відповіді) — є ✗ → block, щоб виправив до кінця ходу."""
-    if d.get('stop_hook_active'): return None
-    msg = d.get('last_assistant_message') or ''
+    act = d.get('stop_hook_active'); msg = (d.get('turn_text') if act else '') or d.get('last_assistant_message') or ''   # REPORT-1: доповнення судиться з усім текстом ходу
     if not (STOP_TRIG.search(unquoted(msg)) or any(STARTER.search(b) for b in re.findall(r'```text(.*?)```', msg, re.S))): return None   # AE S139: блок text — стартове, лише коли в ньому «старт» / «самері» (промпт моделі в блоці text — не переїзд)   # AE S93 → S129: «стартове повідомлення» в реченні агента — не переїзд (хибне); переїзд — блок стартового чи «переїжджаємо»
     rs = repos(roots)
     if not rs: return None
+    #   REPORT-1 (Sol 29.12.2026, №1): обидві причини разом — раніше незаписана 💡 ховала незроблену ревізію; на продовженні — ще раз лише коли HEAD змінився після блоку
+    said = os.path.join(mark_dir, 'lens-rev2-' + re.sub(r'\W', '', d.get('session_id') or 'x')); now = heads(rs); out = []
+    if act and os.path.exists(said) and open(said).read() == now: return None
     gap = idea_missing(msg, rs)   # HOOK-3.3: 💡 з відповіді-переїзду не записана — блок щоразу (stop_hook_active рятує від кола)
-    if gap: return ("Гачок «💡 на переїзді» (HOOK-3.3, Stop): ти оголошуєш переїзд і даєш «💡 Пропоную: " + gap + "…», а ні стартове, ні §0 самері не мають рядка «💡 …» з нею.\n"
+    if gap: out.append("Гачок «💡 на переїзді» (HOOK-3.3, Stop): ти оголошуєш переїзд і даєш «💡 Пропоную: " + gap + "…», а ні стартове, ні §0 самері не мають рядка «💡 …» з нею.\n"
                     "Запиши в самері §0 і в стартове рядок «💡 чекає вироку Konst: <суть> — не як прийняту» (AE CLAUDE.md «Самері», Konst S135), закоміть і запуш, тоді стартове. "
                     "Konst не мусить повертатись у закриту сесію, щоб сказати «запиши».")
     rg = rev_gap(msg, rs)   # REV-2: ревізія при переїзді — машиною (блок щоразу; stop_hook_active рятує від кола)
-    if rg: return ("Гачок «ревізія при переїзді» (REV-2, Stop): ти даєш стартове, а ревізія не доведена —\n· " + '\n· '.join(rg) +
+    if rg: out.append("Гачок «ревізія при переїзді» (REV-2, Stop): ти даєш стартове, а ревізія не доведена —\n· " + '\n· '.join(rg) +
                    "\nЗроби ревізію з виводу handoff_check (не з пам'яті), закоміть, запуш і дай у відповіді таблицю «що · дім · коміт», тоді стартове. "
                    "Якщо це не переїзд — одним рядком скажи це й заверши.")
+    if out: open(said, 'w').write(now); return '\n\n'.join(out)
     mark = os.path.join(mark_dir, 'lens-handoff-stop-' + re.sub(r'\W', '', d.get('session_id') or 'x'))
     h = heads(rs)
     if os.path.exists(mark) and open(mark).read() == h: return None

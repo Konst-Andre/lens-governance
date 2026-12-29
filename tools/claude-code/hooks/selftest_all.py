@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 SKIP = {'selftest_all.py'}          # себе не ганяє; audit_prompts.sh з 09.12.2026 має selftest (детектор мертвих проходів) — моделей не кличе
 NO_TEST_OK = {'profile_parts.py'}                        # бібліотека profile-test диспетчера — тестується там
-SPECIAL = {'lens-hooks.sh': ['start-test', 'profile-test']}   # диспетчер: свої режими замість selftest
+SPECIAL = {'lens-hooks.sh': ['start-test', 'profile-test', 'repo-hooks-test']}   # диспетчер: свої режими замість selftest
 ROOT = os.path.dirname(os.path.dirname(TOOLS))
 # 💡 ядра 06.12.2026 («так з підсиленням» Konst): тести поза hooks/ і tools/claude-code/*.sh|py теж у прогоні — гейт ядра й прилади на Node
 #   (заміри 06.12: Lens_validate 1 с · pw_quiet 1 с · ui_lint 34 с · xray_selftest --quick 13 с). tools/tester/explore.py selftest — НЕ тут:
