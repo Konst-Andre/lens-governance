@@ -67,3 +67,7 @@
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/SHOTS.md 29.12 | ✓ прийнято 10 · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-shots-md.md` |
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/templates/AUDIT_world_prompt.md 29.12 | ✓ прийнято 8 (1 частково) · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-template.md` |
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:kernel/cookbook/Lens_cookbook_INDEX.md 29.12 | ✓ прийнято 17 · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-kernel-cookbook-lens_cookb.md` |
+| 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:CLAUDE.md 29.12, другий погляд | ✓ прийнято 4 · відхилено 3 | `reviews/audit/2026-12-29_lens-claude-sonnet.md` |
+| 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:kernel/wsd/Work_Standard.md 29.12, другий погляд | ✓ прийнято 1 · відхилено 0 | `reviews/audit/2026-12-29_work-standard-sonnet.md` |
+| 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:tools/cloudflare/CLOUDFLARE.md 29.12, другий погляд | ✓ прийнято 1 · відхилено 1 | `reviews/audit/2026-12-29_cloudflare-sonnet.md` |
+| 2026-12-29 | audit | claude-sonnet-5-6 · medium | аудит lens-governance:tools/claude-code/templates/env_check_template.sh 29.12, другий погляд | ✓ прийнято 5 · відхилено 1 | `reviews/audit/2026-12-29_env-check-template-sonnet.md` |

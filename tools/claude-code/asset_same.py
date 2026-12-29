@@ -58,7 +58,7 @@ def atoms(b):
 def parts(path, b, name=None):
     """Що порівнюємо видом bytes: у текстовому файлі — вшите (з --name — лише між мітками); решта — файл цілком."""
     if name: return atoms((fragment(b.decode('utf-8', 'replace'), name) or '').encode())
-    if TEXT.search(path) and not path.lower().endswith('.svg'): return atoms(b)
+    if TEXT.search(path) and not path.lower().endswith('.svg'): return atoms(b) or {sha(b): b}   # вшитого нема — файл цілком (`xray.js`, `.md`; аудит Sonnet 29.12.2026)
     return {sha(b): b}
 
 def canon(b): return sha(json.dumps(json.loads(b.decode('utf-8-sig'), parse_float=lambda x: ['#n', x], parse_int=lambda x: ['#n', x]), sort_keys=True, ensure_ascii=False).encode())
@@ -116,8 +116,8 @@ def compare(kind, f, mine, src, name=None):
     A = parts(f, mine, name); B = {sha(src): src, **atoms(src)}
     if INJ() == 'count' and len(A) == len(atoms(src)): return True, 'стільки ж', sorted(A)   # зуб: лічити штуки замість порівнювати
     if not A: return False, 'у файлі нема що порівнювати вшитого (картинки, шрифту); шматок коду — `--kind text --name <ім\'я>` з мітками, JSON — `--kind data`', []
-    miss = [k for k in A if k not in B]
-    return not miss, f'байт у байт: {len(A)} з {len(A)}' if not miss else f'не ті байти, що в джерелі: {len(miss)} з {len(A)}{size_note(A[miss[0]], B)}', sorted(A)
+    miss = [k for k in A if k not in B]; half = not name and TEXT.search(f) and atoms(mine) and sha(mine) not in B
+    return not miss, f'байт у байт: {len(A)} з {len(A)}' + (' (лише вшите; решту тексту не звірено)' if half else '') if not miss else f'не ті байти, що в джерелі: {len(miss)} з {len(A)}{size_note(A[miss[0]], B)}' + (' — шматок коду: `--kind text --name <ім\'я>` з мітками' if TEXT.search(f) and not atoms(mine) else ''), sorted(A)
 
 def dims(b):
     try:
@@ -171,8 +171,8 @@ def files(top, pat):
     return (x for x in ls if x and (x == pat or fnmatch.fnmatch(x, pat)))
 
 def check(top):
-    try: L = load(top)
-    except ValueError as e: return ['✗ ' + LIST + f' — зламаний JSON: {e}'], 1
+    try: L = load(top); L['items']
+    except (ValueError, KeyError, TypeError) as e: return ['✗ ' + LIST + f' — зламаний JSON: {e}'], 1
     out = [judge(top, it) for it in L['items']]
     bad = sum(x[0] == '✗' for x in out)
     if not out: return [f'ⓘ перенесені ресурси: списку {LIST} нема — нема чого звіряти'], 0

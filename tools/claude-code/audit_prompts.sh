@@ -4,6 +4,7 @@
 # Прохід «+» на зовнішніх фактах — AUDIT_MODELS=haiku <клас> <файл> (haiku іде з --effort medium; Haiku 5.5 — Claude Code ≥ 2.1.293, code.claude.com/docs/en/model-config, 07.12.2026).
 # Мала правка — AUDIT_SINCE=<коміт останнього аудиту файла> <клас> <файл>: аудитор судить лише змінені рядки (і місця видалення) та їхні суперечності з рештою файла; повний прохід — AUDIT_template.md п.4.
 # code — sonnet --effort high: прилад, сторож, тест чи код застосунку замість інструкцій (AUDIT_world_prompt.md п. 8; Konst 25.12.2026); разом з AUDIT_SINCE — лише нове.
+# AUDIT_EFFORT=medium — інша глибина, коли її назвав Konst (29.12.2026: Sonnet 5.6 medium).
 # AUDIT_THIRD=fable — ще прохід ЛИШЕ за явним словом Konst (Fable — за реальні кошти, 04.10.2026).
 # Формула (клас, пакет, перед запуском) — lens-governance:tools/claude-code/templates/AUDIT_template.md «Коли і скільки» (AUD-2).
 # Аудит на Sol за тими самими правилами (Konst 27.12.2026) — python3 <ядро>/tools/claude-code/xreview.py audit <файл>[:від-до] [--focus "…"]: репо без мережі, тоді світ без репо; звіт — reviews/audit/.
@@ -119,7 +120,7 @@ for f in "$@"; do
   fi
   for m in $models; do
     while [ -e "$OUT/$n.$m.json" ] || [ -e "$OUT/$n.$m.txt" ]; do n="${n}_"; done   # той самий час — суфікс, не перезапис
-    eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
+    eff="--effort high"; [ "$m" = haiku ] && eff="--effort medium"; [ -n "${AUDIT_EFFORT:-}" ] && eff="--effort $AUDIT_EFFORT"   # haiku — medium (Проба №5, MODELS.md: на фактах ≈ high за пів ціни; аудит ядра 07.12.2026 — документи казали medium, скрипт ставив high). sonnet теж high: 06.10 на wsd знайшов ядро знахідок opus за пів ціни; без --effort думав у 7 разів менше
     timeout 1500 claude -p --model "$m" $eff "${world[@]}" --output-format json "$(ap_ask "$cls" "$(realpath "$f")")$focus" > "$OUT/$n.$m.json" 2> "$OUT/$n.$m.err"   # stderr окремо: попередження CLI (06.10: «Ignoring … permissions») ламали JSON
     line=$(python3 - "$OUT/$n.$m.json" "$OUT/$n.$m.txt" <<'PY'
 import json, sys

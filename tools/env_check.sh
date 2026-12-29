@@ -17,7 +17,7 @@ if [ -z "${WO_INNER:-}" ] && [ -f tools/claude-code/warn_owner.py ]; then
 fi
 
 # база
-git fetch -q origin main 2>/dev/null || true
+git fetch -q origin main 2>/dev/null || echo "⚠ база: git fetch не вдався — «попереду на N» нижче зі старої копії, не з GitHub"
 [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 60 git fetch -q --unshallow origin 2>/dev/null   # повна історія — до боргу аудиту (`audit_class.py debt` читає всі записи журналу) і до doc_health M10–M11 (git blame); аудит sonnet 09.12
 echo "база: $(git branch --show-current) HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-parse --short origin/main 2>/dev/null) (origin/main попереду на $(git rev-list --count HEAD..origin/main 2>/dev/null))"
 
