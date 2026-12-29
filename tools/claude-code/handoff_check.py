@@ -1071,6 +1071,7 @@ def done(rs):
     if not rs: return True, ''
     if not seal_ok(rs):
         s = stored_seal(rs)
+        if s and s.startswith('ревізія ⚠') and (c := re.search(r'стеля іспиту: [^·]+', s)): return False, c.group(0).strip()   # EXAM-3 (ґ): далі — слово Konst, не ще одне коло
         return False, ('печатки ревізії на HEAD нема' if not s else 'печатка на HEAD не ✓: ' + s[:120])
     for r in rs:
         if pushed(r) is False: return False, f'{os.path.basename(r)}: HEAD не на origin (ls-remote)'

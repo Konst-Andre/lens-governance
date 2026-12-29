@@ -118,6 +118,10 @@ def selftest():
     sealed('⚠')
     o = stop(S(MV + TB, s='v2'), [t], t); ok = o is not None and 'ревізію не завершено' in o
     print(('✓' if ok else '✗') + ' Stop REV-2: мітка є, печатка ⚠ (мітку пише й гачок порога) → block'); bad += not ok
+    open(rm, 'a').write(' · стеля іспиту: 3 кола (зупиняло 5 → 3 → 1) · x\n')
+    o1 = stop(S(MV + TB, s='v5'), [t], t); o2 = stop(S(MV + TB + '\nВід тебе: стеля іспиту — лишилось одне: черга.', s='v6'), [t], t)
+    ok = o1 is not None and 'стеля іспиту: 3 кола' in o1 and (o2 is None or 'REV-2' not in o2)
+    print(('✓' if ok else '✗') + ' Stop EXAM-3 (ґ): стеля трьох кіл → block, доки Konst не сказано; сказано у звіті → пропускає, а не нове коло'); bad += not ok
     sealed()
     o = stop(S(MV, s='v3'), [t], t); ok = o is not None and 'таблиці ревізії' in o and hh in o
     print(('✓' if ok else '✗') + ' Stop REV-2: свіжа мітка, без таблиці й без коміту сесії → block з обома'); bad += not ok
@@ -263,7 +267,9 @@ def rev_gap(msg, rs):
     (практика: Stop-гачок, що перевіряє стан, а не слова — codingwithroby «The Stop Hook That Won't Let Claude Lie to You», 13.11.2026)."""
     gaps = []
     ok, why = HCK.done(rs)   # REV-8 латка 1: та сама перевірка, що в PreCompact — печатка ✓ на HEAD + іспит + push, не «мітка свіжіша за коміт»
-    if not ok:
+    if not ok and why.startswith('стеля іспиту'):   # EXAM-3 (ґ): три кола чи зупиняльних не меншає — переїзд пускаємо, коли Konst це прочитає
+        if 'стеля іспиту' not in msg: gaps.append(f'{why} → ще одного кола не роби: скажи Konst у «Від тебе» рядком «стеля іспиту: …» — що саме лишилось')
+    elif not ok:
         gaps.append(f'ревізію не завершено ({why}) → python3 lens-governance/tools/claude-code/handoff_check.py revision (✗ — виправ, коміт, push, ще раз) і іспит handoff_exam.py run на HEAD')
     if not TABLE.search(msg):
         gaps.append('у відповіді нема таблиці ревізії «| що | дім | коміт |» — кожне рішення · прилад · правило сесії з домом і комітом')

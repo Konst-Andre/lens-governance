@@ -48,6 +48,7 @@ EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')   # claude --help, 2.1.330, 
 BUDGET = '1.00'   # $ на один іспит — стеля; haiku на AE ≈ заміряно в брифі REV-5 §5 крок 4
 sys.path.insert(0, HERE)
 import handoff_check as hc   # одна правда: репо сесії, HEAD, стартове, самері
+import exam_stop as es   # EXAM-3 крок 2: «зупиняє» чи «дрібне» — за місцем знахідки
 
 def questions(path=QFILE):
     t = open(path, encoding='utf-8').read()
@@ -761,7 +762,14 @@ def verdict(src, root='/home/user'):
     for n in items: items[n]['item'] = its[n - 1].strip()[:300] if n <= len(its) else None   # крок 6: обидва уривки — пункт і доказ
     real = sum(1 for n in range(1, k + 1) if items[n]['v'] != '✗')   # ? — не певен = справжній
     mm = _meta(ls)   # крок 5: вирок — до ID раунду й хешу відповіді мітки
-    open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'round': mm.get('round'), 'ans': mm.get('ans'), 'items': items}, ensure_ascii=False) + '\n')
+    # EXAM-3 крок 2: клас справжньої знахідки дає машина за `шлях:рядок`; без адреси чи поза переліком — «зупиняє». Зуб: EXAM_INJECT=nostop.
+    h0 = dict(zip(rs, ls[0].split(' '))); live_, nx = es.ctx(rs, h0, summ); stops, minor = [], []
+    for n in range(1, k + 1):
+        if items[n]['v'] == '✗': continue
+        st, wh = es.by_ref(items[n]['ref'], items[n]['item'], rs, h0, live_, nx); items[n]['stop'] = st; items[n]['where'] = wh
+        (stops if st else minor).append(f"{n} `{items[n]['ref'] or 'без адреси'}` — {wh}")
+    open(mark_path(), 'w', encoding='utf-8').write(txt + '\n<!--VERDICT-->\n' + json.dumps({'head': ls[0], 'k': k, 'real': real, 'stop': len(stops), 'stops': stops, 'minor': minor, 'round': mm.get('round'), 'ans': mm.get('ans'), 'items': items}, ensure_ascii=False) + '\n')
+    if mm.get('round') and not live: round_set(mm['round'], os.environ.get('LENS_EXAM_WHO') or 'haiku', stop=len(stops), minor=len(minor))   # лічба за раундами — для стелі
     rep = repeats(ls[0], items, items6(txt.split('\n\n', 1)[-1]) or [])
     if os.environ.get('EXAM_INJECT') == 'kept':   # зуб: стара підказка — рядок у самері
         tip = ''.join(f'\nповтор ✗: пункт {n} уже був хибним у раунді на іншому HEAD → рядок у «Свідомо лишено» §0 самері тим самим комітом'
@@ -775,7 +783,8 @@ def verdict(src, root='/home/user'):
     try: rv = hc.stored_seal(rs)   # крок 7 (Sol №7): печатку ревізії на цьому HEAD перераховано з кешу машини й нового вироку — без нового revision
     except Exception: rv = None
     rv = f'\nпечатка ревізії (перераховано вироком на цьому HEAD): {rv}' if rv else ''
-    return f'вирок прийнято: справжніх {real} з {k}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if real else ' — печатка «іспит ✓»' if not live else '') + mv + lv + tip + rv, 0
+    return f'вирок прийнято: справжніх {real} з {k}' + ((f' · зупиняє {len(stops)} · дрібних {len(minor)}' + (' — виправ, закоміть; фінальний іспит — на ревізії' if stops else ' — печатка «іспит ✓» з цим числом; дрібне виправ, закоміть і `handoff_exam.py delta` (повного не треба)')
+            + ''.join(f'\n  зупиняє: {x}' for x in stops) + ''.join(f'\n  дрібне: {x}' for x in minor)) if real else ' — печатка «іспит ✓»' if not live else '') + mv + lv + tip + rv, 0
 
 # S85 (💡 Konst «петля сторожа стиснення» — «приймаю з підсиленням», 17.12.2026): після іспиту можна дописувати записи, яких старт не читає
 #   (журнал гачків ядра, звіти другої думки, архів) — іспит лишається живим. Підсилення проти 💡: §0, ключ передачі й черга — НЕ тут (їх і судить іспит:
@@ -844,12 +853,102 @@ def journal_only(rs, old):
             n += d
     return n <= JOURNAL_MAX, n + nf, '' if n <= JOURNAL_MAX else f'рядків §1 після іспиту {n} > {JOURNAL_MAX}'
 
+def settled(who_=''):
+    """Мітка (основна чи `who_`) на СВОЄМУ HEAD: → (head, скільки зупиняє | None — нема мітки, вироку чи вона діагностична)."""
+    w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = who_
+    try: t = open(mark_path(), encoding='utf-8').read()
+    except OSError: return None, None
+    finally: os.environ.pop('LENS_EXAM_WHO') if w0 is None else os.environ.update(LENS_EXAM_WHO=w0)
+    ls = t.split('\n'); mm = _meta(ls); m = re.search(r'незрозуміло (\d+)', ls[1] if len(ls) > 1 else '')
+    if not m or mm.get('live') or mm.get('unavailable'): return ls[0], None
+    if m.group(1) == '0': return ls[0], 0
+    try: v = json.loads(t.split('\n<!--VERDICT-->\n')[1].split('\n')[0])
+    except (IndexError, ValueError): return ls[0], None
+    return ls[0], (v.get('stop', v.get('real')) if v.get('head') == ls[0] else None)
+
+def spared():
+    w0 = os.environ.get('LENS_EXAM_WHO'); os.environ['LENS_EXAM_WHO'] = SPARE
+    try: return bool(_meta(open(mark_path(), encoding='utf-8').read().split('\n')).get('spare'))
+    except OSError: return False
+    finally: os.environ.pop('LENS_EXAM_WHO') if w0 is None else os.environ.update(LENS_EXAM_WHO=w0)
+
+def had_once(rs):
+    """EXAM-3 (в): друга модель складає РАЗ за переїзд (Sol за шість іспитів узяла ≈ 35 % вікна ChatGPT; пара Haiku + Sol ловила 8–9 з 10, а далі
+    виправлене перечитує Haiku повним іспитом). → (ім'я, h7, зупиняло) мітки з вироком на предку поточного HEAD, або None. Зуб: EXAM_INJECT=duoeach."""
+    if os.environ.get('EXAM_INJECT') == 'duoeach': return None
+    for name in dict.fromkeys((DUO, SPARE)):
+        h, st = settled(name); hs = (h or '').split(' ')
+        if st is None or len(hs) != len(rs) or h == hc.heads(rs): continue   # на цьому HEAD судить звичайний шлях нижче
+        if name == SPARE != DUO and not spared(): continue   # Terra, запущена руками, Sol не замінює
+        if all(subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', x, 'HEAD'], capture_output=True).returncode == 0 for r, x in zip(rs, hs)):
+            return name, ' '.join(x[:7] for x in hs), st
+    return None
+
+def capped():
+    """EXAM-3 (ґ): → '' або чому ще один повний іспит не запускаємо: три кола вже були чи зупиняльних не меншає. Далі — рядок Konst, не коло.
+    Зуб: EXAM_INJECT=nocap."""
+    if os.environ.get('EXAM_INJECT') == 'nocap': return ''
+    rd = [x for x in rounds() if any(c.get('st') == 'готово' for c in x.get('calls', {}).values())]
+    n = [sum(c.get('stop') or 0 for c in x['calls'].values()) for x in rd if any(c.get('stop') is not None for c in x['calls'].values())]
+    way = ' → '.join(map(str, n)); cap = int(os.environ.get('LENS_EXAM_CAP') or es.CAP)
+    if n and n[-1] == 0: return ''
+    if len(rd) >= cap: return f'стеля іспиту: {len(rd)} кола (зупиняло {way or "без вироку"})'
+    if len(n) > 1 and n[-1] >= n[-2]: return f'стеля іспиту: зупиняльних не меншає ({way})'
+    return ''
+
+DELTA_Q = '''Ти — новий агент без пам'яті сесії. Записане вже пройшло повний іспит; потім виправлено ДРІБНЕ — ось зміни.
+Прочитай кожне змінене місце у файлі й усі живі файли зі списку, що згадують ті самі id. Питання одне: чи суперечить тепер якийсь рядок іншому
+живому файлу — виправлено в одному місці, а в іншому лишився старий варіант? Не оцінюй стиль, не шукай нового поза цими id. Файлів не змінюй.
+Відповідь — лише цей блок, українською:
+## 6
+- суть однією фразою · `Репо/шлях:рядок` ⟂ `Репо/шлях:рядок`
+(нічого — один рядок «—»)'''
+def delta(root='/home/user', model='haiku', effort='medium'):
+    """EXAM-3 (б): дельта-іспит — після іспиту «зупиняє 0» виправлене дрібне перечитує Haiku: diff і всі живі файли з тими самими id. Зміна зупиняльного
+    місця — лише повний іспит. Замір S63 (шапка файла) відкинув «іспит лише по зміненому»: 9 з 12 пунктів лежали в НЕзмінених рядках — тому тут
+    не самі зміни, а й кожен живий файл із тим самим id, і лише для дрібних місць."""
+    rs = hc.session_repos(root); h, st = settled('')
+    if h is None or st is None: return 'дельта: повного іспиту з вироком нема — `handoff_exam.py run`', 2
+    if st: return f'дельта: останній повний іспит зупиняє {st} — виправ і склади повний', 2
+    now = hc.heads(rs)
+    if now == h: return 'дельта: змін після іспиту нема', 0
+    a, b = dict(zip(rs, h.split(' '))), dict(zip(rs, now.split(' ')))
+    if len(a) != len(b) or None in a.values(): return 'дельта: набір репо інший — повний іспит', 2
+    live_, nx = es.ctx(rs, b, summ); bad = es.small(rs, a, b, live_, nx)
+    if bad: return f'дельта: змінено зупиняльне місце ({bad}) → повний іспит', 2
+    diff, ids, files = '', set(), []
+    for r in rs:
+        if a[r] == b[r]: continue
+        nm = os.path.basename(r); diff += f'### {nm}\n' + hc.git(r, 'diff', '-U1', '--no-renames', a[r], b[r]) + '\n'
+    ids = set(re.findall(r'(?<![\w-])' + es.ID + r'(?![\w-])', diff))
+    for r in rs:
+        for i in sorted(ids):
+            files += [f'{os.path.basename(r)}/{x.split(":", 1)[1]}' for x in hc.git(r, 'grep', '-lF', i, b[r], '--', '*.md').split('\n') if ':' in x and not es.OLD.search(x.split(':', 1)[1])]
+    files = sorted(set(files)); w0 = os.environ.get('LENS_EXAM_WHO')
+    d, out, sline = snapshot(rs, {os.path.basename(r): b[r] for r in rs})
+    try: ans, meta = run_model(d, DELTA_Q + '\n\nЖиві файли з цими id: ' + (', '.join(files) or 'нема') + '\n\n' + diff[:60000] + ('\n(зміни обрізано — решту читай у файлах)' if len(diff) > 60000 else ''), model, effort)
+    finally: snap_drop(d, rs)
+    k = None if meta.get('is_error') else unclear(ans)
+    line = f'дельта-іспит {heads_short(rs)} · незрозуміло {k}' if k is not None else 'дельта-іспит неповний'
+    os.environ['LENS_EXAM_WHO'] = 'delta'
+    try: open(mark_path(), 'w', encoding='utf-8').write(f"{now}\n{line}\n{json.dumps(dict(meta, model=model, effort=effort, base=h, files=len(files)), ensure_ascii=False)}\n\n{ans}\n")
+    finally: os.environ.pop('LENS_EXAM_WHO') if w0 is None else os.environ.update(LENS_EXAM_WHO=w0)
+    c = meta.get('total_cost_usd'); return f"{ans}\n\n{sline}\n{line} · id {len(ids)} · живих файлів {len(files)} · {model} {effort}" + (f' · ≈${c:.3f}' if isinstance(c, (int, float)) else '') + '\n(пункти є — вирок: `handoff_exam.py verdict <файл> --delta`)', 0 if k is not None else 1
+
 def state(rs):
     """→ (на_HEAD, K або None, рядок). Для печатки ревізії (Л3). Удвох (S82): основна мітка (Claude) обов'язкова; мітка Codex на цьому HEAD
     додає свої K до основних і свій рядок; стара мітка Codex (інший HEAD) не судиться — Haiku лишається порогом."""
     w0 = os.environ.get('LENS_EXAM_WHO')
     try:
         os.environ['LENS_EXAM_WHO'] = ''; on, k, line = _state1(rs)
+        if not on:   # EXAM-3 (б): HEAD пішов далі, але повний іспит нічого не зупиняв і дельту на ЦЬОМУ HEAD складено
+            h, st = settled(''); os.environ['LENS_EXAM_WHO'] = 'delta'
+            try: base = _meta(open(mark_path(), encoding='utf-8').read().split('\n')).get('base')
+            except OSError: base = None
+            if st == 0 and base and base == h:
+                o2, k2, l2 = _state1(rs)
+                if o2: on, k, line = True, k2, ('іспит ✓' if k2 == 0 else 'іспит') + f' · повний на {" ".join(x[:7] for x in h.split(" "))} · дельта: ' + re.sub(r'^іспит\s*✓?\s*(·\s*)?', '', l2)
+            os.environ['LENS_EXAM_WHO'] = ''
         for name in CODEX:
             os.environ['LENS_EXAM_WHO'] = name
             ex = os.path.exists(mark_path())
@@ -860,6 +959,8 @@ def state(rs):
                 if o2 and mm.get('unavailable'):
                     er = ' '.join(str(mm.get('error') or 'збій codex').split())[-80:]
                     line += f' · {name}: недоступна на цьому HEAD ({er}) — печатка за Haiku'; continue
+                if not o2 and (once := had_once(rs)):   # EXAM-3 (в)
+                    line += f' · {once[0]}: складала раз, на {once[1]} (зупиняло {once[2]})'; continue
                 if not o2:
                     os.environ['LENS_EXAM_WHO'] = SPARE
                     try: sm = _meta(open(mark_path(), encoding='utf-8').read().split('\n')) if name != SPARE else {}
@@ -874,6 +975,7 @@ def state(rs):
             if ex and duo_down(name) and os.environ.get('EXAM_INJECT') != 'sparedown': continue   # збій codex — не «незрозуміло None»: печатку не тримає (як Sol, S86)
             k = None if k is None or k2 is None else k + k2
             line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
+        if k and (c := capped()): line += f' · {c}'
         if k != 0 and line.startswith('іспит ✓'): line = 'іспит' + line[len('іспит ✓'):]   # друга модель знайшла K > 0 — основна «✓» не каже за обох
         return on, k, line
     finally:
@@ -909,6 +1011,10 @@ def _state1(rs):
         except ValueError: v = {}
         bound = os.environ.get('EXAM_INJECT') == 'round' or not rid or (v.get('round') == rid and v.get('ans') == mm.get('ans') == ahash(body))
         if v.get('head') == ls[0] and v.get('k') == k and bound:   # вирок на k пунктів цього HEAD, раунду й відповіді → печатку судить кількість справжніх
+            if v['real'] and v.get('stop') is not None and os.environ.get('EXAM_INJECT') != 'nostop':
+                few = lambda x: ' · '.join(re.sub(r'^\d+ ', '', i) for i in x[:3]) + (f' · ще {len(x) - 3}' if len(x) > 3 else '')
+                if not v['stop']: return True, 0, f"іспит ✓ · зупиняє 0 · дрібних {len(v['minor'])} з {k}: {few(v['minor'])}" + tail   # (г): дрібне — числом і списком, ніколи не «чисто»
+                return True, v['stop'], f"іспит · справжніх {v['real']} з {k} · зупиняє {v['stop']}: {few(v['stops'])}" + tail
             return True, v['real'], (f'іспит ✓ · справжніх 0 з {k} (✗ {k} з доказом)' if v['real'] == 0 else f'іспит · справжніх {v["real"]} з {k}') + tail
     return True, k, (f'іспит ✓ · незрозуміло 0' if k == 0 else f'іспит · незрозуміло {k}' if k is not None else 'іспит неповний') + tail
 
@@ -963,7 +1069,7 @@ def selftest():
          'печатка ревізії (перераховано вироком на цьому HEAD): ревізія ✓' in o_rv)
     case('вирок: обидва ✗ з доказом → «іспит ✓ · справжніх 0 з 2», печатка ✓', verdict(W(f'1 ✗ `{S}:2` «§0 ВІДКРИТЕ» рядок історії, не стан\n2 · ✗ · docs/summary/P_SUMMARY_2026-11-18.md:3 · «AE-Q зараз» — читач не дочитав\n'), d)[1] == 0 and state(rs)[:2] == (True, 0) and 'справжніх 0 з 2' in state(rs)[2])
     case('вирок: «?» не певен → рахується справжнім, не ✓', verdict(W(f'1 ? не певен, чи стан\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[:2] == (True, 1))
-    case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2] == 'іспит · справжніх 1 з 2')
+    case('вирок: один ✓ → «справжніх 1 з 2», не ✓', verdict(W(f'1 ✓ {S}:2 справжнє\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 0 and state(rs)[2].startswith('іспит · справжніх 1 з 2 · зупиняє 1: '))
     case('REV-8 Р4: ✗ з вигаданою цитатою → не прийнято (зуб EXAM_INJECT=quote)', verdict(W(f'1 ✗ {S}:2 «стан закрито» рядок історії\n2 ✗ {S}:3 «AE-Q зараз» рядок історії, не стан\n'), d)[1] == 1)
     if inj0 == 'flatq': os.environ['EXAM_INJECT'] = 'flatq'
     q11 = quoted('«Меню «···» у шапці» — історія, не стан', 'Меню «···» у шапці — три крапки, S40') and not quoted('«Меню «···» у ніжці»', 'Меню «···» у шапці — три крапки')
@@ -1306,6 +1412,35 @@ def selftest():
     open(use_path('n.py'), 'w').write('запуск: ✗ n.py · модель haiku (medium)\nзапуск: ✓ n.py · модель haiku (medium)\n')
     case('запуск: ревізія — новий прилад без іспиту ⓘ, гачок і .md — ні; після іспиту — останній результат моделі', [x[0] for x in s0_] == ['ⓘ'] and [x[0] for x in use_state(['tools/claude-code/n.py'])] == ['✓'])
     shutil.rmtree(os.environ['LENS_DRIFT_DIR'], ignore_errors=True); os.environ.pop('LENS_DRIFT_DIR') if ud_ is None else os.environ.update(LENS_DRIFT_DIR=ud_)
+    # ── EXAM-3 крок 2: своє репо й мітка — «зупиняє / дрібне», дельта, друга модель раз, стеля
+    if inj0 in ('nostop', 'duoeach', 'nocap'): os.environ['EXAM_INJECT'] = inj0
+    d3 = tempfile.mkdtemp(prefix='hx3-'); r3 = os.path.join(d3, 'Prod'); os.makedirs(os.path.join(r3, 'docs/summary')); keep3 = {k: os.environ.get(k) for k in ('LENS_EXAM_MARK', 'LENS_EXAM_ROUNDS', 'LENS_EXAM_WHO')}
+    g3 = lambda *c: subprocess.run(['git', '-C', r3, *c], check=True, capture_output=True); put = lambda p, t: open(os.path.join(r3, p), 'w').write(t); ci = lambda: (g3('add', '-A'), g3('commit', '-qm', 'c'))
+    g3('init', '-q'); g3('config', 'user.email', 't@t'); g3('config', 'user.name', 't')
+    put('docs/summary/P_SUMMARY_2912_s1.md', '# S\n## §0 ВІДКРИТЕ\n1. `AA-1` крок\n## §1 Хід\n| # | що |\n|---|---|\n## Стартове\n```text\nСТАРТ: AA-1\n```\n')
+    put('docs/BB-2_brief.md', '# бриф\n## §0 Коротко\n- опис `BB-2` старий\n'); put('docs/REPO_LAYOUT.md', '# карта\n- тека `BB-2` опис\n'); put('docs/CHERGA.md', '| `BB-2` | опис |\n'); ci()
+    os.environ.update(LENS_EXAM_MARK=os.path.join(d3, 'm.md'), LENS_EXAM_WHO='', LENS_EXAM_DUO='off'); q = [r3]; V3 = lambda t: verdict((open(os.path.join(d3, 'v'), 'w').write(t), os.path.join(d3, 'v'))[1], d3)
+    two3 = full + '- опис брифу старий · `docs/BB-2_brief.md:3`\n- карта не каже · `docs/REPO_LAYOUT.md:2`\n'
+    try:
+        fake(two3); run(d3); o1 = V3('1 ✓ docs/BB-2_brief.md:3 так\n2 ✓ docs/REPO_LAYOUT.md:2 так\n')[0]; s1 = state(q)
+        case('EXAM-3 (г): дві дрібні → переїзд іде, печатка каже «дрібних 2» списком, не «чисто» (зуб EXAM_INJECT=nostop)', s1[1] == 0 and 'зупиняє 0 · дрібних 2 з 2' in s1[2] and 'BB-2_brief.md:3' in s1[2] and 'дрібне:' in o1)
+        V3('1 ✓ docs/CHERGA.md:1 так\n2 ? не певен\n'); s2 = state(q)
+        case('EXAM-3 (а): черга й пункт без адреси → зупиняє 2', s2[1] == 2 and 'зупиняє 2' in s2[2] and not s2[2].startswith('іспит ✓'))
+        case('EXAM-3 (б): зупиняльне не виправлене → дельта відмовляє', delta(d3)[1] == 2)
+        V3('1 ✓ docs/BB-2_brief.md:3 так\n2 ✓ docs/REPO_LAYOUT.md:2 так\n'); put('docs/BB-2_brief.md', '# бриф\n## §0 Коротко\n- опис `BB-2` новий\n'); ci()
+        stale = state(q)[0]; fake('## 6\n—\n'); od, cd = delta(d3); pd = open(seen).read(); s3 = state(q)
+        case('EXAM-3 (б): дрібне виправлено → без дельти «застарів», з нею — «іспит ✓ · повний на … · дельта»; у вході diff і живі файли з тим самим id', not stale and cd == 0 and s3[:2] == (True, 0) and s3[2].startswith('іспит ✓ · повний на') and 'Prod/docs/CHERGA.md' in pd and '`BB-2` новий' in pd)
+        put('docs/REPO_LAYOUT.md', '# карта\n- тека `BB-2` інша\n'); ci(); case('EXAM-3 (б): новий коміт після дельти → знову не на HEAD', not state(q)[0])
+        fake('## 6\n- старий варіант лишився · `docs/CHERGA.md:1`\n'); delta(d3); s4 = state(q); os.environ['LENS_EXAM_WHO'] = 'delta'; V3('1 ✓ docs/CHERGA.md:1 так\n'); os.environ['LENS_EXAM_WHO'] = ''; s5 = state(q)
+        case('EXAM-3 (б): дельта знайшла старий варіант у черзі → зупиняє', s4[:2] == (True, 1) and s5[1] == 1 and 'зупиняє 1' in s5[2])
+        put('docs/CHERGA.md', '| `BB-2` | інше |\n'); ci(); case('EXAM-3 (б): правка черги після іспиту → лише повний іспит', delta(d3)[1] == 2 and 'повний' in delta(d3)[0])
+        fake(full + '—\n'); cx3 = os.environ.pop('LENS_EXAM_CMD'); os.environ['LENS_EXAM_CMD'] = cx3; run(d3, model='terra'); put('docs/CHERGA.md', '| `BB-2` | далі |\n'); ci(); run(d3); os.environ['LENS_EXAM_DUO'] = '1'; s6 = state(q)
+        case('EXAM-3 (в): друга модель склала раз на предку → печатка за Haiku, «складала раз» (зуб EXAM_INJECT=duoeach)', s6[1] == 0 and 'складала раз, на' in s6[2])
+        os.environ['LENS_EXAM_DUO'] = 'off'; mk = lambda *n: json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', **({} if x is None else {'stop': x})}}) for i, x in enumerate(n)], open(round_path(), 'w')); C = lambda *n: (mk(*n), capped())[1]
+        case('EXAM-3 (ґ): 3 кола → стеля; не меншає 4 → 4 → стеля; 5 → 2 — ще можна; останнє 0 — стелі нема (зуб EXAM_INJECT=nocap)', '3 кола' in C(5, 3, 1) and 'не меншає (4 → 4)' in C(4, 4) and not C(5, 2) and not C(5, 3, 0) and not C())
+    finally:
+        for k_, v_ in keep3.items(): os.environ.pop(k_, None) if v_ is None else os.environ.update({k_: v_})
+        os.environ.pop('EXAM_INJECT', None); shutil.rmtree(d3, ignore_errors=True)
     if duo0 is None: os.environ.pop('LENS_EXAM_DUO', None)
     else: os.environ['LENS_EXAM_DUO'] = duo0
     print(f'─── handoff_exam selftest: {n - bad}/{n} ───'); return 1 if bad else 0
@@ -1489,6 +1624,7 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: sys.exit(selftest())
     if a[:1] == ['verdict'] and len(a) > 1:
+        if '--delta' in a: os.environ['LENS_EXAM_WHO'] = 'delta'; a.remove('--delta')
         if '--model' in a: os.environ['LENS_EXAM_WHO'] = who(a[a.index('--model') + 1]); a = [x for i, x in enumerate(a) if x != '--model' and (i == 0 or a[i - 1] != '--model')]
         out, code = verdict(a[1], a[2] if len(a) > 2 else '/home/user'); print(out); sys.exit(code)
     if a[:1] == ['doors']:   # FIND-1 (б)
@@ -1500,6 +1636,10 @@ if __name__ == '__main__':
         out, code = use(a[1], g('--root', '/home/user'), g('--model', 'haiku'), g('--effort', 'medium'), g('--prod')); print(out); sys.exit(code)
     if a[:1] == ['state']:
         print(state(hc.session_repos(a[1] if len(a) > 1 else '/home/user'))[2] + ('\n' + cost_line() if rounds() else '')); sys.exit(0)
+    if a[:1] == ['delta']: out, code = delta(next((x for x in a[1:] if x.startswith('/')), '/home/user')); print(out); sys.exit(code)
+    if a[:1] == ['run'] and '--dry-run' not in a and '--live' not in a and '--konst' not in a and (c := capped()):
+        print(f'{c} — ще одного кола не запускаю: решту — рядком Konst у «Від тебе» зі словами «стеля іспиту». Його слово на ще одне: run --konst "<слово>"'); sys.exit(2)
+    if '--konst' in a: i = a.index('--konst'); a[i:i + 2] = ['--why', 'слово Konst: ' + (a[i + 1] if len(a) > i + 1 else '')]
     if a[:1] == ['run']:
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'
@@ -1515,7 +1655,8 @@ if __name__ == '__main__':
         out, code = run(rest[0] if rest else '/home/user', model, effort, live='--live' in a, dry='--dry-run' in a, new_round='--new-round' in a, why=why)
         out += left_line(l0) if who(model) and '--dry-run' not in a else ''
         if '--model' not in a and '--dry-run' not in a and '--live' not in a:   # S86: без --model — удвох (Haiku, тоді Terra в тому ж раунді)
-            add, code = duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
+            once = had_once(hc.session_repos(rest[0] if rest else '/home/user')) if '--duo' not in a else None   # EXAM-3 (в): Sol — раз за переїзд; --duo — ще раз
+            add, code = (f'\nⓘ {once[0]}: уже складала на {once[1]} — удруге не кличу (`--duo` — примусово)', code) if once else duo_tail(rest[0] if rest else '/home/user', effort, why, code); out += add
         if rounds(): out += '\n' + cost_line()
         print(out); sys.exit(code)
     print('handoff_exam.py use <файл приладу> [--prod <тека>] [--model haiku|terra|sol] — чи агент продукту справді ЗАПУСТИТЬ прилад, якого завдання не називає | doors [<корінь>] [--prod <тека>]… [--model haiku] — агент кожного продукту: де знайде нове ядра (FIND-1) і скільки файлів відкрив | run [<корінь>] [--model haiku|terra|luna|sol — без нього удвох: haiku, тоді terra] [--effort medium] [--journal <Репо>:<шлях>] [--wait-login <с>] [--new-round] [--why «…»] [--live] [--dry-run] | verdict <файл> [<корінь>] [--model terra] | state [<корінь>] | selftest'); sys.exit(2)
