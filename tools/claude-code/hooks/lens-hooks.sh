@@ -233,7 +233,7 @@ fi
 if [ "$ev" = report ]; then   # REPORT-1: чернетка звіту → усі зауваження ДО надсилання; вихід 1 — є що виправити
   [ -f "${2:-}" ] || { echo "Запуск: bash lens-hooks.sh report <файл чернетки>"; exit 2; }
   t="$(mktemp -d)"; e="$(python3 "$h/stop_join.py" draft "$2" 2>"$t/draft-errors.log")" || { echo "✗ суд не відбувся: $(tail -n1 "$t/draft-errors.log")"; rm -rf "$t"; exit 2; }; s="$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
-  cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "${LENS_MARK_DIR:-/tmp}/lens-stop-text-$s" "$t/" 2>/dev/null
+  cp "${LENS_MARK_DIR:-/tmp}/lens-reach-owe-$s" "${LENS_MARK_DIR:-/tmp}/lens-stop-text-$s" "${LENS_MARK_DIR:-/tmp}/lens-exam-auto-$(printf '%s' "$s" | tr -cd 'A-Za-z0-9_').json" "$t/" 2>/dev/null   # EXAM-3, Sol №21: чернетка бачить живий іспит
   r="$(printf '%s' "$e" | LENS_MARK_DIR="$t" LENS_SHADOW_DIR="$t" LENS_DRAFT=1 bash "${BASH_SOURCE[0]}" Stop)"; f=""; [ "$(printf '%s' "$e" | python3 -c 'import json,sys; print(json.load(sys.stdin)["stop_hook_active"])')" = True ] || f="$(python3 "$h/stop_join.py" form "$2" 2>>"$t/draft-errors.log")"
   x="$(grep -E 'Traceback|[Ss]yntax ?[Ee]rror|Error:|command not found' "$t/draft-errors.log" 2>/dev/null | grep -v Traceback | sort -u | head -3)"; rm -rf "$t"
   [ -n "$x" ] && { printf '%s\n' "$r" "$f" | sed '/^$/d'; echo "✗ суд неповний — впав суддя: $x"; exit 2; }

@@ -322,15 +322,16 @@ def _start(root, launch=True, login=False):
     warn = any(l.startswith(('⚠', '✗')) and 'народи' not in l and 'гілка поза поточною' not in l for l in out)   # «народи» — дія агента; чужа гілка — не вада гілки харнеса
     if new and warn:   # аудит 3 №6: гілка не звірена — іспит дав би хибні «незрозуміло»
         out.append('ⓘ іспит не запущено: спершу ⚠ гілки вище; тоді python3 <ядро>/tools/claude-code/handoff_exam.py run')
-    elif new and os.environ.get('LENS_EXAM_AUTO', '1') != '0':
+    elif new and os.environ.get('LENS_EXAM_AUTO', '1') not in ('0', 'off'):
         log = Path(tempfile.gettempdir(), f'lens-exam-auto-{sid or "nosid"}.txt')
         if log.exists():   # №6: замок — іспит цієї сесії вже запущено
             return out + [f'ⓘ іспит цієї сесії вже запущено — {log}; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
         duo = codex_ok()   # S82 (Konst 15.12: «Хаукі разом з Терою»): є codex і вхід — Terra другою, своя мітка; нема — лише Haiku, без шуму
         wait = not duo and (login or codex_coming())   # вхід видано на старті чи codex ще ставиться (S85) — Terra чекає до LOGIN_WAIT с, знімок HEAD — зараз
         if launch:
-            subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
-                             stdout=open(log, 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
+            import exam_auto   # EXAM-3, Sol №3: стан іспиту старту — там само, де його читають `wait`, `state` і Stop
+            exam_auto.adopt(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM[0], '--effort', EXAM[1]],   # №7: той самий ідентифікатор, що в рядку (П1)
+                            str(log), hc.session_repos(str(root)), str(root))
             if duo or wait:
                 subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0], '--spare', '--max-turns', '120'] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
                                  stdout=open(f'{str(log)[:-4]}.{EXAM2[0]}.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))

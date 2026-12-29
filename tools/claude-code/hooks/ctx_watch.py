@@ -254,10 +254,13 @@ def step_mark():
 def hook(inp, now=None):
     """Рядок ctx_watch + EXAM-3 крок 4: за exam_auto.LEAD до порога ревізії іспит іде фоном сам (і його кінець чи збій — рядком)."""
     out = _hook(inp, now)
-    if inp.get('hook_event_name') not in ('PostToolUse', 'UserPromptSubmit') or inp.get('agent_id'): return out
+    ev = inp.get('hook_event_name')
+    if inp.get('agent_id') or ev not in ('PostToolUse', 'UserPromptSubmit') and not (ev == 'SessionStart' and inp.get('source') == 'compact'): return out
     try:
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import exam_auto
-        n = numbers(inp.get('transcript_path', '')); x = exam_auto.tick(n['ctx'], n['r'], limit_warn(n, now or time.time())) if n['last'] else ''
+        exam_auto.use(inp.get('session_id'))   # Sol №4: сесія — зі входу гачка
+        n = numbers(inp.get('transcript_path', '')); live = n['last'] and ev != 'SessionStart'   # Sol №2: одразу після стиснення лічби контексту ще нема — кінець чи збій фону кажемо й тоді, нового не запускаємо
+        x = exam_auto.tick(n['ctx'] if live else 0, n['r'], limit_warn(n, now or time.time()) if live else None)
     except Exception as e: x = f'✗ автозапуск іспиту: {e!r} — запусти руками `handoff_exam.py run`' if os.path.exists(inp.get('transcript_path') or '') else ''
     if not x: return out
     d = json.loads(out) if out else {'hookSpecificOutput': {'hookEventName': inp['hook_event_name'], 'additionalContext': ''}}

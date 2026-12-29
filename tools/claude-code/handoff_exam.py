@@ -549,10 +549,15 @@ def slot(model): return who(model) or 'claude'
 def rounds_done(rd=None): return sum(1 for x in (rounds() if rd is None else rd) if any(c.get('st') == 'готово' for c in x.get('calls', {}).values()))
 def budget(): return int(os.environ.get('LENS_EXAM_ROUNDS') or 2)
 
+def pinned(rs):
+    """{ім'я репо: SHA} — HEAD, закріплений тим, хто запускав (exam_auto: LENS_EXAM_PIN), інакше нинішній. EXAM-3, Sol №10."""
+    p = os.environ.get('LENS_EXAM_PIN', '').split(); ok = len(p) == len(rs) and all(re.fullmatch(r'[0-9a-f]{40}', x) for x in p)
+    return dict(zip((os.path.basename(r) for r in rs), p if ok else hc.heads(rs).split(' ')))
+
 def round_join(rs, model, new=False, why=''):
     """→ (ID раунду, {репо: SHA}, ⓘ орієнтиру | '') — приєднатися до відкритого раунду чи почати новий; виклик моделі → «йде».
     Понад орієнтир — лише рядок ⓘ, раунд іде."""
-    cur = {os.path.basename(r): hc.git(r, 'rev-parse', 'HEAD') for r in rs}; qh = qhash(); s = slot(model)
+    cur = pinned(rs); qh = qhash(); s = slot(model)
     def fn(rd):
         last = rd[-1] if rd else None; warn = ''
         join = (not new and last and last.get('q') == qh and s not in last.get('calls', {})
@@ -916,7 +921,7 @@ def delta(root='/home/user', model='haiku', effort='medium'):
     rs = hc.session_repos(root); h, st = settled('')
     if h is None or st is None: return 'дельта: повного іспиту з вироком нема — `handoff_exam.py run`', 2
     if st: return f'дельта: останній повний іспит зупиняє {st} — виправ і склади повний', 2
-    now = hc.heads(rs)
+    now = ' '.join(pinned(rs).values())
     if now == h: return 'дельта: змін після іспиту нема', 0
     a, b = dict(zip(rs, h.split(' '))), dict(zip(rs, now.split(' ')))
     if len(a) != len(b) or None in a.values(): return 'дельта: набір репо інший — повний іспит', 2
