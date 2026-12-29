@@ -157,7 +157,7 @@ WORDS = [   # слово Konst → прилад, про який агент му
      "→ update_trigger model haiku → звіт рядком «пінг HH:MM → вікно до HH:MM»."),
 ]
 ICON_UI = re.compile(r"\s+(?:\S+\s+)?(таб\w*|чіп\w*|пункт\w*|острів\w*|кнопк\w*|меню|панел\w*|капсул\w*|лінз\w*)", re.I)   # значок + (≤ 1 слово) + елемент інтерфейсу
-ICON_HOW = re.compile(r"(як (?:в|у)станов\w*|(?:інструкц|підказк|крок)\w*)\s+(?:\S+\s+){0,3}$", re.I)   # «інструкція, як встановити іконку» — про встановлення PWA, не про вигляд іконки (хибне, Світло УЗ S14, 27.12.2026)
+ICON_HOW = re.compile(r"(?:(як (?:в|у)станов\w*|(?:інструкц|підказк|крок)\w*)\s+(?:\S+\s+){0,3}|\b(?:натис\w*|тисн\w*|тапа\w*)\s+(?:на\s+)?)$", re.I)   # «інструкція, як встановити іконку» — про встановлення PWA, не про вигляд іконки (хибне, Світло УЗ S14, 27.12.2026)
 ICON_APP = re.compile(r"застосунк\w*|додому|home\s*screen|pwa|apple-touch|фавікон|favicon|\bapp\b", re.I)
 
 def word(d):
@@ -265,6 +265,8 @@ def selftest():
           ('слово: сповіщення фонової задачі з «ICON-1» → тиша (не Konst, хибне EquipLens S68)', {'session_id': 'w6', 'prompt': '<task-notification>\n<task-id>b1</task-id>\n<event>ICON-1 «у роботі» 16 дн.</event>'}, False),
           ('слово: звіт субагента в <system-reminder id=…> з «ICON-1» → тиша (хибне Світло УЗ S4)', {'session_id': 'w6c', 'prompt': '<system-reminder>\n<tools-used>Grep</tools-used>\n</system-reminder>\n<system-reminder id="a6">\nAnother Claude session sent a message while you were working:\n<agent-message from="a1">ICON-1: незрозуміло, чого бракує</agent-message>\n</system-reminder id="a6">'}, False),
           ('слово: «косяк з інструкцією як встановити іконку» → тиша', {'session_id': 'w7a', 'prompt': 'косяк с інструкцією як встановити іконку для android / chrome'}, False),
+          ('слово: «коли натискаєш на іконку, буде чорний екран» — про запуск, не про вигляд іконки → тиша (хибне, Світло УЗ S19)', {'session_id': 'w7c', 'prompt': 'коли натискаєш на іконку, буде чорний екран'}, False),
+          ('слово: натиснув і вигляд разом → нагадування', {'session_id': 'w7d', 'prompt': 'натискаю на іконку, а іконка темна'}, True),
           ('слово: інструкція встановлення і вигляд іконки разом → нагадування', {'session_id': 'w7b', 'prompt': 'інструкція як встановити іконку добра, а сама іконка темна'}, True),
           ('слово: службова вставка, а тоді слово Konst з «ICON-1» → нагадування', {'session_id': 'w6d', 'prompt': '<system-reminder>\nдата\n</system-reminder>\nподивись, що з іконкою ICON-1'}, True),
           ('слово: сповіщення з шапкою «[SYSTEM NOTIFICATION» і «незрозуміло» в команді → тиша (хибне QR CC-28)', {'session_id': 'w6b', 'prompt': '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event\n<task-notification>\n<summary>grep незрозуміло</summary>'}, False)]

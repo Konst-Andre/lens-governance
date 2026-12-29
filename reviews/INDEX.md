@@ -75,3 +75,4 @@
 | 2026-12-29 | xreview | gpt-6.2-sol · high | REPORT-1: прилад звіту · без заміру: прилад новий, живих прогонів ще 1; доказ — selftest 10/10 і start-test у репо · без своєї картини: свою перевірку зроблено зубами selftest, потрібен незалежний погляд | прийнято 11 · частково 2 · відхилено 2 | `reviews/xreview/2026-12-29_report-1-прилад-звіту-без-заміру-прилад-новий-жи.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | REPORT-1: stop_join.py | прийнято 8 і 6 дірок тестів | `reviews/audit/2026-12-29_report-1-stop_join-py.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | lens-hooks.sh, диспетчер гачків | прийнято 1 · 14 у HOOK-8, не відтворено | `reviews/audit/2026-12-29_lens-hooks-sh-диспетчер-гачків.md` |
+| 2026-12-29 | audit | gpt-6.2-sol · high | аудит tools/claude-code/PROFILE.md | прийнято 7 · 8 дірок приладів — у HOOK-8 | `reviews/audit/2026-12-29_аудит-tools-claude-code-profile-md.md` |
