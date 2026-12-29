@@ -150,10 +150,10 @@ def absence(repo, text, s0, st, sm, qf, tail, L):
         fp = os.path.join(repo, dp)
         if not os.path.isfile(fp): continue
         if not tail: L.append(('ⓘ', '(11) рішення сесії ⇒ черга: не перевірено — нема ідентифікатора сесії')); continue
-        added = sorted(set(re.findall(r'^\+- \*\*([ВB]-\d+)\*\*', git(repo, 'log', f'--grep=session_{tail}', '-p', '--format=', '--', dp), re.M)), key=lambda x: int(x[2:]))
+        added = sorted(set(re.findall(r'^\+- \*\*([ВBРP]-\d+)\*\*', git(repo, 'log', f'--grep=session_{tail}', '-p', '--format=', '--', dp), re.M)), key=lambda x: int(x[2:]))
         dtext = open(fp, encoding='utf-8').read()
         def entry(v):
-            m = re.search(r'^- \*\*' + re.escape(v) + r'\*\*.*?(?=^- \*\*[ВB]-\d+\*\*|\Z)', dtext, re.M | re.S); return m.group(0) if m else ''
+            m = re.search(r'^- \*\*' + re.escape(v) + r'\*\*.*?(?=^- \*\*[ВBРP]-\d+\*\*|\Z)', dtext, re.M | re.S); return m.group(0) if m else ''
         lost = [v for v in added if entry(v) and '✅' not in entry(v) and not re.search(r'(?<![\w-])' + re.escape(v) + r'(?!\d)', qtxt)]
         if lost: L.append(('✗', f'(11) рішення сесії без рядка черги: {", ".join(lost)} — новий агент іде з черги (бриф і §0 — не дім); В-N у рядок пункту черги, або «✅ виконано» в самому рішенні'))
         elif added: L.append(('✓', f'(11) рішення сесії в черзі: {len(added)}'))
@@ -430,7 +430,7 @@ def check_repo(repo, now=None):
     for dp in ('docs/DECISIONS.md', 'lens/DECISIONS.md'):
         fp = os.path.join(repo, dp)
         if not os.path.isfile(fp): continue
-        nums = re.findall(r'^- \*\*([ВB]-\d+)\*\*', open(fp, encoding='utf-8').read(), re.M)
+        nums = re.findall(r'^- \*\*([ВBРP]-\d+)\*\*', open(fp, encoding='utf-8').read(), re.M)
         dup = sorted({x for x in nums if nums.count(x) > 1})
         if dup: L.append(('✗', f'{dp}: номер рішення двічі — {", ".join(dup)} (паралельні сесії взяли той самий; новіший → наступний вільний, посилання — теж)'))
     # (2) самері не відстає — логіка QR-Lens:tools/env_check.sh «самері відстає»
@@ -1307,6 +1307,7 @@ def selftest():
         ('адреса без https:// (dash.cloudflare.com/…) — не шлях → тиша', mk(good.replace('правила — CLAUDE.md', 'посилання dash.cloudflare.com/?to=/:account/x')), None),
         ('мертвий шлях у «Коротко» плану → ✗', mk(good, {'lens/A.md': '## 0. Коротко\n- `lens/Gone.md`\n'}), 'мертві шляхи'),
         ('розділ «Практики коротко» — не «Коротко» плану → без ✗', mk(good, {'lens/A.md': '# A\n## Практики коротко\n- `hooks/Gone.py`\n'}), '!мертві шляхи'),
+        ('номер рішення двічі, префікс «Р» (Світло УЗ; Sol 29.12.2026) → ✗', mk(good, {'docs/DECISIONS.md': '- **Р-48** · a\n- **Р-48** · b\n'}), 'номер рішення двічі'),
         ('номер рішення двічі (В-348 ×2, AE S140) → ✗', mk(good, {'lens/DECISIONS.md': '- **В-348** · a\n- **В-348** · b\n- **В-347** · c\n'}), 'номер рішення двічі'),
         ('коміт агента після самері → ✗', mk(good, commit_after=True), 'самері відстає'),
         ('«цей коміт» у §0 → ⚠', mk(good.replace('- далі', '- цей коміт; далі')), '§0 має «цей коміт»'),
