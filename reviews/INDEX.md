@@ -76,3 +76,5 @@
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | REPORT-1: stop_join.py | прийнято 8 і 6 дірок тестів | `reviews/audit/2026-12-29_report-1-stop_join-py.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · medium | lens-hooks.sh, диспетчер гачків | прийнято 1 · 14 у HOOK-8, не відтворено | `reviews/audit/2026-12-29_lens-hooks-sh-диспетчер-гачків.md` |
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит tools/claude-code/PROFILE.md | прийнято 7 · 8 дірок приладів — у HOOK-8 | `reviews/audit/2026-12-29_аудит-tools-claude-code-profile-md.md` |
+| 2026-12-29 | audit | claude-sonnet-5-6 · high | EXAM-3: exam_auto.py | прийнято 17 і 6 дірок тестів | `reviews/audit/2026-12-29_exam-auto-sonnet.md` |
+| 2026-12-29 | audit | gpt-6.2-sol · high | аудит tools/claude-code/exam_auto.py | прийнято 20 (7 — ще в роботі, `EXAM-3` крок 7) · відхилено 2 | `reviews/audit/2026-12-29_аудит-tools-claude-code-exam_auto-py.md` |
