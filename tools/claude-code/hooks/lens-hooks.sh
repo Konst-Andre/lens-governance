@@ -307,9 +307,10 @@ case "$ev" in
     ks() { o="$(printf '%s' "$in" | bash "$h/konst-miss.sh" stop 2>>"$E")"; [ -n "$o" ] && { fire konst-yes-stop "$o"; return 0; }; return 1; }   # EquipLens S45: прийнята 💡 без блоку «Підсилення» → block
     rj() { o="$(printf '%s' "$in" | python3 "$h/rejected-guard.py" stop 2>>"$E")"; [ -n "$o" ] && { fire rejected-guard "$o"; return 0; }; return 1; }   # EquipLens S45: 💡 повторює відхилене (REJECTED_IDEAS.md)
     cr() { o="$(printf '%s' "$in" | python3 "$h/../core_sync.py" stop 2>>"$E")"; [ -n "$o" ] && { fire core-reach-stop "$o"; return 0; }; return 1; }   # QR CC-31: коміт ядра без «діє: …» у звіті → block
+    ex() { o="$(printf '%s' "$in" | python3 "$h/../exam_auto.py" stop 2>>"$E")"; [ -n "$o" ] && { fire exam-stop "$o"; return 0; }; return 1; }   # EXAM-3 крок 6: іспит у фоні йде, без вироку чи не вдався → block
     # REPORT-1 (Konst 29.12.2026: п'ять копій звіту підряд — «не розумію, де мені читати»): усі суди за один раз, одним block; доповнення судиться з
     #   текстом, що вже на екрані (stop_join.py). `report <файл>` — той самий суд для чернетки, без журналу спрацювань і без позначок сесії.
-    judges() { run memory-guard.sh stop; run handoff-remind.sh stop; run promise-guard.sh stop; ks; rj; run plan-web.sh stop; cr; }
+    judges() { run memory-guard.sh stop; run handoff-remind.sh stop; run promise-guard.sh stop; ks; rj; run plan-web.sh stop; cr; ex; }
     in="$(printf '%s' "$in" | python3 "$h/stop_join.py" join "${sid:-nosession}" 2>>"$E")"
     m=""; case "$in" in *'"stop_hook_active": true'*) m=cont;; esac; [ -n "${LENS_DRAFT:-}" ] && m=draft
     judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" $m 2>>"$E" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом

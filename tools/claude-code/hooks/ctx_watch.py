@@ -252,6 +252,18 @@ def step_mark():
     return os.path.join(os.environ.get('LENS_MARK_DIR') or '/tmp', 'lens-ctxstep-' + re.sub(r'\W', '', os.environ.get('CLAUDE_CODE_SESSION_ID') or 'x'))
 
 def hook(inp, now=None):
+    """Рядок ctx_watch + EXAM-3 крок 4: за exam_auto.LEAD до порога ревізії іспит іде фоном сам (і його кінець чи збій — рядком)."""
+    out = _hook(inp, now)
+    if inp.get('hook_event_name') not in ('PostToolUse', 'UserPromptSubmit'): return out
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import exam_auto
+        n = numbers(inp.get('transcript_path', '')); x = exam_auto.tick(n['ctx'], n['r'], limit_warn(n, now or time.time())) if n['last'] else ''
+    except Exception as e: x = f'✗ автозапуск іспиту: {e!r} — запусти руками `handoff_exam.py run`' if os.path.exists(inp.get('transcript_path') or '') else ''
+    if not x: return out
+    d = json.loads(out) if out else {'hookSpecificOutput': {'hookEventName': inp['hook_event_name'], 'additionalContext': ''}}
+    d['hookSpecificOutput']['additionalContext'] = (d['hookSpecificOutput']['additionalContext'] + '\n\n' + x).strip(); return json.dumps(d, ensure_ascii=False)
+
+def _hook(inp, now=None):
     ev = inp.get('hook_event_name') or 'UserPromptSubmit'
     n = numbers(inp.get('transcript_path', '')); sm = step_mark()
     if ev == 'PostToolUse' and 'git commit' not in str((inp.get('tool_input') or {}).get('command', '')):
