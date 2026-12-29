@@ -98,3 +98,15 @@ The verdicts cover each claim as written. Where the sources support only part of
 1. **Meter review and build runs.** Record elapsed wall-clock time, model, and billing mode. Use the CLI’s structured cost estimate for the run, then reconcile it with billed API usage or the subscription usage meter. [Claude Code structured output](https://code.claude.com/docs/en/headless) · [Codex pricing and usage](https://learn.chatgpt.com/docs/pricing)
 2. **Use an established Web Push library on the server.** Let it handle payload encryption and VAPID. Validate `Topic` before sending and use the provider’s response reason to distinguish malformed requests, authentication errors, and expired subscriptions. [Example Web Push library](https://github.com/web-push-libs/web-push) · [Apple response documentation](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers.md)
 3. **Size the installed app to its viewport.** Use responsive reflow, `dvh` where the layout should track viewport height, and safe-area insets for edge controls. Test both browser and Home Screen modes on the target devices. [WCAG reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) · [CSS viewport units](https://www.w3.org/TR/css-values-4/#viewport-relative-lengths) · [WebKit safe-area guidance](https://webkit.org/blog/7929/designing-websites-for-iphone-x/)
+
+## Вироки агента (29.12.2026, кожна звірена з кодом)
+
+| № | вирок | що зроблено |
+|---|---|---|
+| A1–A5, A7–A10 | прийнято | `kernel/cookbook/Lens_cookbook_INDEX.md` «Як читати» п. 5–7 і рядки §2 — стисліше за текст Sol |
+| A6 | прийнято | фрази Konst для `A141` і `A142` у `tools/claude-code/cookbook_find.tsv` |
+| C1, C3, C4, C5 | прийнято — справжні дірки | рядок іспиту в блоці коду — не іспит (`commit_files.py`); «**Готовий код:**» без адреси вимагає збірки, «лише зразок» у коментарі коду — не виняток (`cookbook_build.py`); «готовий і не потребує правок» — заява (`promise-guard.sh`) |
+| C6–C8 | прийнято | `cookbook_check.py`: порожня клітинка тому, згадка в §4 — не адреса §3, запис лотка в іспиті на знаходження |
+| C2 | відхилено | `~~~` у кукбуку нема жодного |
+| (г) три підсилення | взято перше частково | «хто» у рядку іспиту — хто справді відповів; решта — форма без нового випадку |
+| (б) ціна іспиту, $0.1 збірки | лишено | це наші заміри, не твердження про світ |

@@ -966,7 +966,9 @@ def selftest(_a):
                 os.environ.pop(k, None)
         state_path().unlink(missing_ok=True)
     check('аудит: розділ (б) — кирилицею й латиницею; нема — None', 'рядок' in (world_claims('### (б) x\nрядок\n### (в) y') or '') and 'y' not in (world_claims('### (b) x\nрядок\n### (c) y') or 'y') and world_claims('### (a) x') is None)
-    check('аудит: правила — дослівно з AUDIT_world_prompt.md', 'Спростування' in audit_prompt('x') and 'TARGET: x' in audit_prompt('x'))
+    check('аудит: правила — дослівно з AUDIT_world_prompt.md', 'Спростування' in audit_prompt('x') and 'аудит **коду**' in audit_prompt('x') and 'TARGET: x' in audit_prompt('x'))
+    check('аудит: код — п. 8, інструкція — рецепт', all('Аудит коду: діє' in audit_prompt(x) and 'prompt audit looks' not in audit_prompt(x) for x in ('/r/a.py', '/r/a.mjs lines 1-9')) and 'prompt audit looks' in audit_prompt('/r/a.md'))
+    check('аудит: розділ (б) пунктом списку — знайдено', 'рядок' in (world_claims('- **(б) x**\nрядок\n- **(в) y**') or ''))
     print(f'selftest {ok}/{ok + bad}')
     return 1 if bad else 0
 
@@ -974,10 +976,12 @@ def selftest(_a):
 def audit_prompt(target, focus=''):
     """Аудит Sol — ті самі правила, що в Claude (`templates/AUDIT_world_prompt.md` дослівно). Рецепт `/doctor prompt-audit` вшитий у Claude Code — Sol дістає його суть нашими словами."""
     rules = re.sub(r'<!--.*?-->', '', (Path(__file__).parent / 'templates' / 'AUDIT_world_prompt.md').read_text(encoding='utf-8'), flags=re.S).strip()
+    if re.search(r'\.(?:py|sh|[mc]?jsx?|tsx?)(?: lines [\d-]+)?$', target): head = 'Аудит коду: діє п. 8 правил вище, рецепт аудиту інструкцій — ні.'
+    else: head = 'What a prompt audit looks for (stands in for the /doctor prompt-audit recipe, which you do not have): stale or wrong facts, paths and commands; rules that contradict each other or the code; rules a reader can follow in two ways; dead ends; duplicated text whose home is elsewhere; workarounds for limits that no longer exist; over-emphasis; text that costs context and changes nothing.'
     return f"""{rules}
 
-What a prompt audit looks for (stands in for the /doctor prompt-audit recipe, which you do not have): stale or wrong facts, paths and commands; rules that contradict each other or the code; rules a reader can follow in two ways; dead ends; duplicated text whose home is elsewhere; workarounds for limits that no longer exist; over-emphasis; text that costs context and changes nothing.
-This pass has the repo and a read-only shell, and NO internet. Wherever the rules ask for WebSearch or WebFetch, do not guess: list the claim in (б) with verdict «не перевірено»; a second pass checks it online. Phrase each claim there so it stands alone, in general technical words, without names of people, products or repos.
+{head}
+This pass has the repo and a read-only shell, and NO internet. Wherever the rules ask for WebSearch or WebFetch, do not guess: list the claim in (б) with verdict «не перевірено»; a second pass checks it online. An idea of yours that needs the world goes there too, as a row starting «ідея:» with today's approach and what to compare. Phrase each claim there so it stands alone, in general technical words, without names of people, products or repos.
 Neighbouring repos are readable at /home/user/<repo>; the core is /home/user/lens-governance.
 
 TARGET: {target} — audit this only; everything else is context.{focus}"""
@@ -985,7 +989,7 @@ TARGET: {target} — audit this only; everything else is context.{focus}"""
 
 def world_claims(out):
     """Розділ «зовнішні твердження» звіту: Sol пише літеру то кирилицею, то латиницею (27.12.2026: «(b)» — і світ мовчки пропущено)."""
-    b = re.search(r'(?ms)^#*[ *]*\((?:б|b)\).*?(?=^#*[ *]*\((?:в|c)\)|\Z)', out)
+    b = re.search(r'(?ms)^#*[ *-]*\((?:б|b)\).*?(?=^#*[ *-]*\((?:в|c)\)|\Z)', out)
     return b.group(0) if b else None
 
 

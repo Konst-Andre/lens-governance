@@ -684,6 +684,7 @@ def selftest():
         x18 = '**Іспит рецепту:** 22.12.2026 · удвох'; C = cb_recipes
         say(any('A9: новий' in x for x in cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б')))), 'п. 18: новий рецепт без іспиту → ✗')
         say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б', x18))) == [], 'п. 18: новий з рядком іспиту → тиша; старий без іспиту, не чіпаний → тиша')
+        say(any('A9: новий' in x for x in cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б', '\n```\n' + x18 + '\n```\n')))), 'п. 18: рядок іспиту лише в блоці коду → ✗')
         say(any('переписано' in x for x in cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18)))), 'п. 18: переписано, дата іспиту стара → ✗')
         say(cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18.replace('22', '23')))) == [], 'п. 18: переписано й іспит новий → тиша')
         say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а').replace('а5 крок', 'а5 інший крок'))) == [], 'п. 18: дрібна правка → тиша')
@@ -879,12 +880,12 @@ def cb_exam(old, new):
     """П. 18: old / new — {номер: текст} усіх томів до і після → [текст ✗]."""
     bad = []
     for k, t in new.items():
-        ex, was = CB_EXAM.findall(t), old.get(k)
+        nf = lambda x: re.sub(r'(?ms)^```.*?(?:^```|\Z)', '', x); ex, was = CB_EXAM.findall(nf(t)), old.get(k)   # зразок рядка в блоці коду — не іспит (Sol 29.12.2026)
         cmd = f'python3 tools/claude-code/cookbook_check.py exam {k} --task "що просить Konst в іншому продукті"'
         if was is None:
             if not ex: bad.append(f'{k}: новий рецепт без іспиту — {cmd}, вирок на кожне зауваження, рядок «**Іспит рецепту:** ДД.ММ.РРРР · хто · прийнято N з M» у кінець рецепта')
             continue
-        if was == t or set(ex) - set(CB_EXAM.findall(was)): continue
+        if was == t or set(ex) - set(CB_EXAM.findall(nf(was))): continue
         a, b = set(sq_tri(was)), sq_tri(CB_EXAM.sub('', t)); z = [x for x in b if x not in a]
         if len(z) >= max(60, .3 * len(b)): bad.append(f'{k}: рецепт переписано (нових фраз {len(z) * 100 // len(b)} %), а іспит старий чи його нема — {cmd}, нова дата в рядку «Іспит рецепту»')
     return bad
@@ -999,7 +1000,7 @@ def commitmsg(path):
         try: cb = cb_examined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
         except Exception: cb = []
         if cb:
-            print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: чому ні» у повідомленні коміту):', file=sys.stderr)
+            print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: <причина, від 15 знаків>» у повідомленні коміту):', file=sys.stderr)
             for b in cb[:6]: print('  · ' + b, file=sys.stderr)
             return 1
     # Справжнє злиття видно зі стану репо, а не зі слова «Merge» у заголовку (Sol 25.12.2026).

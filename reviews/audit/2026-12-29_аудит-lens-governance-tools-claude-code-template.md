@@ -69,3 +69,14 @@ Checked on 2026-12-29. “Undated” means the page displayed no publication or 
 1. **Check what the session actually loads.** Run `/context all` to verify which instruction files loaded at startup, then run `/doctor prompt-audit` for conflicts and stale references. [Claude Code memory documentation](https://code.claude.com/docs/en/memory#troubleshoot-memory-issues)
 2. **Require evidence fields in automated reports.** Use `--output-format json` with `--json-schema` to require the claim, source URL, page date if available, verdict, and replacement text. [Claude Code structured output guide](https://code.claude.com/docs/en/headless#get-structured-output)
 3. **Benchmark the language choice.** Compare representative English–Ukrainian report pairs with identical request formatting. Record writer output usage and reader input counts separately, with the model IDs. [OpenAI counting guide](https://developers.openai.com/api/docs/guides/token-counting), [Anthropic counting guide](https://platform.claude.com/docs/en/build-with-claude/token-counting)
+
+## Вироки агента (29.12.2026, кожна звірена з кодом)
+
+| № | вирок | що зроблено |
+|---|---|---|
+| A1 | прийнято — справжня дірка | аудит коду на Sol ішов із рецептом для інструкцій; `xreview.py audit_prompt` тепер вибирає за розширенням файла |
+| A2, A3, A5 | прийнято | `tools/claude-code/templates/AUDIT_world_prompt.md` п. 6-б і 8 |
+| A4 | прийнято частково | ідея, що потребує світу, йде рядком «ідея:» у таблицю (б) — її й так читає другий прохід; окремого запиту з ID не заводимо |
+| V1–V3 | прийнято | зуби `audit_prompts.sh` і `xreview.py`; розділ (б) пунктом списку тепер видно |
+| V4 | відхилено | файлів без розширення з `файл:рядок` у наших звітах нема |
+| (г) схема JSON для звіту | відхилено | звіт читає агент, таблиці вистачає |

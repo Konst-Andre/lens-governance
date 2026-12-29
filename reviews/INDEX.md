@@ -64,6 +64,6 @@
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:CLAUDE.md 29.12 | ✓ прийнято 10 · відхилено 4 | `reviews/audit/2026-12-29_аудит-lens-governance-claude-md-29-12.md` |
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/CLAUDE_CODE.md 29.12 | ✓ прийнято 17 (1 частково) · відхилено 7 | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-claude_c.md` |
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:kernel/Lens_INDEX.md 29.12 | ✓ прийнято 12 · відхилено 2 | `reviews/audit/2026-12-29_аудит-lens-governance-kernel-lens_index-md-29-12.md` |
-| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/SHOTS.md 29.12 | ☐ — вироки у файлі | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-shots-md.md` |
-| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/templates/AUDIT_world_prompt.md 29.12 | ☐ — вироки у файлі | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-template.md` |
-| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:kernel/cookbook/Lens_cookbook_INDEX.md 29.12 | ☐ — вироки у файлі | `reviews/audit/2026-12-29_аудит-lens-governance-kernel-cookbook-lens_cookb.md` |
+| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/SHOTS.md 29.12 | ✓ прийнято 10 · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-shots-md.md` |
+| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:tools/claude-code/templates/AUDIT_world_prompt.md 29.12 | ✓ прийнято 8 (1 частково) · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-tools-claude-code-template.md` |
+| 2026-12-29 | audit | gpt-6.2-sol · high | аудит lens-governance:kernel/cookbook/Lens_cookbook_INDEX.md 29.12 | ✓ прийнято 17 · відхилено 1 | `reviews/audit/2026-12-29_аудит-lens-governance-kernel-cookbook-lens_cookb.md` |

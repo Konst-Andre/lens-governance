@@ -22,7 +22,7 @@ if [ -z "${WO_INNER:-}" ] && [ -f "$WK/tools/claude-code/warn_owner.py" ]; then
 fi
 
 # база
-git fetch -q origin main 2>/dev/null || true
+git fetch -q origin main 2>/dev/null || echo "⚠ база: git fetch не вдався — «попереду на N» нижче зі старої копії, не з GitHub"
 [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 60 git fetch -q --unshallow origin 2>/dev/null   # повна історія — до боргу аудиту: обрізана показує хибний нуль (24.12.2026)
 echo "база: HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-parse --short origin/main 2>/dev/null) (origin/main попереду на $(n=$(git rev-list --count HEAD..origin/main 2>/dev/null); printf %s "${n:-?}"; [ "${n:-0}" != 0 ] && printf " — треба pull"))"
 

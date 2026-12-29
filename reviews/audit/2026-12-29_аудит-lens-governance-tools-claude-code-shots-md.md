@@ -67,3 +67,12 @@ Target model: Claude Code agent, model unspecified
 1. For reproducible binaries, add the output paths to `.gitignore`, build them in CI, and retain the outputs as workflow artifacts when needed. [Git ignore manual](https://git-scm.com/docs/gitignore) · [GitHub workflow artifacts](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts)
 2. For binaries users need to download, attach them to tagged GitHub Releases. [GitHub Releases documentation](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 3. If existing binaries need to be removed from reachable history, coordinate a history rewrite with collaborators and use `git filter-repo`. [GitHub guidance on removing files from history](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github#removing-files-from-a-repositorys-history)
+
+## Вироки агента (29.12.2026, кожна звірена з кодом)
+
+| № | вирок | що зроблено |
+|---|---|---|
+| A1–A5 | прийнято | `tools/claude-code/SHOTS.md` §3, §5, §6, §8 — стисліше за текст Sol; A3 — ще й прилад: узяте за `tools/asset_sources.json` не дає ⚠ «не WebP» |
+| V1–V5 | прийнято — справжні дірки | `shots_check.py`: накладка в корені теки, `UI-1` ⟂ `UI-1_install` за будь-якого порядку, `--inject` без теки → ✗, `--max-mb nan` → ✗, неможлива дата → ✗ з причиною; зуби 22 → 28 |
+| V6 | відхилено | пробіли в лапках CSS-селектора — випадку нема; облік лапок дав би хибні на апострофах у коментарях |
+| (г) обсяг історії git | відхилено | рішення про LFS від нього не залежить |

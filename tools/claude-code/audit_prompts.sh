@@ -61,6 +61,7 @@ ap_selftest() {
   r=$(AUDIT_OUT=$T AP_NOW=5000 dead | grep -c 'помер'); chk 'прохід зі звітом → тиша' 0 "$r"
   r=$(AUDIT_OUT=$T/нема AP_NOW=5000 dead | grep -c 'помер'); chk 'теки звітів нема → тиша' 0 "$r"
   r=$(ap_ask code /r/x.py | grep -c 'Аудит коду.*/r/x.py'); chk 'code → запит про код, не /doctor (зуб AP_INJECT=ask)' 1 "$r"
+  r=$(ap_ask code /r/x.py | grep -c '/doctor'); chk 'code → рецепту інструкцій у запиті нема' 0 "$r"
   r=$(ap_ask 2 /r/x.md | grep -c '^/doctor prompt-audit /r/x.md'); chk 'клас 1–2 → /doctor prompt-audit' 1 "$r"
   ( cd "$T" && git init -q g && cd g && echo a > a && git add a && git -c user.email=t@t -c user.name=t commit -qm x && echo b > b )
   r=$(ap_new "$T/g" HEAD "$T/g/b" && echo так || echo ні); chk 'AUDIT_SINCE: новий файл, ще не в git → судимо цілком (зуб AP_INJECT=new)' так "$r"

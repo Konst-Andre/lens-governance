@@ -20,8 +20,9 @@ OWN = re.compile(r'^\*\*Іспит рецепту:\*\* \d\d\.\d\d\.\d{4}')   # �
 FIELDS = ('text', 'test', 'code', 'date', 'teeth')
 
 def takes(text):   # «код лише зразок» у рядку з адресою стосується лише її; окремим рядком — усього рецепта (Sol 26.12.2026 №2: один зразок ховав готовий код поруч)
-    ls = text.split('\n')
-    if any(MODEL.search(l) and not CODE.search(l) for l in ls): return False
+    if re.search(r'(?m)^\*\*Готовий код:\*\*', re.sub(r'(?ms)^```.*?^```', '', text)): return True   # каркас у самому рецепті — теж готовий код (Sol 29.12.2026)
+    ls = text.split('\n'); fence = [sum(x.startswith('```') for x in ls[:i]) % 2 for i in range(len(ls))]
+    if any(MODEL.search(l) and not CODE.search(l) and not f for l, f in zip(ls, fence)): return False
     t = '\n'.join(l for l in ls if not MODEL.search(l)); return bool(CODE.search(t) and TAKE.search(t))
 def h(s): return hashlib.sha256((s if isinstance(s, bytes) else s.encode())).hexdigest()[:12]
 def text_hash(t):   # переноси рядків — частина коду: «// …» перед «});» ламає каркас (Sol 25.12.2026 №1)
@@ -133,6 +134,8 @@ def selftest():
          ('репо з малої літери: `svitlo-uz:…` → готовий код, https:// → ні (Sonnet 26.12)', takes('Готовий код: `svitlo-uz:site/a.mjs`') and not takes('Готовий код: https://x.io/a.js')),
          ('«код лише зразок» → не готовий код', not takes('Скопіюй `QR-Lens:a.sh`; код лише зразок')),
          ('новий рецепт з адресою коду й без слова, що з ним робити → ✗', 'не каже' in ''.join(judge({}, {'A9': '## A9. X\nЗразок — `QR-Lens:a.js`\n'}, {}, {})))]
+    C += [('«**Готовий код:** каркас нижче» без адреси → збірка потрібна (Sol 29.12)', takes('**Готовий код:** каркас нижче\n```html\n<p>\n```') and not takes('```\n**Готовий код:** x\n```')),
+          ('«код лише зразок» у коментарі коду — не виняток (Sol 29.12)', takes('```css\n/* код лише зразок */\n```\nСкопіюй `QR-Lens:a.css`'))]
     if os.environ.get('CB_INJECT') == '1': C = [(n, False) for n, _ in C[:1]] + C[1:]
     for n, ok in C: print('✓' if ok else '✗', n)
     print(f'пунктів ✓ {sum(o for _, o in C)} з {len(C)}'); return 0 if all(o for _, o in C) else 1

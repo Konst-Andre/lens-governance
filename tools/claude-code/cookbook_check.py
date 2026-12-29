@@ -97,7 +97,7 @@ def find():
         A, c = ask([' '.join(args[1:])], table()); G = A.get(1, [])
         print(' · '.join(f'{k} (том {heads[k][0]})' if k in heads else f'{k} (лоток: kernel/cookbook/Lens_cookbook_delta_running.md)' if k in tray() else f'{k} (нема в кукбуці)' for k in G) or 'рецепта не знайдено', f'· haiku medium ≈${c:.3f}'); sys.exit(0)
     S = [l.split('\t') for l in open(os.path.join(root, 'tools/claude-code/cookbook_find.tsv'), encoding='utf-8').read().split('\n') if l and l[0] != '#']
-    bad = [s for s in S if len(s) != 4 or s[1] != '-' and any(k not in heads for k in s[1].split())]
+    bad = [s for s in S if len(s) != 4 or s[1] != '-' and any(k not in heads and k not in tray() for k in s[1].split())]
     if bad: sys.exit(f'✗ cookbook_find.tsv: рядок не з 4 полів чи рецепта нема в томах: {bad[:3]}')
     n = max(1, int(args[args.index('--runs') + 1])) if '--runs' in args else 3; O = [random.Random(k).sample(range(len(S)), len(S)) for k in range(n)]
     tabs = {'зараз': table()}                # --old <коміт> — той самий набір і той самий порядок на старому §2: пара «до → після»
@@ -137,12 +137,12 @@ for k, (v, i) in idx.items():
     if k not in heads: out('✗', f'індекс:{i} → {k}: заголовка нема в жодному томі')
     elif heads[k][0] != v: out('✗', f'індекс:{i} → {k}: том {v}, а лежить у томі {heads[k][0]}')
 for k in sorted(set(re.findall(r'(?<![\w-])К-\d+(?!\w)', table())) - tray()): out('✗', f'індекс §2 → {k}: запису нема в лотку (Lens_cookbook_delta_running.md) — змерджено? став номер рецепта')
-whole = '\n'.join(I); whole = whole[whole.index('## §3 '):]   # лише мапа: згадка в §2 — не повна адреса (аудит 24.12: A139 без §3 проходив)
+whole = '\n'.join(I); whole = whole[whole.index('## §3 '):whole.index('## §4 ')]   # лише мапа: згадка в §2 — не повна адреса (аудит 24.12: A139 без §3 проходив)
 def toms(l):                                 # рядок §2: томи колонки ⟂ томи названих рецептів → зайві в колонці
     cells = [x.strip() for x in re.split(r'(?<!\\)\|', l)[1:-1]]
     if len(cells) != 3: return set()
     ks = [k for k in re.findall(ID, cells[1]) if k in heads]; col = set(re.findall(r'\*\*(\d)\*\*', cells[2]))
-    return col - {heads[k][0] for k in ks} if ks else set()
+    return (col - {heads[k][0] for k in ks} or ({'порожньо'} if not cells[2] else set())) if ks else set()
 for i, l in enumerate(I, 1):
     if l.startswith('|') and I.index('## §2 Задача → запис → том') < i <= next(j for j, x in enumerate(I) if x.startswith('## §3 ')) and toms(l):
         out('✗', f'індекс:{i} → том {", ".join(sorted(toms(l)))} у колонці §2, а названі рецепти — в інших томах')
