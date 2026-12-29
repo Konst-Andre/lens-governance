@@ -97,7 +97,7 @@ def need(rs, j=None):
 
 def start(kind, rs, root):
     import handoff_check as hc
-    log = path()[:-5] + f'-{int(time.time())}.log'; cmd = os.environ.get('LENS_EXAM_AUTO_CMD') or f'"{sys.executable}" "{HERE}/handoff_exam.py" {kind} "{root}"'
+    log = path()[:-5] + f'-{time.time_ns()}.log'; cmd = os.environ.get('LENS_EXAM_AUTO_CMD') or f'"{sys.executable}" "{HERE}/handoff_exam.py" {kind} "{root}"'
     p = subprocess.Popen(['bash', '-c', f'( {cmd} ) > "{log}" 2>&1; echo $? > "{log}.code"'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     j = dict(kind=kind, t=time.time(), heads=hc.heads(rs), log=log, pid=p.pid, told=False, blocks=0); save(j); return j
 
