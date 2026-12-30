@@ -1434,7 +1434,7 @@ def selftest():
     case('запуск: ревізія — новий прилад без іспиту ⓘ, гачок і .md — ні; після іспиту — останній результат моделі', [x[0] for x in s0_] == ['ⓘ'] and [x[0] for x in use_state(['tools/claude-code/n.py'])] == ['✓'])
     shutil.rmtree(os.environ['LENS_DRIFT_DIR'], ignore_errors=True); os.environ.pop('LENS_DRIFT_DIR') if ud_ is None else os.environ.update(LENS_DRIFT_DIR=ud_)
     # ── EXAM-3 крок 2: своє репо й мітка — «зупиняє / дрібне», дельта, друга модель раз, стеля
-    if inj0 in ('nostop', 'duoeach', 'nocap', 'wholecap'): os.environ['EXAM_INJECT'] = inj0
+    if inj0 in ('nostop', 'duoeach', 'nocap', 'wholecap', 'twowhy'): os.environ['EXAM_INJECT'] = inj0
     d3 = tempfile.mkdtemp(prefix='hx3-'); r3 = os.path.join(d3, 'Prod'); os.makedirs(os.path.join(r3, 'docs/summary')); keep3 = {k: os.environ.get(k) for k in ('LENS_EXAM_MARK', 'LENS_EXAM_ROUNDS', 'LENS_EXAM_WHO')}
     g3 = lambda *c: subprocess.run(['git', '-C', r3, *c], check=True, capture_output=True); put = lambda p, t: open(os.path.join(r3, p), 'w').write(t); ci = lambda: (g3('add', '-A'), g3('commit', '-qm', 'c'))
     g3('init', '-q'); g3('config', 'user.email', 't@t'); g3('config', 'user.name', 't')
