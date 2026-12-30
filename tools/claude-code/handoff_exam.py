@@ -1031,6 +1031,14 @@ def _state1(rs):
             return True, v['real'], (f'іспит ✓ · справжніх 0 з {k} (✗ {k} з доказом)' if v['real'] == 0 else f'іспит · справжніх {v["real"]} з {k}') + tail
     return True, k, (f'іспит ✓ · незрозуміло 0' if k == 0 else f'іспит · незрозуміло {k}' if k is not None else 'іспит неповний') + tail
 
+def konst_args(a):
+    """--konst "<слово>" → --why; своє --why поруч зливається в одне: друге значення прилад брав за теку («репо з самері не знайдено», Світло УЗ S22, 30.12.2026)."""
+    if '--konst' not in a: return a
+    a = list(a); i = a.index('--konst'); why = 'слово Konst: ' + (a[i + 1] if len(a) > i + 1 else ''); del a[i:i + 2]
+    if '--why' in a and os.environ.get('EXAM_INJECT') != 'twowhy': j = a.index('--why'); why += ' · ' + (a[j + 1] if len(a) > j + 1 else ''); del a[j:j + 2]
+    return a + ['--why', why]
+
+
 def selftest():
     bad = n = 0; inj0 = os.environ.get('EXAM_INJECT')   # зуб keyblind переживає внутрішні EXAM_INJECT selftest
     def case(name, ok):
@@ -1451,6 +1459,7 @@ def selftest():
         case('EXAM-3 (в): друга модель склала раз на предку → печатка за Haiku, «складала раз» (зуб EXAM_INJECT=duoeach)', s6[1] == 0 and 'складала раз, на' in s6[2])
         os.environ['LENS_EXAM_DUO'] = 'off'; mk = lambda *n: json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', **({} if x is None else {'stop': x})}}) for i, x in enumerate(n)], open(round_path(), 'w')); C = lambda *n: (mk(*n), capped())[1]
         case('EXAM-3 (ґ): 3 кола → стеля; не меншає 4 → 4 → стеля; 5 → 2 — ще можна; останнє 0 — стелі нема (зуб EXAM_INJECT=nocap)', '3 кола' in C(5, 3, 1) and 'не меншає (4 → 4)' in C(4, 4) and not C(5, 2) and not C(5, 3, 0) and not C())
+        case('--konst і --why разом — одне пояснення, не тека (зуб EXAM_INJECT=twowhy)', konst_args(['run', '--model', 'sol', '--konst', 'так', '--why', 'фінал']) == ['run', '--model', 'sol', '--why', 'слово Konst: так · фінал'])
         case('EXAM-3: лік стелі — від останнього чистого: 9 → 0 → 4 ще можна, 9 → 0 → 4 → 3 → 2 → стеля (зуб EXAM_INJECT=wholecap)', not C(9, 0, 4) and '3 кола (зупиняло 4 → 3 → 2)' in C(9, 0, 4, 3, 2))
     finally:
         for k_, v_ in keep3.items(): os.environ.pop(k_, None) if v_ is None else os.environ.update({k_: v_})
@@ -1653,7 +1662,7 @@ if __name__ == '__main__':
     if a[:1] == ['delta']: out, code = delta(next((x for x in a[1:] if x.startswith('/')), '/home/user')); print(out); sys.exit(code)
     if a[:1] == ['run'] and '--dry-run' not in a and '--live' not in a and '--konst' not in a and (c := capped()):
         print(f'{c} — ще одного кола не запускаю: решту — рядком Konst у «Від тебе» зі словами «стеля іспиту». Його слово на ще одне: run --konst "<слово>"'); sys.exit(2)
-    if '--konst' in a: i = a.index('--konst'); a[i:i + 2] = ['--why', 'слово Konst: ' + (a[i + 1] if len(a) > i + 1 else '')]
+    a = konst_args(a)
     if a[:1] == ['run']:
         model = a[a.index('--model') + 1] if '--model' in a else 'haiku'
         effort = a[a.index('--effort') + 1] if '--effort' in a else 'medium'

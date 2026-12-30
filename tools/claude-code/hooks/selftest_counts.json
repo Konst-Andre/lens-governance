@@ -30,7 +30,7 @@
  "handoff_check.py selftest": 177,
  "exam_auto.py selftest": 56,
  "exam_stop.py selftest": 32,
- "handoff_exam.py selftest": 121,
+ "handoff_exam.py selftest": 122,
  "journal_rotate.py selftest": 8,
  "konst-miss.sh selftest": 78,
  "konst_words.py selftest": 13,
