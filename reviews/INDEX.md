@@ -80,3 +80,4 @@
 | 2026-12-29 | audit | gpt-6.2-sol · high | аудит tools/claude-code/exam_auto.py | прийнято 20, усе виправлено · відхилено 2 | `reviews/audit/2026-12-29_аудит-tools-claude-code-exam_auto-py.md` |
 | 2026-12-29 | audit | claude-sonnet-5-6 · high | EXAM-3: exam_stop.py | прийнято 18 (одну — частково) і 6 дірок тестів | `reviews/audit/2026-12-29_exam-stop-sonnet.md` |
 | 2026-12-29 | audit | claude-haiku-5-5 · medium | EXAM-3: exam_auto.py, exam_stop.py після правок | прийнято 7 · відхилено 3 | `reviews/audit/2026-12-29_exam-3-haiku.md` |
+| 2026-12-30 | xreview | gpt-6.2-sol · medium | Іспит рецепту: A142 · без заміру: іспит рецепту: судиться текст рецепта, заміру тут не буває · без своєї картини: іспит рецепту: своя картина агента — це сам рецепт, його й перевіряють | прийнято 5 з 5 | `reviews/xreview/2026-12-30_іспит-рецепту-a142-без-заміру-іспит-рецепту-суди.md` |
