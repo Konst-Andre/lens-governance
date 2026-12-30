@@ -66,7 +66,7 @@
  "stop_join.py selftest": 21,
  "syn_selftest.py selftest": 11,
  "text_noise.mjs selftest": 27,
- "ui-guard.sh selftest": 50,
+ "ui-guard.sh selftest": 51,
  "ui-review-gate.sh selftest": 85,
  "ui_lint.mjs selftest": 80,
  "version_check.py selftest": 6,

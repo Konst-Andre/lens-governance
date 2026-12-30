@@ -97,6 +97,8 @@ EOF" "копія сайту в /tmp через змінну теки → тиш�
   tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано за назвою тома → тиша (дубль AE S95)"
   mk "f=\$(grep -l A18 kernel/cookbook/Lens*.md); sed -n 1,9p \"\$f\"" "$A18"
   tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано маскою чи змінною → тиша (хибне svitlo-uz S6)"
+  mk "show(){ awk '/^#+ /{p=0} p' kernel/cookbook/Lens_iOS_cookbook_2_navigation.md; }; show" "$A18"
+  tb 0 "echo '<b>x</b>' > site/index.html" "рецепт прочитано функцією оболонки → тиша (хибне svitlo-uz S23)"
   mk "git add kernel/cookbook/Lens_iOS_cookbook_2_navigation.md" "true"
   tb 1 "echo '<b>x</b>' > site/index.html" "том лише названо (git add) → стоп (зуби S6)"
   mk "grep -h '^## ' kernel/cookbook/Lens*cookbook_[1-5]*.md" "grep -h '^## ' $CB/Lens*cookbook_[1-5]*.md"
@@ -195,7 +197,7 @@ def absp(x, cur): x = os.path.expanduser(x); return os.path.normpath(x if os.pat
 def tmp(x, cur): return absp(x, cur).startswith("/tmp/")   # робочі файли (scratchpad теж під /tmp) — не код репо
 def reads(cmd):   # чи є в команді читач файла: grep без контексту, git, ls, wc показують уламки, не рецепт (проба Sonnet 24.12: 20 грепів з 20 відкривали ворота)
     for seg in re.split(r"&&|\|\||;|\n", cmd):
-        w = re.sub(r"^\s*(?:(?:do|then|else|time|[({])\s+|[A-Za-z_]\w*=(?:\x22[^\x22]*\x22|\x27[^\x27]*\x27|[^\s\x22\x27$]*)\s+)*", "", seg).split("|")[0]
+        w = re.sub(r"^\s*(?:(?:do|then|else|time|[({]|\w+\s*\(\)\s*\{)\s+|[A-Za-z_]\w*=(?:\x22[^\x22]*\x22|\x27[^\x27]*\x27|[^\s\x22\x27$]*)\s+)*", "", seg).split("|")[0]
         if re.match(r"(?:cat|sed|awk|head|tail|nl|bat|less|cut|fold|python3?|node|perl)\b", w): return True
         if re.match(r"(?:grep|egrep|rg)\b", w) and re.search(r"\s-[a-zA-Z]*[ABC]\s*\d|--context|--after|--before", w): return True
     return False
