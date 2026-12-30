@@ -26,7 +26,7 @@
  "fx_state.py selftest": 6,
  "gate_stamp.py selftest": 50,
  "ghlink.py selftest": 8,
- "handoff-remind.sh selftest": 33,
+ "handoff-remind.sh selftest": 34,
  "handoff_check.py selftest": 175,
  "exam_auto.py selftest": 54,
  "exam_stop.py selftest": 32,
