@@ -12,7 +12,7 @@
 # Виклик:  exam_auto.py state  ·  wait [с]  — дочекатись фону і вивести підсумок (Bash з timeout 600000)  ·  stop < hook.json (диспетчер)  ·  selftest
 #   Хто кличе: ctx_watch.hook → tick() (кожен інструмент, повідомлення, старт після стиснення) · диспетчер Stop і чернетка `report` → stop() · start_facts.py → adopt().
 #   Зуби: AUTO_INJECT=silent (збій видає за готово) · dirty (запускає на незакоміченому) · noblock (Stop мовчить) · envsid (сесія — зі змінної, не зі входу) ·
-#   oldsol (старий вирок Sol — вічний борг) · mute (стеля чи «чистий, але змінилось» — мовчки).
+#   oldsol (старий вирок Sol — вічний борг) · hidden (звіт без підрозділу «Ревізія та іспит») · mute (стеля чи «чистий, але змінилось» — мовчки).
 # Аудит 29.12.2026: Sonnet 5.6 high — 17 вад, усі взято (reviews/audit/2026-12-29_exam-auto-sonnet.md); Sol high — 22, відхилено 2; Haiku 5.5 medium після правок — ще 7, відхилено 3 (вироки — у звітах, там само). Суд — за handoff_exam.state (усі моделі, поточний HEAD), не за однією міткою.
 import json, os, re, shlex, subprocess, sys, tempfile, time
 
@@ -199,9 +199,37 @@ def honest(txt, p, j, d):
     if p == 'йде': return bool(j.get('waited', 0) >= WAITED and has('ще йде|не завершено'))
     return bool(re.search('стеля іспиту', txt, re.I) and _hx().capped()) or bool(d.get('stop_hook_active') and has('не завершено'))
 
+def news():
+    """→ (ключ, рядок для Konst): хто й коли запустив ревізію та іспит, що вийшло, що далі. Konst 30.12.2026: «щоб це було мені помітно, що не десь там у фоні»."""
+    from zoneinfo import ZoneInfo; from datetime import datetime
+    import handoff_check as hc; hx = _hx(); hm = lambda t: datetime.fromtimestamp(t, ZoneInfo('Europe/Kyiv')).strftime('%d.%m %H:%M'); key, out = [], []
+    try: rv = os.path.getmtime(f'/tmp/lens-ctxrev-{hc.sid()}.txt'); key.append(str(int(rv))); out.append(f'ревізія — запустила машина {hm(rv)}')
+    except OSError: pass
+    rd = [x for x in hx.rounds() if any(c.get('st') == 'готово' for c in x.get('calls', {}).values())]
+    if rd:
+        x = rd[-1]; key.append(f"{x['id']}:{[c.get('stop') for c in x['calls'].values()]}")
+        res = ' · '.join(f"{'Haiku' if w == 'claude' else w.capitalize()}: " + (f"зупиняло {c['stop']}, дрібних {c.get('minor') or 0}" if c.get('stop') is not None else 'вироку ще нема') for w, c in x['calls'].items() if c.get('st') == 'готово')
+        out.append(f"іспит {hm(x.get('t') or 0)}, {'за словом Konst' if 'слово Konst' in (x.get('why') or '') else 'за порогом'} — {res}")
+        out.append(f'наступний — лише за словом Konst: {c}' if (c := hx.capped()) else 'наступний машина запустить сама')
+    return '|'.join(key), '**Ревізія та іспит:** ' + ' · '.join(out)
+def visible(d):
+    """Повний звіт після нової ревізії чи іспиту — лише з підрозділом «Ревізія та іспит»; те саме вдруге не просимо. Зуб: AUTO_INJECT=hidden."""
+    txt = d.get('turn_text') or d.get('last_assistant_message') or ''
+    if INJ('hidden') or OFF() or not re.search(r'\*\*(Маршрут|Що ти побачиш)', txt): return ''
+    key, line = news(); f = path() + '.shown'
+    try: was = open(f, encoding='utf-8').read()
+    except OSError: was = ''
+    if not key or key == was: return ''
+    if 'Ревізія та іспит' in txt or d.get('stop_hook_active'):
+        if not os.environ.get('LENS_DRAFT'): open(f, 'w', encoding='utf-8').write(key)
+        return ''
+    return json.dumps({'decision': 'block', 'reason': f'Ревізія та іспит (EXAM-3): Konst має бачити, що машина зробила сама. Встав у звіт рядок і допиши людською, що виправлено: {line}'}, ensure_ascii=False)
 def stop(d, root=None):
+    use(d.get('session_id')); return _stop(d, root) or visible(d)
+
+def _stop(d, root=None):
     """→ JSON block або ''."""
-    use(d.get('session_id')); j = job()
+    j = job()
     if INJ('noblock') or OFF(): return ''
     if (not j or j.get('told')) and not os.environ.get('LENS_DRAFT'): late(d, root); j = job()
     if not j or not j.get('log'): return ''
@@ -294,6 +322,9 @@ def selftest():
         t = tick(290_000, 315_000); case('після «зупиняє 0» робота змінила §0 → сам не запускає, каже чому рівно раз (зуб mute)', 'останній чистий' in t and not job()['log'] and tick(291_000, 315_000) == '' and S() == '')
         import handoff_exam as hx; json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', 'stop': x}}) for i, x in enumerate((5, 3, 1))], open(hx.round_path(), 'w')); reset(); mark(2, 1); g('commit', '-q', '--allow-empty', '-m', 'c3b')
         t = tick(290_000, 315_000); case('стеля кіл → не запускає, але каже рядком, раз (зуб mute)', 'стеля іспиту' in t and '--konst' in t and not job()['log'] and tick(291_000, 315_000) == ''); os.remove(hx.round_path())
+        json.dump([dict(id='R1', t=1, why='слово Konst: так', calls={'claude': {'st': 'готово', 'stop': 2, 'minor': 1}})], open(hx.round_path(), 'w')); mark(2, 0); full = '**Маршрут:** х'; V = lambda t, a=False: stop(dict(session_id='AUTOTEST', last_assistant_message=t, stop_hook_active=a))
+        a1, a2, a3, a4 = V('коротко'), V(full), V(full + '\n**Ревізія та іспит:** було'), V(full)
+        case('звіт після іспиту — лише з підрозділом «Ревізія та іспит», готовий рядок у підказці; вдруге не просить (зуб hidden)', not a1 and 'зупиняло 2' in a2 and 'за словом Konst' in a2 and not a3 and not a4); os.remove(hx.round_path()); os.path.exists(path() + '.shown') and os.remove(path() + '.shown')
         reset(); os.remove(D + '/exam.md'); os.environ['LENS_EXAM_AUTO_CMD'] = 'echo "вхід не вдався"; exit 1'; tick(290_000, 315_000); go()
         t = tick(291_000, 315_000); case('збій фону → «✗ … не вдався» з причиною, не «закінчив» (зуб silent)', t.startswith('✗') and 'вхід не вдався' in t)
         case('збій → Stop зупиняє; рядок «іспит не вдався» у звіті → пускає', 'не вдався' in S() and S('іспит не вдався — вхід, складу руками') == '')

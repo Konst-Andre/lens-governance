@@ -900,6 +900,8 @@ def capped():
     Зуб: EXAM_INJECT=nocap."""
     if os.environ.get('EXAM_INJECT') == 'nocap': return ''
     rd = [x for x in rounds() if any(c.get('st') == 'готово' for c in x.get('calls', {}).values())]
+    tot = lambda x: sum(c['stop'] for c in x['calls'].values() if c.get('stop') is not None) if any(c.get('stop') is not None for c in x['calls'].values()) else None
+    if os.environ.get('EXAM_INJECT') != 'wholecap': rd = rd[1 + max([i for i, x in enumerate(rd) if tot(x) == 0], default=-1):]   # від останнього чистого, не від початку сесії («так» Konst 30.12.2026)
     n = [sum(c.get('stop') or 0 for c in x['calls'].values()) for x in rd if any(c.get('stop') is not None for c in x['calls'].values())]
     way = ' → '.join(map(str, n)); cap = int(os.environ.get('LENS_EXAM_CAP') or es.CAP)
     if n and n[-1] == 0: return ''
@@ -1424,7 +1426,7 @@ def selftest():
     case('запуск: ревізія — новий прилад без іспиту ⓘ, гачок і .md — ні; після іспиту — останній результат моделі', [x[0] for x in s0_] == ['ⓘ'] and [x[0] for x in use_state(['tools/claude-code/n.py'])] == ['✓'])
     shutil.rmtree(os.environ['LENS_DRIFT_DIR'], ignore_errors=True); os.environ.pop('LENS_DRIFT_DIR') if ud_ is None else os.environ.update(LENS_DRIFT_DIR=ud_)
     # ── EXAM-3 крок 2: своє репо й мітка — «зупиняє / дрібне», дельта, друга модель раз, стеля
-    if inj0 in ('nostop', 'duoeach', 'nocap'): os.environ['EXAM_INJECT'] = inj0
+    if inj0 in ('nostop', 'duoeach', 'nocap', 'wholecap'): os.environ['EXAM_INJECT'] = inj0
     d3 = tempfile.mkdtemp(prefix='hx3-'); r3 = os.path.join(d3, 'Prod'); os.makedirs(os.path.join(r3, 'docs/summary')); keep3 = {k: os.environ.get(k) for k in ('LENS_EXAM_MARK', 'LENS_EXAM_ROUNDS', 'LENS_EXAM_WHO')}
     g3 = lambda *c: subprocess.run(['git', '-C', r3, *c], check=True, capture_output=True); put = lambda p, t: open(os.path.join(r3, p), 'w').write(t); ci = lambda: (g3('add', '-A'), g3('commit', '-qm', 'c'))
     g3('init', '-q'); g3('config', 'user.email', 't@t'); g3('config', 'user.name', 't')
@@ -1449,6 +1451,7 @@ def selftest():
         case('EXAM-3 (в): друга модель склала раз на предку → печатка за Haiku, «складала раз» (зуб EXAM_INJECT=duoeach)', s6[1] == 0 and 'складала раз, на' in s6[2])
         os.environ['LENS_EXAM_DUO'] = 'off'; mk = lambda *n: json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', **({} if x is None else {'stop': x})}}) for i, x in enumerate(n)], open(round_path(), 'w')); C = lambda *n: (mk(*n), capped())[1]
         case('EXAM-3 (ґ): 3 кола → стеля; не меншає 4 → 4 → стеля; 5 → 2 — ще можна; останнє 0 — стелі нема (зуб EXAM_INJECT=nocap)', '3 кола' in C(5, 3, 1) and 'не меншає (4 → 4)' in C(4, 4) and not C(5, 2) and not C(5, 3, 0) and not C())
+        case('EXAM-3: лік стелі — від останнього чистого: 9 → 0 → 4 ще можна, 9 → 0 → 4 → 3 → 2 → стеля (зуб EXAM_INJECT=wholecap)', not C(9, 0, 4) and '3 кола (зупиняло 4 → 3 → 2)' in C(9, 0, 4, 3, 2))
     finally:
         for k_, v_ in keep3.items(): os.environ.pop(k_, None) if v_ is None else os.environ.update({k_: v_})
         os.environ.pop('EXAM_INJECT', None); shutil.rmtree(d3, ignore_errors=True)
