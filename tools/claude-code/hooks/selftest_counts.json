@@ -28,7 +28,7 @@
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 34,
  "handoff_check.py selftest": 175,
- "exam_auto.py selftest": 54,
+ "exam_auto.py selftest": 55,
  "exam_stop.py selftest": 32,
  "handoff_exam.py selftest": 120,
  "journal_rotate.py selftest": 8,

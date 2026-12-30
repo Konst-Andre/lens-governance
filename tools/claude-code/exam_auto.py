@@ -12,7 +12,7 @@
 # Виклик:  exam_auto.py state  ·  wait [с]  — дочекатись фону і вивести підсумок (Bash з timeout 600000)  ·  stop < hook.json (диспетчер)  ·  selftest
 #   Хто кличе: ctx_watch.hook → tick() (кожен інструмент, повідомлення, старт після стиснення) · диспетчер Stop і чернетка `report` → stop() · start_facts.py → adopt().
 #   Зуби: AUTO_INJECT=silent (збій видає за готово) · dirty (запускає на незакоміченому) · noblock (Stop мовчить) · envsid (сесія — зі змінної, не зі входу) ·
-#   oldsol (старий вирок Sol — вічний борг).
+#   oldsol (старий вирок Sol — вічний борг) · mute (стеля чи «чистий, але змінилось» — мовчки).
 # Аудит 29.12.2026: Sonnet 5.6 high — 17 вад, усі взято (reviews/audit/2026-12-29_exam-auto-sonnet.md); Sol high — 22, відхилено 2; Haiku 5.5 medium після правок — ще 7, відхилено 3 (вироки — у звітах, там само). Суд — за handoff_exam.state (усі моделі, поточний HEAD), не за однією міткою.
 import json, os, re, shlex, subprocess, sys, tempfile, time
 
@@ -100,11 +100,11 @@ def fresh(m, rs):
         return h != m[''][0] and len(x) == len(H) == len(rs) and all(subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', a, b], capture_output=True).returncode == 0 for r, a, b in zip(rs, x, H))
     return {k: v for k, v in m.items() if not k or v[1] is None or not older(v[0])}
 
-def need(rs, j=None):
-    """→ 'run' | 'delta' | '' — що складати на цьому HEAD."""
+def need(rs, j=None, cap=True):
+    """→ 'run' | 'delta' | '' — що складати на цьому HEAD. cap=False — ніби стелі кіл нема (для hush)."""
     hx = _hx(); import handoff_check as hc, exam_stop as es
     if hx.state(rs)[0]: return ''
-    m = fresh(marks(), rs); full = lambda: '' if hx.capped() else 'run'
+    m = fresh(marks(), rs); full = lambda: '' if cap and hx.capped() else 'run'
     if '' not in m or not m[''][2]: return full()   # мітки нема чи модель не дала всіх блоків
     h = m[''][0]
     if any(st is None and ok for _, st, ok in m.values()): return '' if j and j.get('heads') == h else full()   # наш іспит ще без вироку — спершу суд (його тримає Stop)
@@ -113,6 +113,17 @@ def need(rs, j=None):
     if len(h.split(' ')) != len(rs): return ''
     live, nx = es.ctx(rs, b, hx.summ)
     return '' if es.small(rs, a, b, live, nx) else 'delta'
+
+def hush(rs, j=None):
+    """Чому сам не запускаю, хоч останній іспит застарів → рядок чи ''. Без нього стеля виглядала як «не працює» (Konst 30.12.2026: «я не впевнений, що воно працює»;
+    Світло УЗ S21: пів дня тиші після 9 → 0 → 4 → 5 → 2). Зуб: AUTO_INJECT=mute."""
+    hx = _hx()
+    if INJ('mute') or hx.state(rs)[0]: return ''
+    if (c := hx.capped()) and need(rs, j, cap=False) == 'run': return f'ⓘ іспит сам не запускаю: {c}. Ще раз — лише слово Konst: `python3 {HERE}/handoff_exam.py run --konst "<слово>"` (EXAM-3)'
+    m = fresh(marks(), rs)
+    if need(rs, j) == '' and '' in m and m[''][2] and all(st == 0 for _, st, _ in m.values()):
+        return f'ⓘ іспит сам не запускаю: останній чистий (зупиняє 0), але робота потім змінила зупиняльне місце. Перед переїздом — `python3 {HERE}/handoff_exam.py run` (EXAM-3)'
+    return ''
 
 def start(kind, rs, root):
     import handoff_check as hc
@@ -157,7 +168,9 @@ def _tick(ctx, r, lim_warn, root):
         if j and j.get('lim'): return ''
         save(dict(j or dict(kind='', t=time.time(), heads='', log='', pid=0, told=True), lim=True)); return 'ⓘ іспит у фоні не запускаю: ліміт на порозі — скажи Konst рядком'
     k = need(rs, j)
-    if not k: return ''
+    if not k:
+        if not (w := hush(rs, j)) or (j and j.get('hush') == w): return ''   # одна причина — один рядок
+        save(dict(j or dict(kind='', t=time.time(), heads='', log='', pid=0, told=True), hush=w)); return w
     j = start(k, rs, root)
     return (f"ⓘ іспит запущено фоном сам: {WHAT[k]}, до порога ревізії {max(0, r - ctx) // 1000} тис. (EXAM-3 крок 4). Модель і навіщо — назви у звіті. Працюй далі; "
             f"перед кінцем ходу — `{CMD}` (Bash, timeout 600000), тоді вирок і правки")
@@ -278,7 +291,9 @@ def selftest():
         vs = lambda h: open(sol, 'w', encoding='utf-8').write(f"{h}\nіспит · незрозуміло 5\n{{}}\n\n## 6\n\n<!--VERDICT-->\n{json.dumps(dict(head=h, k=5, real=4, stop=4, minor=[], stops=[]))}\n"); vs(h1); a1 = need([R]); vs(h2); a2 = need([R]); os.remove(sol)
         case('старе «зупиняло» Sol, закрите пізнішим чистим іспитом, — дельта; на тому ж HEAD — повний (зуб oldsol)', (a1, a2) == ('delta', 'run'))
         reset(); mark(2, 0, h1); put('docs/summary/S_SUMMARY_2912_s1.md', '# S1\n\n## §0 ВІДКРИТЕ\n\n**НАСТУПНИЙ КРОК** — `UI-2`.\n\n## §1 Журнал\n\nрядок\n'); g('commit', '-qam', 'c3')
-        case('після «зупиняє 0» робота змінила §0 → сам не запускає', tick(290_000, 315_000) == '' and job() is None)
+        t = tick(290_000, 315_000); case('після «зупиняє 0» робота змінила §0 → сам не запускає, каже чому рівно раз (зуб mute)', 'останній чистий' in t and not job()['log'] and tick(291_000, 315_000) == '' and S() == '')
+        import handoff_exam as hx; json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', 'stop': x}}) for i, x in enumerate((5, 3, 1))], open(hx.round_path(), 'w')); reset(); mark(2, 1); g('commit', '-q', '--allow-empty', '-m', 'c3b')
+        t = tick(290_000, 315_000); case('стеля кіл → не запускає, але каже рядком, раз (зуб mute)', 'стеля іспиту' in t and '--konst' in t and not job()['log'] and tick(291_000, 315_000) == ''); os.remove(hx.round_path())
         reset(); os.remove(D + '/exam.md'); os.environ['LENS_EXAM_AUTO_CMD'] = 'echo "вхід не вдався"; exit 1'; tick(290_000, 315_000); go()
         t = tick(291_000, 315_000); case('збій фону → «✗ … не вдався» з причиною, не «закінчив» (зуб silent)', t.startswith('✗') and 'вхід не вдався' in t)
         case('збій → Stop зупиняє; рядок «іспит не вдався» у звіті → пускає', 'не вдався' in S() and S('іспит не вдався — вхід, складу руками') == '')
@@ -291,12 +306,12 @@ def selftest():
         reset(); mark(2, 2); g('commit', '-q', '--allow-empty', '-m', 'c4'); case('зупиняло 2, новий HEAD → повний ще раз (в1)', need([R]) == 'run')
         open(D + '/exam.md', 'w', encoding='utf-8').write('x\nіспит неповний (модель не дала всі блоки)\n{}\n'); case('неповна мітка не глушить автозапуск (№4)', need([R]) == 'run'); os.remove(D + '/exam.md')
         g('init', '-q', '--bare', D + '/o.git'); g('remote', 'add', 'origin', D + '/o.git'); case('гілки нема на GitHub → не запускає (№16)', 'незапушене' in clean([R])); g('push', '-q', 'origin', 'HEAD'); case('запушено → можна', clean([R]) == '')
-        os.environ['LENS_EXAM_AUTO_CMD'] = 'sleep 3'; tick(290_000, 315_000); out, code = wait(.1); case('wait, поки йде → код 3 (в6)', code == 3)
+        os.environ['LENS_EXAM_AUTO_CMD'] = 'sleep 60'; tick(290_000, 315_000); out, code = wait(.1); case('wait, поки йде → код 3 (в6)', code == 3)
         ev = json.dumps(dict(hook_event_name='Stop', session_id='AUTOTEST', transcript_path=tr, last_assistant_message='готово', stop_hook_active=False))
         r = subprocess.run(['bash', HERE + '/hooks/lens-hooks.sh', 'Stop'], input=ev, capture_output=True, text=True, env=dict(os.environ, HOME=D)).stdout
         case('диспетчер Stop справді кличе цей суд', 'EXAM-3 крок 6' in r)
         os.makedirs(D + '/.claude/projects/p'); tr2 = D + '/.claude/projects/p/AUTOTEST.jsonl'; subprocess.run(['cp', tr, tr2]); open(D + '/rep.md', 'w', encoding='utf-8').write('**Що ти побачиш:** нічого.\n')
-        r = subprocess.run(['bash', HERE + '/hooks/lens-hooks.sh', 'report', D + '/rep.md'], capture_output=True, text=True, env=dict(os.environ, HOME=D)).stdout; case('чернетка звіту бачить живий іспит (Sol №21)', 'EXAM-3 крок 6' in r)
+        r = subprocess.run(['bash', HERE + '/hooks/lens-hooks.sh', 'report', D + '/rep.md'], capture_output=True, text=True, env=dict(os.environ, HOME=D)).stdout; case('чернетка звіту бачить живий іспит (Sol №21)', 'EXAM-3 крок 6' in r); os.killpg(job()['pid'], 15)   # було «sleep 3»: під навантаженням фон кінчався раніше за суд — тест плавав
         sys.path.insert(0, HERE + '/hooks'); import ctx_watch as cw; reset(); os.environ['LENS_EXAM_AUTO_CMD'] = 'true'; now = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
         open(tr, 'w').write(json.dumps({'type': 'assistant', 'timestamp': now, 'message': {'usage': {'input_tokens': 300_000}, 'content': []}}) + '\n')
         os.environ.update(CLAUDE_CODE_AUTO_COMPACT_WINDOW='450000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE='92')
