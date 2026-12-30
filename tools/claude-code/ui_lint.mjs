@@ -80,8 +80,8 @@ function probe(LANG) {
     const chip = ((rgba(s.backgroundColor) || [0, 0, 0, 0])[3] > 0.05 || parseFloat(s.borderTopWidth) > 0 || s.backgroundImage !== 'none') && parseFloat(s.borderTopLeftRadius) > 0;
     // AE S109: випадне меню / вікно (role=menu|dialog|listbox, absolute|fixed) виходить за картку за будовою — не «вилазить» (хибне: вікно «Дані» примірки v10)
     const pop = /^(absolute|fixed)$/.test(s.position) && el.matches('[role=menu],[role=dialog],[role=listbox]');
-    // Світло S10: вікно, відкрите showModal() усередині іншого вікна, лежить у верхньому шарі — предок поза ним його не обрізає й карткою йому не є.
-    const top = el.closest('dialog:modal'), host = chip && !pop && card(el), c = host && top && host !== top && host.contains(top) ? null : host;
+    // Світло S10: вікно, відкрите showModal() усередині іншого вікна, лежить у верхньому шарі — предок поза ним його не обрізає й карткою йому не є. Світло S20: відкритий popover (тост у вікні) — так само.
+    const top = el.closest('dialog:modal,:popover-open'), host = chip && !pop && card(el), c = host && top && host !== top && host.contains(top) ? null : host;
     // AE S97: між капсулою й карткою буває прокрутка (список з overflow auto) — прокручене за її край не «вилазить», а сховане; судимо лише видиме в ній.
     // Абсолютний елемент предок зі static не обрізає (Cypress #28638; Floating UI detectOverflow — «clipping ancestors», 21.10.2026), fixed — жоден.
     let k = null; if (c && s.position !== 'fixed') for (let e = el.parentElement; e && e !== c; e = e.parentElement) { const o = getComputedStyle(e);
@@ -935,6 +935,11 @@ if (a[0] === 'selftest') {
     const [pm, pn] = await Promise.all([R(box(true), 'topmodal'), R(box(false), 'topnone')]);
     const m = pm.some(x => x.kind === 'вилазить'), n = pn.some(x => x.kind === 'вилазить');
     return [(!m && n ? '✓' : '✗') + ` вікно верхнього шару за межами вікна-предка → тиша; не у верхньому шарі → «вилазить» (${m} · ${n})`, !(!m && n)]; });
+  T.push(async () => { // Світло S20: тост-popover усередині вікна стоїть поза ним → «вилазить» мовчить; той самий тост без popover — ✗ (зуби)
+    const box = on => `<dialog id=a class=card style="position:fixed;top:40px;left:20px;margin:0;width:300px;height:120px;overflow:visible;border-radius:20px;border:1px solid #ccc;background:#fff">Вікно<div id=t ${on ? 'popover=manual' : ''} style="position:fixed;inset:auto;top:400px;left:40px;margin:0;border:0;padding:0;background:none"><span style="display:block;width:200px;height:44px;border-radius:22px;background:#ecd">УЗ не відповіла</span></div></dialog><script>a.showModal();${on ? 't.showPopover()' : ''}</script>`;
+    const [pm, pn] = await Promise.all([R(box(true), 'toppop'), R(box(false), 'popless')]);
+    const m = pm.some(x => x.kind === 'вилазить'), n = pn.some(x => x.kind === 'вилазить');
+    return [(!m && n ? '✓' : '✗') + ` тост-popover за межами свого вікна → тиша; без popover → «вилазить» (${m} · ${n})`, !(!m && n)]; });
   T.push(async () => { // №50 (Світло S10): лінії гаснуть з обох боків → тиша; гасне лише верхня → ✗ (зуби: саме так було в чернетці 0.1.107); підсвітка з полем 4 px → тиша
     const h = c => `<style>.lr{height:auto;padding:0;border-radius:17px;overflow:hidden}.lr button{display:block;width:100%;min-height:52px;border:0;background:none;color:inherit;font-size:16px;text-align:left;padding:0 14px}.lr div+div::before{content:"";display:block;height:1px;margin-left:14px;background:#99a}.lr button:active{transform:none;background:#cda}${c}</style><div class="card lr"><div><button>Місто</button></div><div><button>Вулиця</button></div><div><button>Будинок</button></div></div>`, K = r => r.filter(x => /^лінія/.test(x.kind)).length;
     const [f, o, g] = (await Promise.all([R(h('.lr div+div::before{margin-inline:14px}.lr div:has(>button:active)::before,.lr div:has(>button:active)+div::before{opacity:0}'), 'lnfix'), R(h('.lr div+div::before{margin-inline:14px}.lr div:has(>button:active)::before{opacity:0}'), 'lnhalf'), R(h('.lr div+div::before{margin-inline:14px}.lr button{border:4px solid transparent;border-radius:17px;background-clip:padding-box}.lr button:active{background:#cda padding-box}'), 'lngap')])).map(K);
