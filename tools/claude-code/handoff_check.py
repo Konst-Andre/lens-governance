@@ -17,6 +17,7 @@
 #          HC_INJECT=foreign … selftest → ✗ (зуб QR CC-28: ✗ чужого репо знову тримає ревізію)
 #          HC_INJECT=rotated … selftest → ✗ (зуб QR CC-28: вердикти сесії, ротовані в journal/<місяць>.md, не бачить)
 #          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
+#          HC_INJECT=stand … selftest → ✗ (зуб (22): §0 і заголовок «чекає» зі старим стендом не бачить)
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
 import glob, json, os, re, subprocess, sys, tempfile, time
 
@@ -411,6 +412,32 @@ def stale_docs(repo, tail):
     return code, stale
 
 
+STAND_RE = re.compile(r'(?<![\w/-])([a-z]+_v)(\d+)\b')
+
+
+def stale_stand(repo, sm, s0):
+    """(22) «Де ми зараз» називає не найновіший стенд (Світло УЗ S21, 30.12.2026): видано `fit_v31`, а рядок плану й заголовок файла слів
+    Konst кажуть «`fit_v30` … чекає вибору» — нова сесія питала б Konst про вже обране. Лінійка 30.12: ревізія ✗ 0, а ручний прохід і обидва
+    іспити це знайшли. Судимо вузько, щоб не шуміти на історії (так само історію виключає github.com/phlx0/living-docs, 30.12.2026): рядки §0
+    самері без «✅ · прийнято · обрано на» і заголовки живих .md зі словом «чекає»; найновіший — за §0. Зуб: HC_INJECT=stand."""
+    if os.environ.get('HC_INJECT') == 'stand' or not s0: return None
+    top = {}
+    for p, n in STAND_RE.findall(s0): top[p] = max(top.get(p, 0), int(n))
+    if not top: return None
+    def old(l):
+        f = [(p, int(n)) for p, n in STAND_RE.findall(l) if p in top]
+        return f[0] if f and all(n < top[p] for p, n in f) else None
+    hits = [(sm, l, old(l)) for l in s0.split('\n') if old(l) and not re.search(r'✅|прийнято|обрано на', l)]
+    for d in git(repo, '-c', 'core.quotePath=false', 'ls-files', '*.md').split('\n'):
+        if not d or d == sm or d.startswith(('archive/', 'reviews/', 'sessions/', 'docs/summary/')) or '/journal/' in d: continue
+        try: t = open(os.path.join(repo, d), encoding='utf-8').read()
+        except OSError: continue
+        hits += [(d, l, old(l)) for l in t.split('\n') if l.startswith('#') and 'чекає' in l and old(l)]
+    if not hits: return None
+    return ('⚠', '(22) стенд застарів там, де читають «де ми зараз»: ' + ' · '.join(f'{os.path.basename(d)} «{l.strip()[:60]}» — {p}{n}, а є {p}{top[p]}' for d, l, (p, n) in hits[:4])
+            + (f' (+{len(hits) - 4})' if len(hits) > 4 else '') + ' → перепиши стан; історія — «прийнято на …»')
+
+
 def check_repo(repo, now=None):
     now = now or time.time()
     repo = os.path.abspath(repo)
@@ -468,6 +495,8 @@ def check_repo(repo, now=None):
     if s0:
         h = sorted({m.group(0).lower() for m in STALE_RE.finditer(s0)})
         if h: L.append(('⚠', '§0 має «' + '», «'.join(h) + '» — історія чи ще відкрите? (у §0 — лише як є)'))
+        ss_ = stale_stand(repo, sm, s0)
+        if ss_: L.append(ss_)
     # (5) гейт: черга під стелею, рядки ≤ 2000 знаків — Lens_validate.py
     kd = repo if is_kernel else repo_dir(repo, 'lens-governance')
     v = os.path.join(kd or '', 'kernel/Lens_validate.py')
@@ -1681,6 +1710,12 @@ def selftest():
     hl = hooklog_missing('/tmp/lens-hooks-none.tsv'); s_sh, s_full = shallow_line(os.path.join(sw, 's')), shallow_line(so)
     rcases += [('REV-7 Д7: логу гачків нема → ⓘ «не перевірено» (лічиться в печатці; зуб HC_INJECT=hlog)', hl[0] == 'ⓘ' and 'не перевірено' in hl[1]),
                ('REV-7 Д9: обрізаний клон → ⓘ «не перевірено» з вікном 1 коміт (зуб HC_INJECT=shallow); повний клон — тиша', bool(s_sh) and 'не перевірено' in s_sh[1] and 'вікні 1 ' in s_sh[1] and s_full is None)]
+    # (22) стенд, старіший за найновіший, у §0 і в заголовку «чекає»; історія й свіжий — тиша
+    st_r = mk(good, {'docs/K.md': '# K\n## Стан `fit_v30` — чекає вибору\nтекст `fit_v29`\n', 'docs/H.md': '# H\n## Вирок на `fit_v30`\n'})
+    z = lambda t: stale_stand(st_r, 'sessions/P_session_summary_X.md', t)
+    a1, a2 = z('дивиться `fit_v31`\n| UI-6 | стенд `fit_v30` | вибір «Автор» |\n✅ `fit_v24` прийнято\n'), z('дивиться `fit_v30`; `konst_fit_v26.md`; ✅ `fit_v24` прийнято\n')
+    rcases += [('(22) §0 і заголовок «чекає» називають `fit_v30`, а видано `fit_v31` → ⚠ з обома місцями; історія — ні (зуб HC_INJECT=stand)', bool(a1) and a1[0] == '⚠' and a1[1].count('fit_v30, а є') == 2 and 'fit_v24' not in a1[1]),
+               ('(22) стенд найновіший, старий лише «прийнято» чи в назві файла → тиша; стендів нема → тиша', a2 is None and z('далі код') is None)]
     os.environ.pop('LENS_REV_MARK'); os.environ.pop('LENS_EXAM_MARK', None)
     for name, ok in rcases:
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
