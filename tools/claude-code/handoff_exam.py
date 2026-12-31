@@ -931,6 +931,7 @@ CATCH = re.compile(r'вада:\s*`?([\w-]{3,40})`?(?:\s*(?:—|–|:| - )\s*([^\
 def _base(): return os.environ.get('LENS_EXAM_MARK') or f'/tmp/lens-exam-{hc.sid()}.md'
 def sheet_path(): return _base() + '.sheet.json'
 def hand_path(): return _base() + '.hand.json'
+def finds_path(): return _base() + '.hand.finds.json'   # вади рук за всю сесію: руки на новому HEAD не стирають знайденого раніше (Світло УЗ S28)
 def catches_path(): return os.environ.get('LENS_CATCHES') or os.path.join(HERE, 'exam_catches.tsv')
 
 def _load(p):
@@ -1090,6 +1091,7 @@ def hand(src, root='/home/user'):
     if errs: return 'руки не прийнято: ' + ' · '.join(errs), 1
     json.dump(dict(t=time.time(), heads=h, items=j['items'], ans=ans), open(hand_path(), 'w', encoding='utf-8'), ensure_ascii=False)
     found = [a for a in ans.values() if a['v'] == '✗']
+    seen = {**_load(finds_path()), **{f"{a['ref'].rsplit(':', 1)[0]} · {a['why']}": 1 for a in found}}; json.dump(seen, open(finds_path(), 'w', encoding='utf-8'), ensure_ascii=False)
     out = [f'руки прийнято: пунктів {k} · сам знайшов вад {len(found)}'] + catch([('руки', a['why']) for a in found])
     rid = ((rounds() or [{}])[-1]).get('id'); w0 = os.environ.get('LENS_EXAM_WHO'); marks_ = []
     try:
@@ -1125,7 +1127,7 @@ def three(rs, rid):
                 got = 0 if not k else v.get('real') if v else None
                 per.append((name or 'haiku', k, got)); real += got or 0; stops += (v or {}).get('stop') or 0
         finally: os.environ.pop('LENS_EXAM_WHO', None) if w0 is None else os.environ.update(LENS_EXAM_WHO=w0)
-        h = _load(hand_path()).get('ans'); mine = None if h is None else sum(a.get('v') == '✗' for a in h.values())
+        h = _load(hand_path()).get('ans'); mine = None if h is None else sum(a.get('v') == '✗' for a in h.values()) if os.environ.get('EXAM_INJECT') == 'lasthand' else len(_load(finds_path()))
         no = 'не лічено'; pend = [n for n, _, g in per if g is None]
         tl = no if tool is None else f'знахідок {tool} · справжніх {tool}'
         ml = no if not per else f'знахідок {sum(k for _, k, _ in per)} (' + ' · '.join(f'{n} {k}' for n, k, _ in per) + f') · справжніх {real}' + (f' (без {", ".join(pend)} — вироку ще нема)' if pend else '')
@@ -1270,7 +1272,8 @@ def konst_args(a):
     if '--konst' not in a: return a
     a = list(a); i = a.index('--konst'); why = 'слово Konst: ' + (a[i + 1] if len(a) > i + 1 else ''); del a[i:i + 2]
     if '--why' in a and os.environ.get('EXAM_INJECT') != 'twowhy': j = a.index('--why'); why += ' · ' + (a[j + 1] if len(a) > j + 1 else ''); del a[j:j + 2]
-    return a + ['--why', why]
+    both = [] if '--model' in a or '--duo' in a or os.environ.get('EXAM_INJECT') == 'konstsolo' else ['--duo']   # слово Konst — про повний іспит удвох: «Sol уже складав» його не скорочує (Світло УЗ S22 і S28)
+    return a + both + ['--why', why]
 
 
 def selftest():
@@ -1669,7 +1672,7 @@ def selftest():
     case('запуск: ревізія — новий прилад без іспиту ⓘ, гачок і .md — ні; після іспиту — останній результат моделі', [x[0] for x in s0_] == ['ⓘ'] and [x[0] for x in use_state(['tools/claude-code/n.py'])] == ['✓'])
     shutil.rmtree(os.environ['LENS_DRIFT_DIR'], ignore_errors=True); os.environ.pop('LENS_DRIFT_DIR') if ud_ is None else os.environ.update(LENS_DRIFT_DIR=ud_)
     # ── EXAM-3 крок 2: своє репо й мітка — «зупиняє / дрібне», дельта, друга модель раз, стеля
-    if inj0 in ('nostop', 'duoeach', 'nocap', 'wholecap', 'twowhy'): os.environ['EXAM_INJECT'] = inj0
+    if inj0 in ('nostop', 'duoeach', 'nocap', 'wholecap', 'twowhy', 'konstsolo'): os.environ['EXAM_INJECT'] = inj0
     d3 = tempfile.mkdtemp(prefix='hx3-'); r3 = os.path.join(d3, 'Prod'); os.makedirs(os.path.join(r3, 'docs/summary')); keep3 = {k: os.environ.get(k) for k in ('LENS_EXAM_MARK', 'LENS_EXAM_ROUNDS', 'LENS_EXAM_WHO')}
     g3 = lambda *c: subprocess.run(['git', '-C', r3, *c], check=True, capture_output=True); put = lambda p, t: open(os.path.join(r3, p), 'w').write(t); ci = lambda: (g3('add', '-A'), g3('commit', '-qm', 'c'))
     g3('init', '-q'); g3('config', 'user.email', 't@t'); g3('config', 'user.name', 't')
@@ -1695,6 +1698,7 @@ def selftest():
         os.environ['LENS_EXAM_DUO'] = 'off'; mk = lambda *n: json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', **({} if x is None else {'stop': x})}}) for i, x in enumerate(n)], open(round_path(), 'w')); C = lambda *n: (mk(*n), capped())[1]
         case('EXAM-3 (ґ): 3 кола → стеля; не меншає 4 → 4 → стеля; 5 → 2 — ще можна; останнє 0 — стелі нема (зуб EXAM_INJECT=nocap)', '3 кола' in C(5, 3, 1) and 'не меншає (4 → 4)' in C(4, 4) and not C(5, 2) and not C(5, 3, 0) and not C())
         case('--konst і --why разом — одне пояснення, не тека (зуб EXAM_INJECT=twowhy)', konst_args(['run', '--model', 'sol', '--konst', 'так', '--why', 'фінал']) == ['run', '--model', 'sol', '--why', 'слово Konst: так · фінал'])
+        case('слово Konst без --model — удвох, хоч Sol уже складав; з --model — лише названа (зуб EXAM_INJECT=konstsolo)', '--duo' in konst_args(['run', '--konst', 'так']) and '--duo' not in konst_args(['run', '--model', 'haiku', '--konst', 'так']))
         case('EXAM-3: лік стелі — від останнього чистого: 9 → 0 → 4 ще можна, 9 → 0 → 4 → 3 → 2 → стеля (зуб EXAM_INJECT=wholecap)', not C(9, 0, 4) and '3 кола (зупиняло 4 → 3 → 2)' in C(9, 0, 4, 3, 2))
     finally:
         for k_, v_ in keep3.items(): os.environ.pop(k_, None) if v_ is None else os.environ.update({k_: v_})
@@ -1883,7 +1887,7 @@ def hands_cases(case, inj0, full):
     """EXAM-3 крок 8 «Три погляди»: своє репо, мітка, журнал сесії. Зуби: EXAM_INJECT=nohands · oldhand · noref · fabric · sheetbig · scrub · free."""
     import konst_words as kw
     keep = dict(os.environ)
-    if inj0 in ('nohands', 'oldhand', 'noref', 'fabric', 'sheetbig', 'scrub', 'free', 'lostround', 'leak', 'quotecatch', 'nodelta'): os.environ['EXAM_INJECT'] = inj0
+    if inj0 in ('nohands', 'oldhand', 'noref', 'fabric', 'sheetbig', 'scrub', 'free', 'lostround', 'leak', 'quotecatch', 'nodelta', 'lasthand'): os.environ['EXAM_INJECT'] = inj0
     else: os.environ.pop('EXAM_INJECT', None)
     d = tempfile.mkdtemp(prefix='hx8-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
     g = lambda *c: subprocess.run(['git', '-C', r, *c], check=True, capture_output=True)
@@ -1942,6 +1946,8 @@ def hands_cases(case, inj0, full):
         rows = open(os.environ['LENS_CATCHES']).read()
         case('з руками вирок прийнято, є таблиця «прилад · моделі · руки» і готовий рядок; нема лічби приладу — «не лічено», не 0', v[1] == 0 and 'прилад · моделі · руки' in v[0]
              and 'прилад: не лічено' in v[0] and 'моделі: знахідок 1 (haiku 1) · справжніх 1' in v[0] and 'руки: знахідок 1' in v[0] and '**Ревізія та іспит:**' in v[0])
+        t0 = _load(hand_path())['t']; hand(W(ok1 + '2 ✓ Prod:docs/BB_brief.md:3 «колір острівця» виправлено\n' + dash), d)
+        case('руки вдруге, вже без вад → зведення пам’ятає знайдене за сесію (зуб EXAM_INJECT=lasthand)', 'руки: знахідок 1' in three(q, rounds()[-1]['id']))
         case('суть у публічному журналі — без цитат і пошти (зуб EXAM_INJECT=scrub)', 'stale-wait' in rows and 'таємний' not in rows and 'example.com' not in rows)
         os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_QUOTE77'; catch([('моделі', 'доказ «вада: chuzhyi — клієнт Олена» вада: povtor-pravyla — повтор правила')]); rows = open(os.environ['LENS_CATCHES']).read(); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_HANDS8'
         case('«вада:» усередині цитати — не мітка: чужий текст у журнал не йде (Sol №1; зуб EXAM_INJECT=quotecatch)', 'povtor-pravyla' in rows and 'Олена' not in rows and 'chuzhyi' not in rows)

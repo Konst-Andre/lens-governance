@@ -286,4 +286,5 @@ archive/
 - `Lens_kernel_BRIEF_ARCH-1_closed.md` · 20.12.2026 · Lens governance · закритий бриф `ARCH-1` (PWA «деревом»: варіант В «з підсиленням» за словом Konst 20.12 — рецепт `A133`, сторож M24; лишок — `PWA-TREE-1`)
 - `Lens_kernel_BRIEF_FIND-1_closed.md` · 20.12.2026 · Lens governance · закритий бриф `FIND-1` (сторож «чи знайдуть»: M23 · іспит `doors` · `doc_drift.py doors`, живий прогін Haiku 20.12)
 - `Lens_kernel_BRIEF_XMODEL-1_closed.md` · 31.12.2026 · Lens governance · закритий бриф `XMODEL-1` (друга думка Sol: `xreview.py`, тригери — `MODELS.md` П10)
+- `Lens_kernel_BRIEF_EXAM-3_closed.md` · 31.12.2026 · Lens governance · закритий бриф `EXAM-3` (ревізія, якій можна довіряти: прилад · моделі · руки; §7 — як спрацював, §6 — два питання до Konst)
 - `Lens_kernel_BRIEF_EXAM-2_closed.md` · 31.12.2026 · Lens governance · закритий бриф `EXAM-2` (іспит міряє передачу; кроки 13 · 15 · 16 знято з причиною; далі — `EXAM-3`)
