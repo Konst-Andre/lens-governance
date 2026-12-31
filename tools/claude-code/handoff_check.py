@@ -804,7 +804,7 @@ def shadow_tally(sid, mine, d='/tmp'):
     for name in sorted({r[1] for r in rows if len(r) > 2}):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]
         out.append(f"{name}: ходів {len(rr)} · не тиша {sum(r[2] != 'тиша' for r in rr)}")
-    if not out or any('тінь promise-guard' in l for l in mine): return []
+    if not out or any('тінь promise-guard' in l.lower() for l in mine): return []
     return [('✗', 'тінь promise-guard без рядка в журналі гачків (tsv гине з контейнером) — встав у рядок сесії: «тінь promise-guard — ' + ' ; '.join(out) + '»')]
 
 
@@ -1471,7 +1471,8 @@ def selftest():
     # 💡 tally тіні (09.12): tsv тіні є, рядка «тінь promise-guard» у рядках сесії нема → ✗ з готовим рядком; є — тиша; зуб HC_INJECT=shadow
     shp = f"/tmp/lens-shadow-{os.environ['CLAUDE_CODE_SESSION_ID']}.tsv"; open(shp, 'w').write('t\tclaim\tтиша\t\nt\tclaim\tclaim-no-hash\tx\n')
     for name, body, want in [('тінь є, рядка tally нема → ✗ з готовим рядком', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` | x |\n', True),
-                             ('тінь є, рядок «тінь promise-guard — …» є → тиша', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` · тінь promise-guard — claim: ходів 2 | x |\n', False)]:
+                             ('тінь є, рядок «тінь promise-guard — …» є → тиша', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind` · тінь promise-guard — claim: ходів 2 | x |\n', False),
+                             ('рядок починає речення: «. Тінь promise-guard — …» → тиша', '| 10.10 | `session_AAAAAAAABBBBBBBB` | `handoff-remind`. Тінь promise-guard — claim: ходів 2 | x |\n', False)]:
         open(os.path.join(jd, 'HOOK_JOURNAL.md'), 'w').write(body)
         if os.environ.get('HC_INJECT') == 'shadow' and os.path.exists(shp): os.remove(shp)
         got = any('тінь promise-guard без рядка' in t and 'claim: ходів 2 · не тиша 1' in t for _, t in hooks_journal([prod])); ok = got == want
