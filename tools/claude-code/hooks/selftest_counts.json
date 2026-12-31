@@ -28,9 +28,9 @@
  "ghlink.py selftest": 8,
  "handoff-remind.sh selftest": 34,
  "handoff_check.py selftest": 184,
- "exam_auto.py selftest": 59,
+ "exam_auto.py selftest": 61,
  "exam_stop.py selftest": 33,
- "handoff_exam.py selftest": 146,
+ "handoff_exam.py selftest": 150,
  "journal_rotate.py selftest": 8,
  "konst-miss.sh selftest": 78,
  "konst_words.py selftest": 13,
@@ -73,6 +73,6 @@
  "version_check.py selftest": 6,
  "warn_owner.py selftest": 13,
  "webkit_ensure.sh selftest": 8,
- "xray_selftest.mjs selftest": 44,
+ "xray_selftest.mjs selftest": 45,
  "xreview.py selftest": 84
 }

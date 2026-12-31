@@ -157,7 +157,7 @@ def result(j, root=None):
     if how := hidden(j, root):
         try: body = open(j['log'], encoding='utf-8', errors='replace').read()
         except OSError: body = ''
-        safe = '' if re.search(r'(?m)^## \d|незрозуміло \d', body) else tail(j)   # лог без відповіді (вхід, мережа) — причину видно
+        safe = '' if re.search(r'(?m)^## \d|незрозуміло \d', body) else ' ‖ '.join(l for l in lines(j) if INJ('leak') or _hx().plain(l) and not re.match(r'іспит (?!\S+ ·|недоступн|неповний)', l))   # лог без відповіді (вхід, мережа) — причину видно
         if p.startswith('збій'): return f"✗ іспит у фоні не вдався ({p[6:]})" + (f': {safe}' if safe else '') + f" — це НЕ «✓»: {how}; тоді `python3 {HERE}/handoff_exam.py {j['kind']}` або рядок «іспит не вдався — чому»"
         return f'ⓘ іспит у фоні закінчив: відповідь готова; {how}, тоді `{CMD}`'
     if p.startswith('збій'): return f"✗ іспит у фоні не вдався ({p[6:]}): {tail(j) or 'лог порожній'} · лог {j['log']} — це НЕ «✓»: запусти руками `python3 {HERE}/handoff_exam.py {j['kind']}` або скажи Konst рядком «іспит не вдався — чому»"
@@ -260,7 +260,7 @@ def _stop(d, root=None):
     elif p.startswith('збій') and j['heads'] == hc.heads(rs): why = result(j, root)
     elif any(st is None and ok for _, st, ok in m.values()): why = 'іспит складено, вироку нема — ' + result(j, root)
     elif n := sum(st or 0 for _, st, _ in m.values()): why = (hx.capped() + SAYCAP) if hx.capped() else f'іспит зупиняв {n}, правки ще ніхто не перечитав — `python3 {HERE}/handoff_exam.py run`'
-    elif p.startswith('збій') and '' not in m: why = result(j, root)
+    elif p.startswith('збій') and '' not in m and not (j.get('start') and not INJ('oldstart')): why = result(j, root)
     else: return ''
     if konst_free(d.get('transcript_path') or '') or honest(d.get('turn_text') or d.get('last_assistant_message') or '', p, j, d): return ''
     if not os.environ.get('LENS_DRAFT'):
@@ -386,7 +386,10 @@ def selftest():
              all('спершу руки' in x and 'секретний' not in x and 'незрозуміло' not in x and 'b.log' not in x for x in (w_, tk, sp)))
         save(bj); open(D + '/b.log.code', 'w').write('1'); f_ = result(job()); open(D + '/b.log.code', 'w').write('0')
         case('без рук збій із частковою відповіддю → «не вдався» без пунктів і лога', 'не вдався' in f_ and 'секретний' not in f_ and 'незрозуміло' not in f_ and 'b.log' not in f_)
-        json.dump({'t': 9e12}, open(_hx().hand_path(), 'w')); save(bj); case('руки здано → `wait` віддає пункти', 'секретний пункт' in wait(0)[0])
+        open(D + '/o.log', 'w').write('іспит виявив неповний перелік: відсутній секретний стенд\n'); open(D + '/o.log.code', 'w').write('1'); oj = dict(bj, log=D + '/o.log'); f_ = result(oj)
+        case('обірвана модель без заголовків — її речення не йде в чат (Sol №3; зуб AUTO_INJECT=leak)', 'не вдався' in f_ and 'секретний' not in f_)
+        os.path.exists(D + '/exam.md') and os.remove(D + '/exam.md'); save(dict(oj, heads='старий', start=True, told=True)); case('збій іспиту старту на старому HEAD хід не тримає (Sol №6; зуб AUTO_INJECT=oldstart)', S() == '')
+        json.dump({'t': 9e12}, open(_hx().hand_path(), 'w')); mark(2); save(bj); case('руки здано → `wait` віддає пункти', 'секретний пункт' in wait(0)[0])
         os.environ['LENS_EXAM_AUTO'] = 'off'; reset(); case('off — те саме, що 0', tick(300_000, 315_000) == '' and job() is None)
         os.environ['LENS_EXAM_AUTO'] = '0'; reset(); case('LENS_EXAM_AUTO=0 → тиша', tick(300_000, 315_000) == '' and job() is None)
     finally: os.environ.clear(); os.environ.update(keep); subprocess.run(['rm', '-rf', D])

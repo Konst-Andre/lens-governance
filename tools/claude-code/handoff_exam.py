@@ -953,15 +953,20 @@ def hands(rs, rid=None):
         x = next((x for x in rounds() if x.get('id') == rid), None) if rid else (rounds() or [None])[-1]
         try: t = float(_load(hand_path())['t'])
         except (KeyError, TypeError, ValueError): return False, HOW
-        if os.environ.get('EXAM_INJECT') == 'oldhand' or t >= last_commit(rs, x['t'] if x else time.time()): return True, ''
+        same = x and _load(hand_path()).get('heads') == ' '.join(map(str, (x.get('heads') or {}).values()))   # Sol №5: той самий знімок, що читала модель, — чинні, хоч коміт і випередив запис раунду
+        if os.environ.get('EXAM_INJECT') == 'oldhand' or same or t >= last_commit(rs, x['t'] if x else time.time()): return True, ''
         return False, HOW
     except Exception as e: return True, f'не перевірено: руки ({type(e).__name__})'
+
+def plain(l):
+    """Рядок приладу, не моделі: без пункту переліку, адреси файла й «⟂» (Sol №3: знахідка зі словом «помилка:» ішла в чат як причина збою)."""
+    return not re.match(r'\s*([-*•#|]|\d+[.)])', l) and not re.search(r'⟂|\S+\.\w+:\d+', l)
 
 def blind(out, code, rs):
     """Вивід `run` у чат: без рук — ні пунктів, ні кількості, ні шляху мітки; помилку без відповіді — як є."""
     ok, note = hands(rs)
     if ok or not re.search(r'(?m)^## \d|незрозуміло \d|мітка:', out): return out + (f'\n{note}' if ok and note else '')
-    err = [l for l in out.splitlines() if re.search(r'помилка:|недоступна', l) and 'незрозуміло' not in l]
+    err = [l for l in out.splitlines() if re.search(r'помилка:|недоступна', l) and 'незрозуміло' not in l and (plain(l) or os.environ.get('EXAM_INJECT') == 'leak')]
     head = f'ⓘ іспит: відповідь готова; {HOW}' if code == 0 else f'✗ іспит неповний чи модель не відповіла (код {code}); {HOW}'
     return '\n'.join([head] + [l[-200:] for l in err])
 
@@ -1038,7 +1043,8 @@ def _scrub(t):
 
 def catch(found):
     """found — [(хто, «чому» вироку чи рук)] → рядки виводу; дописує `exam_catches.tsv` (раз на сесію · хто · slug)."""
-    rows = [(who_, m.group(1).lower(), _scrub(m.group(2) or '')) for who_, why in found if (m := CATCH.search(why))]
+    bare = lambda t: t if os.environ.get('EXAM_INJECT') == 'quotecatch' else re.sub(r'`[^`]*`|«(?:[^«»]|«[^«»]*»)*»', ' ', t)   # Sol №1: «вада:» усередині цитати — чужий текст, не мітка
+    rows = [(who_, m.group(1).lower(), _scrub(m.group(2) or '')) for who_, why in found if (m := CATCH.search(bare(why)))]
     if not rows: return []
     try:
         p = catches_path(); ses = (hc.session_tail() or hc.sid())[-8:]
@@ -1145,6 +1151,8 @@ def delta(root='/home/user', model='haiku', effort='medium'):
     if st: return f'дельта: останній повний іспит зупиняє {st} — виправ і склади повний', 2
     now = ' '.join(pinned(rs).values())
     if now == h: return 'дельта: змін після іспиту нема', 0
+    ok, note = hands(rs)   # Sol №2: дельта НОВИХ рук не вимагає, але без жодних — обходила б осліплення
+    if not ok and os.environ.get('EXAM_INJECT') != 'nodelta': return f'дельта: {note}', 2
     a, b = dict(zip(rs, h.split(' '))), dict(zip(rs, now.split(' ')))
     if len(a) != len(b) or None in a.values(): return 'дельта: набір репо інший — повний іспит', 2
     live_, nx = es.ctx(rs, b, summ); bad = es.small(rs, a, b, live_, nx)
@@ -1212,7 +1220,7 @@ def state(rs):
             line += f' · {name}: ' + re.sub(r'^іспит\s*(·\s*)?', '', l2)
         if k and (c := capped()): line += f' · {c}'
         if k != 0 and line.startswith('іспит ✓'): line = 'іспит' + line[len('іспит ✓'):]   # друга модель знайшла K > 0 — основна «✓» не каже за обох
-        if rounds() and re.search(r'незрозуміло \d|справжніх|зупиня|✓', line):   # крок 8: без рук — ні пунктів, ні кількості, ні «✓»
+        if (rounds() or rid and os.environ.get('EXAM_INJECT') != 'lostround') and re.search(r'незрозуміло \d|справжніх|зупиня|✓', line):   # крок 8: без рук — ні пунктів, ні кількості, ні «✓»
             ok, note = hands(rs, rid)
             if not ok: k, line = None, f'іспит · відповідь готова; {note}'
             elif note: line += f' · {note}'
@@ -1875,7 +1883,7 @@ def hands_cases(case, inj0, full):
     """EXAM-3 крок 8 «Три погляди»: своє репо, мітка, журнал сесії. Зуби: EXAM_INJECT=nohands · oldhand · noref · fabric · sheetbig · scrub · free."""
     import konst_words as kw
     keep = dict(os.environ)
-    if inj0 in ('nohands', 'oldhand', 'noref', 'fabric', 'sheetbig', 'scrub', 'free'): os.environ['EXAM_INJECT'] = inj0
+    if inj0 in ('nohands', 'oldhand', 'noref', 'fabric', 'sheetbig', 'scrub', 'free', 'lostround', 'leak', 'quotecatch', 'nodelta'): os.environ['EXAM_INJECT'] = inj0
     else: os.environ.pop('EXAM_INJECT', None)
     d = tempfile.mkdtemp(prefix='hx8-'); r = os.path.join(d, 'Prod'); os.makedirs(os.path.join(r, 'docs/summary'))
     g = lambda *c: subprocess.run(['git', '-C', r, *c], check=True, capture_output=True)
@@ -1907,9 +1915,15 @@ def hands_cases(case, inj0, full):
         def stub(a):
             f = os.path.join(d, 'stub.py'); open(f, 'w').write(f"import sys,json\nsys.stdin.read()\nprint(json.dumps({{'type': 'assistant', 'message': {{'content': [{{'type': 'text', 'text': {a!r}}}]}}}}))\n")
             os.environ['LENS_EXAM_CMD'] = f'{sys.executable} {f}'
+        stub(full + '—\n'); run(d); put('docs/note.md', 'дрібне\n'); ci(); o = delta(d)
+        case('дельта без жодних рук — відмова, відповіді не друкує (Sol №2; зуб EXAM_INJECT=nodelta)', o[1] == 2 and 'спершу руки' in o[0])
         stub(full + '- черга чекає вже зробленого · `docs/CHERGA.md:1`\n'); out, code = run(d); b = blind(out, code, q); st = state(q)
         case('без рук `run` не друкує ні пунктів, ні кількості, ні шляху мітки (зуб EXAM_INJECT=nohands)', 'спершу руки' in b and 'черга чекає' not in b and 'незрозуміло' not in b and '.md' not in b.replace('<файл>', ''))
         case('без рук стан іспиту (і печатка) — «відповідь готова», без кількості й «✓» (зуб EXAM_INJECT=nohands)', st[1] is None and 'спершу руки' in st[2] and 'незрозуміло' not in st[2])
+        keep_r = open(round_path(), encoding='utf-8').read(); os.remove(round_path()); lost = state(q); open(round_path(), 'w', encoding='utf-8').write(keep_r)
+        case('файл раундів зник → відповідь однаково прихована (Sol №4; зуб EXAM_INJECT=lostround)', lost[1] is None and 'спершу руки' in lost[2])
+        lk = blind('## 6\n- помилка: черга веде до секретного брифу\n✗ помилка: мережа впала', 1, q)
+        case('знахідка зі словом «помилка:» — не діагностика; причина збою приладу лишається (Sol №3; зуб EXAM_INJECT=leak)', 'секретного' not in lk and 'мережа впала' in lk)
         V = lambda t: verdict(W(t), d); v = V('1 ✓ docs/CHERGA.md:1 так\n')
         case('без рук `verdict` — відмова з підказкою (зуб EXAM_INJECT=nohands)', v[1] == 1 and 'handoff_exam.py sheet' in v[0])
         os.remove(sheet_path()); o = hand(W('1 — не стосується цього кроку зовсім\n'), d)
@@ -1929,6 +1943,8 @@ def hands_cases(case, inj0, full):
         case('з руками вирок прийнято, є таблиця «прилад · моделі · руки» і готовий рядок; нема лічби приладу — «не лічено», не 0', v[1] == 0 and 'прилад · моделі · руки' in v[0]
              and 'прилад: не лічено' in v[0] and 'моделі: знахідок 1 (haiku 1) · справжніх 1' in v[0] and 'руки: знахідок 1' in v[0] and '**Ревізія та іспит:**' in v[0])
         case('суть у публічному журналі — без цитат і пошти (зуб EXAM_INJECT=scrub)', 'stale-wait' in rows and 'таємний' not in rows and 'example.com' not in rows)
+        os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_QUOTE77'; catch([('моделі', 'доказ «вада: chuzhyi — клієнт Олена» вада: povtor-pravyla — повтор правила')]); rows = open(os.environ['LENS_CATCHES']).read(); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_HANDS8'
+        case('«вада:» усередині цитати — не мітка: чужий текст у журнал не йде (Sol №1; зуб EXAM_INJECT=quotecatch)', 'povtor-pravyla' in rows and 'Олена' not in rows and 'chuzhyi' not in rows)
         case('з руками стан і `run` показують кількість', state(q)[1] == 1 and 'незрозуміло' in blind('## 6\nнезрозуміло 1', 0, q))
         json.dump(['a', 'b'], open(hc.rev_mark() + '.seen', 'w')); case('прилад лічено → число', 'прилад: знахідок 2' in three(q, rounds()[-1]['id']))
         os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'cse_OTHER99'; o = catch([('моделі', 'вада: perelik-bez-tini')]); o_ = catch([('моделі', 'вада: perelik-bez-tini')])

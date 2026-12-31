@@ -9,7 +9,7 @@
 // «Що це?» — торкнись предмета: розмір, місце, головні стилі. «Запам'ятати як до» → розділ «Що змінилось». Журнал подій — вікно, клавіатура, прокрутка, фокус.
 // Лінії через увесь екран свідомо не малює: вони лягли б на краї знака й капсули — саме те, що судимо кадром 1:1.
 // API: __xray.mark(назва, () => y) · __xray.info(() => [[назва, значення, підказка?]]) · __xray.chip(() => [назва, значення, 'ok'|'bad'|'']) ·
-//   __xray.level(0 вимкнено | 1 кнопка) · open() · close() · layer(id, on) · pick(el) · text() · qrData() · errors · log · print
+//   __xray.span(назва, мс) → { n, max, long } — кадри одного руху · __xray.level(0 вимкнено | 1 кнопка) · open() · close() · layer(id, on) · pick(el) · text() · qrData() · errors · log · print
 //   зуб судді: injectShift = N — риски міток на N px нижче справжнього; injectNoTap = true — «дотик» не пишеться.
 // QR: lean-qr 2.7.4 (MIT, © 2021-2025 David Evans, github.com/davidje13/lean-qr) — index.js вклеєно як є в рядок LQR (оновити — npm i lean-qr@<версія>, вставити заново).
 (() => {
@@ -237,6 +237,15 @@ html.xr-bounds body *:not([id^="xr-"]):not([id^="xr-"] *){outline:1px solid #FF2
       if (tapN > 0 && d) { tapD.push(Math.round(d)); tapN--; }
       if (c) c.textContent = `${((t - T0) / 1000).toFixed(3)} с\nкадр ${frames} · Δ ${d.toFixed(1)} мс\nпропусків ${drops}` + (tapD && tapD.length ? ` · дотик ≤${Math.max(...tapD)}` : '') + (miss ? ` · промах ${miss}` : ''); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick); }
+  /* «відрізок» (Світло УЗ S28, стенд START-2 31.12.2026): кадри одного руху від старту до кінця — годинник лічить лише від свого ввімкнення. Повертає обіцянку
+     { name, ms, n — кадрів, max — найдовша пауза, long — пауз довших за 1,6 звичайної }; останні 6 — розділом «Відрізки» і в тексті «Копіювати». Шар «Годинник» не потрібен. */
+  const spans = [];
+  function span(name, ms){ return new Promise(done => { const ds = []; let t0 = 0, prev = 0;
+    const step = t => { if (!t0) t0 = t; else ds.push(t - prev); prev = t; if (t - t0 < ms) return requestAnimationFrame(step);
+      const mid = [...ds].sort((a, b) => a - b)[ds.length >> 1] || 0, res = { name, ms: Math.round(t - t0), n: ds.length, max: Math.round(Math.max(0, ...ds)), long: ds.filter(d => d > mid * 1.6).length };
+      if (!(window.__xray && window.__xray.injectSpan)) spans.push(res); if (spans.length > 6) spans.shift(); note('відрізок', `${name}: ${res.n} кадрів · пауза ≤${res.max} мс · довгих ${res.long}`); done(res); };
+    requestAnimationFrame(step); }); }
+  infos.push(() => spans.map(x => ['Відрізок ' + x.name, `${x.n} кадрів за ${x.ms} мс · найдовша пауза ${x.max} мс · довгих ${x.long}`]));
   /* «дотик» (EquipLens S63, 💡 «приймаю з підсиленням» Konst 06.12): Δ 8 кадрів після дотику по сторінці — вирок «гальмує на старті» одним знімком (у годиннику — найдовший, «дотик ≤N» у третьому рядку: четвертий рядок робив годинник вищим, і він накривав сторінку — xray_head «Що це?»; усі 8 — у QR)
      (записи «Теми» XS: 78·52·46·25 мс — заминка, яку око бачило, а запис екрана губив); у QR — поле tap. Дотик по Рентгену не рахується. */
   document.addEventListener('pointerdown', e => { if (noTap || picking || !(lvl && on('clock')) || (e.target && e.target.closest && e.target.closest('[id^="xr-"]'))) return; tapD = []; tapN = 8; }, { capture: true, passive: true });
@@ -309,6 +318,6 @@ ${d.map(([n, rows]) => `<details data-n="${esc(n)}"${openNow.has(n) || (!openNow
   document.addEventListener('visibilitychange', () => note('видимість', document.visibilityState));
   addEventListener('pageshow', e => note('сторінка показана', e.persisted ? 'з кешу' : 'нова'));
   note('старт', `${innerWidth}×${innerHeight}`);
-  window.__xray = { get ticks(){ return ticks; }, get skips(){ return skips; }, get miss(){ return miss; }, mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, text, qrData, data, draw,
+  window.__xray = { get ticks(){ return ticks; }, get skips(){ return skips; }, get miss(){ return miss; }, mark(name, fn){ marks.push({ name, fn }); }, info(fn, o){ infos.push(fn); if (o && o.first) firsts.add(fn); }, chip(fn){ chips.push(fn); }, level, open, close, layer, pick, span, spans, text, qrData, data, draw,
     errors: errs, log, FEAT, print, KNOWN, get lvl(){ return lvl; }, get picking(){ return picking; }, get state(){ return S; }, set injectNoTap(v){ noTap = !!v; if (noTap) { tapD = null; tapN = 0; } }, get tap(){ return tapD; }, set injectShift(v){ shift = v; if (root) root._k = ''; draw(true); } };
 })();

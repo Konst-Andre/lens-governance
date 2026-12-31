@@ -109,6 +109,11 @@ for (const eng of quick ? ['chromium'] : ['chromium', 'webkit']) {
     const hit = await p.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return !!(e && !e.closest('[id^="xr-"]')); }, pt);
     await p.touchscreen.tap(pt.x, pt.y); await wait(p, 80);
     say(hit && await p.evaluate(() => document.querySelectorAll('#xr-root .xr-t').length > 0), `${tag} Дотики: кола нема або шар перехопив дотик (під пальцем сторінка: ${hit})`);
+    // «відрізок» (Світло УЗ S28): 200 мс спокою → ≈ 12 кадрів; навмисна заминка 120 мс посередині → найдовша пауза ≥ 100 і рядок у «Копіювати»
+    if (inj) await p.evaluate(() => { window.__xray.injectSpan = true; });
+    const sp = await p.evaluate(async () => { const a = await __xray.span('спокій', 200); setTimeout(() => { const e = performance.now() + 120; while (performance.now() < e); }, 60); const b = await __xray.span('заминка', 300);
+      return { a, b, line: /Відрізок заминка/.test(__xray.text()) }; });
+    say(sp.a.n >= 5 && sp.b.max >= 100 && sp.b.long >= 1 && sp.line, `${tag} відрізок: ${JSON.stringify(sp)}`);
     // «дотик» (EquipLens S63): дотик по сторінці → Δ 8 кадрів у годиннику й у QR (tap); th — тема сторінки
     if (inj) await p.evaluate(() => { window.__xray.injectNoTap = true; });
     await p.mouse.click(200, 420); await wait(p, 500);   // та сама точка, що «Дотики»: сторінка під пальцем
