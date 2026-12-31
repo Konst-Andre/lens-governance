@@ -40,7 +40,7 @@ Konst не має перевіряти, чи нова сесія все зроз
 
 ## §4 Що вже є
 
-`tools/claude-code/handoff_exam.py` (`run` · `verdict` · `state`) · `tools/claude-code/handoff_check.py` (`done`, `seal_ok`) · суддя переїзду `tools/claude-code/hooks/handoff-remind.sh` (з 29.12 перепитує й після нового коміту — з кроком 2 переглянути). Попередній бриф — `kernel/Lens_EXAM-2_brief.md` (Р3 там відкинуто в первісній формі; нова форма відповідає на його причину пунктом (б)).
+`tools/claude-code/handoff_exam.py` (`run` · `verdict` · `state`) · `tools/claude-code/handoff_check.py` (`done`, `seal_ok`) · суддя переїзду `tools/claude-code/hooks/handoff-remind.sh` (з 29.12 перепитує й після нового коміту — з кроком 2 переглянути). Попередній бриф — `archive/summaries/Lens_gov/Lens_kernel_BRIEF_EXAM-2_closed.md` (Р3 там відкинуто в первісній формі; нова форма відповідає на його причину пунктом (б)).
 
 ## §5 Кроки
 

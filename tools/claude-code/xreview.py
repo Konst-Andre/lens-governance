@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# живе доки: XMODEL-1 — друга думка моделі OpenAI (Sol) через Codex CLI (kernel/Lens_XMODEL-1_brief.md); skill-обгортка — tools/claude-code/skills/external-review/SKILL.md.
+# живе доки: є підписка ChatGPT — друга думка моделі OpenAI (Sol) через Codex CLI (archive/summaries/Lens_gov/Lens_kernel_BRIEF_XMODEL-1_closed.md); skill-обгортка — tools/claude-code/skills/external-review/SKILL.md.
 # Друга думка Sol на ОДНЕ рішення: агент дає питання й вказівники на файли → прилад стереже вхід, кличе `codex exec` зі схемою
 # відповіді (вада / дешевший шлях / ризик · чим перевірено) → зауваження, порожня таблиця вироків (MODELS.md П2), рядок самері (П8),
 # звіт — у `<репо>/reviews/xreview/` + `reviews/INDEX.md` (`review_store.py`). Вирок — агент: вихід Sol — кандидат, не доказ (П3).
@@ -703,7 +703,7 @@ def limits_line(res, now=None):
 
 def chatgpt_limits(timeout=20, tries=2):
     """Ліміти плану ChatGPT для Codex: `codex app-server` (JSON-RPC по stdio), метод `account/rateLimits/read` — у документації Codex нема
-    (додано PR github.com/openai/codex/pull/5302; знайдено в бінарнику 0.177.4, S82 15.12.2026; `kernel/Lens_XMODEL-1_brief.md` «Звірено
+    (додано PR github.com/openai/codex/pull/5302; знайдено в бінарнику 0.177.4, S82 15.12.2026; `archive/summaries/Lens_gov/Lens_kernel_BRIEF_XMODEL-1_closed.md` «Звірено
     15.12.2026»). Відповідь одразу після initialize буває порожня (dev.to ianlpaterson, 15.12.2026) — ще одна спроба. Будь-який збій — ''
     (без шуму): нема codex, нема входу, нема підписки, метод зник у новій версії."""
     msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'lens', 'version': '0.1'}}},

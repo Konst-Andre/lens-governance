@@ -34,7 +34,7 @@ SID = re.compile(r'`session_(\w+)`')
 RULE = 'правило «гілка розійшлась / брудне» — tools/claude-code/CLAUDE_CODE.md рядок start_facts.py'   # №10: один дім правила дій
 EXAM = ('claude-haiku-5-5', 'medium', '≈ $0,15–0,30 (заміри), стеля $1,00')
 _DUO = re.search(r"(?m)^DUO = .*'(\w+)'", (Path(__file__).parent / 'handoff_exam.py').read_text(encoding='utf-8')).group(1)   # один перемикач — DUO в handoff_exam.py
-EXAM2 = (os.environ.get('LENS_EXAM_SECOND') or _DUO, {'sol': '≈ $0,36–0,44 · 9–11 кредитів Codex, ≈ 1 % тижня ChatGPT, 202–248 с (заміри 24.12; проба — `EXAM-4`)', 'terra': '≈ $0,08 · ≈ 2 кредити Codex, 86–89 с (заміри S82)'}.get(_DUO, ''))   # друга модель іспиту (S82), коли є codex і вхід
+EXAM2 = (os.environ.get('LENS_EXAM_SECOND') or _DUO, {'sol': '≈ $0,36–0,44 · 9–11 кредитів Codex, ≈ 1 % тижня ChatGPT, 202–248 с (заміри 24–31.12)', 'terra': '≈ $0,08 · ≈ 2 кредити Codex, 86–89 с (заміри S82)'}.get(_DUO, ''))   # друга модель іспиту (S82), коли є codex і вхід
 
 def codex_ok():
     try:

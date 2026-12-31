@@ -7,4 +7,4 @@
 | `tools/claude-code/ADOPTIONS.md` | `tools/claude-code/audit_prompts.sh` | ≡ ядро | хибне: журнал адаптацій — історія на 18.10, не опис поточного коду · 07.12.2026, ядро AUDIT_0712 |
 | `kernel/Lens_ROUTE-1_brief.md` | `tools/claude-code/handoff_check.py` | (1)–(22) | хибне: (13в) — підпункт (13), діапазон її охоплює · 07.12.2026, ядро AUDIT_0712 |
 | `tools/claude-code/ADOPTIONS.md` | `tools/claude-code/handoff_exam.py` | haiku без контексту | хибне: журнал адаптацій — історія на 19.11 (тоді іспит ішов без пакета), не опис поточного коду · 07.12.2026, ядро AUDIT_0712 |
-| `kernel/Lens_XMODEL-1_brief.md` | `tools/claude-code/audit_prompts.sh` | зараз гинуть у /tmp | хибне: рядок датовано 12.12 — запис тодішнього стану, не опис поточного коду · 27.12.2026, Світло УЗ S14 |
+| `archive/summaries/Lens_gov/Lens_kernel_BRIEF_XMODEL-1_closed.md` | `tools/claude-code/audit_prompts.sh` | зараз гинуть у /tmp | хибне: рядок датовано 12.12 — запис тодішнього стану, не опис поточного коду · 27.12.2026, Світло УЗ S14 |

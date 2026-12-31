@@ -203,10 +203,10 @@ def line(path):
     n = numbers(path); k = lambda x: f'{x // 1000} тис.'
     return f"контекст {k(n['ctx'])} · {n['ctx'] * 100 // n['w']}% вікна {k(n['w'])} · стиснення на {k(n['t'])} · ревізія на {k(n['r'])} (найбільший крок {k(n['step'])}) · стиснень у сесії {n['comp']}" + cache(n, time.time()) + lim(path, time.time())
 
-GPT_RE = re.compile(r'xreview\.py\s+(?:run|ask)\b|\bcodex\s+exec\b|handoff_exam\.py\s+run\b[^\n]*--model\s+(?:terra|luna|sol|gpt-)')
+GPT_RE = re.compile(r'xreview\.py\s+(?:run|ask)\b|\bcodex\s+exec\b|handoff_exam\.py\s+run\b(?![^\n]*--model\s+haiku)')
 def chatgpt_used(path):
     """S82 (Konst 15.12.2026: «щоб наступний агент вмів це автоматично… доповнити наявний механізм… як з маркером»): у цьому ході (від останнього
-    повідомлення Konst) агент кликав модель ChatGPT — Bash з `xreview.py run`, `codex exec` чи `handoff_exam.py run --model terra|luna|sol`.
+    повідомлення Konst) агент кликав модель ChatGPT — Bash з `xreview.py run`, `codex exec` чи `handoff_exam.py run` (без `--model` — удвох; лише Haiku — ні).
     Тоді `marker` сам ставить над маркером рядок залишку ChatGPT (прапорець `--chatgpt` лишається — на випадок виклику поза Bash). Зуб — CW_INJECT=gpt."""
     if os.environ.get('CW_INJECT') == 'gpt' or not path or not os.path.exists(path): return False
     hit = False
@@ -436,8 +436,9 @@ def selftest():
     TR = lambda c: {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'content': 'ok'}]}}
     g1 = chatgpt_used(tr('g1', [U('зроби'), B('python3 x/xreview.py run --trigger T1 f.md'), TR(0), B('ls')]))
     g2 = chatgpt_used(tr('g2', [U('а'), B('codex exec -m gpt-6.1-terra -'), TR(0), U('б'), B('python3 xreview.py limits')]))
+    g0 = chatgpt_used(tr('g0', [U('а'), B('python3 handoff_exam.py run /home/user')])) and not chatgpt_used(tr('gh', [U('а'), B('python3 handoff_exam.py run /home/user --model haiku')]))
     g3 = chatgpt_used(tr('g3', [U('а'), B('python3 handoff_exam.py run /home/user --model terra')]))
-    case('S82: у ході кликали ChatGPT (xreview run · handoff_exam --model terra) → рядок над маркером сам; попередній хід чи лише limits — ні (зуб CW_INJECT=gpt)', g1 and g3 and not g2)
+    case('S82: у ході кликали ChatGPT (xreview run · handoff_exam --model terra) → рядок над маркером сам; попередній хід чи лише limits — ні (зуб CW_INJECT=gpt)', g0 and g1 and g3 and not g2)
     print(f'─── ctx_watch selftest: {total - bad}/{total} ───'); return 1 if bad else 0
 
 if __name__ == '__main__':

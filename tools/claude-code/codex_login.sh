@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# живе доки: XMODEL-1 — зовнішня модель-рецензент через Codex CLI (kernel/Lens_XMODEL-1_brief.md).
+# живе доки: є підписка ChatGPT — зовнішня модель-рецензент через Codex CLI (archive/summaries/Lens_gov/Lens_kernel_BRIEF_XMODEL-1_closed.md).
 # Вхід Codex кодом пристрою для Konst (iPhone): уже ввійшли — рядок стану; ні — запускає `codex login --device-auth` фоном
 # і друкує ПОСИЛАННЯ й КОД окремими рядками — агент шле їх Konst ОСТАННІМ текстом ходу, після них хід закінчується (посилання — markdown, код — окремим
 #   code block): iOS показує проміжний текст ходу переказом, без посилань і блоків коду (знімок Konst EquipLens S83 15.12.2026 18:53); сповіщення — лише дубль.

@@ -89,7 +89,7 @@ def codex_ok():
 #   Збій Terra в `run` удвох (мітка «недоступна» на HEAD) не піднімає код виходу — печатку дозволено за Haiku (аудит Sol S87 №1; практика —
 #   continue-on-error GitHub Actions: збій необов'язкової роботи видно, але прогін не падає, docs.github.com workflow syntax, 18.12.2026).
 #   Зуби: EXAM_INJECT=solo — Terra не вимагається · duocode — код max(Haiku, Terra) і за збою · duooff — off не вимикає `run`.
-DUO = os.environ.get('LENS_EXAM_SECOND') or 'sol'   # проба Sol замість Terra (Konst QR CC-34, 24.12.2026: «потестуємо іспити на Haiku і Sol») — вирок за ціною в ліміті ≈ 27.12, черга ядра `EXAM-4`; назад — 'terra' тут
+DUO = os.environ.get('LENS_EXAM_SECOND') or 'sol'   # Sol, не Terra: проба Konst 24.12.2026, вирок 31.12 — лишаємо (три іспити: 9 · 10,8 · 10,55 кредита, пункти справжні); назад — 'terra' тут
 DUO_TURNS = {'sol': 120}   # Sol читає більше: 40 викликів обривали без відповіді (MODELS.md, заміри 24.12)
 
 def duo_ok():
