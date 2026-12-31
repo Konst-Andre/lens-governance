@@ -1,4 +1,4 @@
-/* native.css · пакет «рідний на дотик» · версія 0.1.0 · 31.12.2026
+/* native.css · пакет «рідний на дотик» · версія 0.1.1 · 31.12.2026
    живе доки: застосунки беруть цей пакет; дім — lens-governance:kernel/modules/native/, порядок і винятки — kernel/modules/native/NATIVE.md, суддя — tools/claude-code/native_check.mjs.
    Підключати ПЕРЕД стилями продукту. Переноситься байт у байт: свої правки — у стилях продукту. Без native.js заборони не вмикаються (data-native ставить він). */
 
@@ -26,7 +26,8 @@
 /* прихований елемент не видно, хоч би який display дав йому клас (A36, A129) */
 [hidden]:not([hidden=until-found]){display:none!important;}
 /* жодних переходів на старті й у мить зміни теми (A27); атрибут ставить і знімає native.js */
-:root[data-native-boot],:root[data-native-boot] *,:root[data-native-boot] *::before,:root[data-native-boot] *::after{transition:none!important;}
+/* тривалість 0, не transition:none — той скасовує вже запущений перехід разом із його transitionend */
+:root[data-native-boot],:root[data-native-boot] *,:root[data-native-boot] *::before,:root[data-native-boot] *::after{transition-duration:0s!important;transition-delay:0s!important;}
 /* «менше руху» (A27): 1 мс замість none — animationend і transitionend лишаються */
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{

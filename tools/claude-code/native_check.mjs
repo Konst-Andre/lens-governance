@@ -1,4 +1,4 @@
-// native_check.mjs · суддя пакета «рідний на дотик» (NATIVE-1, версія пакета 0.1.0 · 31.12.2026): міряє поведінку сторінки, а не наявність файла.
+// native_check.mjs · суддя пакета «рідний на дотик» (NATIVE-1, версія пакета 0.1.1 · 31.12.2026): міряє поведінку сторінки, а не наявність файла.
 // живе доки: є пакет kernel/modules/native/. Бриф — kernel/Lens_NATIVE-1_brief.md §3, §5.
 //
 // Запуск:  node native_check.mjs <адреса|index.html|тека> [--webkit] [--only id,id]   · exit 1 на ✗
@@ -130,8 +130,14 @@ const CHECKS = [
   }],
   ['head-app', 'з іконки відкривається як застосунок (A1, A2)', async env => {
     const page = await open(env);
-    const has = await page.evaluate(() => !!document.querySelector('meta[name=apple-mobile-web-app-capable][content=yes],meta[name=mobile-web-app-capable][content=yes],link[rel=manifest]'));
-    return has ? ok() : no('нема ні apple-mobile-web-app-capable, ні маніфесту');
+    const r = await page.evaluate(async () => {
+      const link = document.querySelector('link[rel=manifest]');
+      if (!link) return { meta: !!document.querySelector('meta[name=apple-mobile-web-app-capable][content=yes],meta[name=mobile-web-app-capable][content=yes]') };
+      try { const res = await fetch(link.href); return res.ok ? { display: (await res.json()).display || '' } : {}; } catch { return {}; }
+    });
+    if ('meta' in r) return r.meta ? ok() : no('нема ні apple-mobile-web-app-capable, ні маніфесту');
+    if (!('display' in r)) return na('маніфест не прочитано — display звір очима');
+    return /^(standalone|fullscreen)$/.test(r.display) ? ok() : no(`маніфест: display "${r.display || 'нема'}" — відкриється в браузері`);
   }],
   ['head-tel', 'число не стає синім посиланням (A24)', async env => {
     const page = await open(env);
@@ -191,6 +197,17 @@ const CHECKS = [
       if (await gesture(page) && await gesture(page, 'gesturechange', 0.6)) bad.push('зі збільшеного не вийти: щипок назад скасовано');
     }
     return verdict(bad);
+  }],
+  ['zoom-shadow', 'замок зуму відпускає: фокус у полі всередині Shadow DOM', async env => {
+    const page = await open(env);
+    await page.evaluate(() => {
+      const host = document.body.appendChild(document.createElement('div'));
+      const field = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('input'));
+      field.style.fontSize = '16px';
+      field.focus();
+    });
+    await page.waitForTimeout(80);
+    return await gesture(page) ? no('поле в Shadow DOM: щипок скасовано') : ok();
   }],
   ['field', 'іконка: поле не наближає екран — літери ≥ 16 px (A24)', async env => {
     const page = await open(env);
@@ -277,21 +294,27 @@ const CHECKS = [
     if (await page.evaluate(() => getComputedStyle(document.getElementById('__nc_field')).userSelect === 'none')) bad.push('поле не виділяється');
     return verdict(bad, marked.length ? `data-copy: ${marked.length}` : 'поле; [data-copy] на екрані нема — перелік винятків звір очима');
   }],
-  ['width', 'сторінка не ширша за екран (не їздить убік)', async env => {
+  ['width', 'сторінка не ширша за екран, і все досяжне (не їздить убік)', async env => {
     const page = await open(env);
-    const r = await page.evaluate(() => {
+    const r = await page.evaluate(taps => {
       const real = document.documentElement.scrollWidth;
+      const scrolls = el => { for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth) return true; return false; };
+      const lost = [...document.querySelectorAll(taps + ',input:not([type=hidden]),textarea')].filter(el => {
+        const r = el.getBoundingClientRect();
+        return __nc.shown(el) && r.left + r.width / 2 > 376 && !el.closest('[inert],[aria-hidden=true]') && !scrolls(el);
+      }).map(__nc.name);
       const probe = document.body.appendChild(document.createElement('div'));
       probe.style.cssText = 'width:900px;height:1px';
-      return { real, probe: document.documentElement.scrollWidth };
-    });
+      return { real, lost, probe: document.documentElement.scrollWidth };
+    }, TAPS);
+    if (r.lost.length) return no('за правим краєм, не догорнути: ' + r.lost.slice(0, 4).join(' · '));
     if (r.real > 376) return no(`вже ширша: ${r.real} px`);
     return r.probe > 376 ? no(`широкий елемент розтягує сторінку до ${r.probe} px`) : ok();
   }],
   ['overscroll', 'іконка: край не тягнеться «гумкою» (A24)', async env => {
     const page = await open(env);
-    return await page.evaluate(() => [document.documentElement, document.body].some(el => getComputedStyle(el).overscrollBehaviorY !== 'auto'))
-      ? ok() : no('overscroll-behavior-y: auto на html і body');
+    const v = await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY);
+    return v === 'none' ? ok() : no(`overscroll-behavior-y на html: ${v}, треба none`);
   }],
   ['safe', 'під чубчиком і смугою жестів нема вмісту (A10) — відступи 47 і 34 px', async env => {
     const page = await open(env);
@@ -339,6 +362,24 @@ const CHECKS = [
     if (!runs.length) return ok();
     const msg = runs.slice(0, 4).join(' · ');
     return page.pack ? no(msg) : eye('переходи на зміні data-theme: ' + msg);
+  }],
+  ['keeps', 'запущений перехід доходить і після зміни теми (transitionend)', async env => {
+    const page = await open(env);
+    const done = await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const el = document.body.appendChild(document.createElement('div'));
+      el.style.cssText = 'position:fixed;left:0;top:200px;width:20px;height:20px;transition:transform .5s';
+      let ended = false;
+      el.addEventListener('transitionend', () => { ended = true; });
+      getComputedStyle(el).transform;
+      el.style.transform = 'translateX(100px)';
+      await wait(150);
+      const root = document.documentElement;
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      await wait(900);
+      return ended;
+    });
+    return done ? ok() : no('перехід скасовано: transitionend не прийшов — шторка, що чекає його, лишиться відкритою');
   }],
   ['scheme', 'системні поля й клавіатура міняють тему (A24, A41)', async env => {
     const page = await open(env);
@@ -392,6 +433,21 @@ const CHECKS = [
     const n = await page.evaluate(() => window.__redraw || 0);
     return n === 1 ? ok() : no(`справжній клік: ${n} замість 1`);
   }],
+  ['keys', 'після дотику, що відкрив шар, клавіатура діє (A129)', async env => {
+    const page = await open(env);
+    await page.evaluate(() => {
+      const make = (css, text) => { const b = document.createElement('button'); b.textContent = text; b.style.cssText = css; return document.body.appendChild(b); };
+      const under = make('position:fixed;left:100px;top:300px;width:160px;height:60px;z-index:2147483646', 'відкрити');
+      under.addEventListener('touchend', e => e.preventDefault());   // клік цього дотику не приходить
+      under.addEventListener('pointerdown', () => make('position:fixed;left:60px;top:260px;width:240px;height:140px;z-index:2147483647', 'шар'), { once: true });
+      make('position:fixed;left:100px;top:500px;width:160px;height:60px;z-index:2147483646', 'інша').id = '__nc_other';
+      document.getElementById('__nc_other').addEventListener('click', () => { window.__keys = true; });
+    });
+    await page.touchscreen.tap(180, 330);
+    await page.focus('#__nc_other');
+    await page.keyboard.press('Enter');
+    return await page.evaluate(() => !!window.__keys) ? ok() : no('Enter на іншій кнопці проковтнуто');
+  }],
   ['motion', '«менше руху» діє (A27)', async env => {
     const page = await open(env, { reduced: true });
     return verdict(await page.evaluate(() => {
@@ -404,22 +460,49 @@ const CHECKS = [
       })).map(__nc.name);
     }));
   }],
-  ['hit', 'зона дотику ≥ 44 pt (A73)', async env => {
+  ['hit', 'зона дотику ≥ 44 pt і не накрита (A73)', async env => {
     const page = await open(env);
-    return verdict(await page.evaluate(taps => [...document.querySelectorAll(taps + ',input:not([type=hidden])')].filter(el => __nc.shown(el) && !el.disabled).filter(el => {
-      if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement.textContent.trim() !== el.textContent.trim()) return false;
-      const zone = el.tagName === 'INPUT' && el.closest('label') || el;
+    return verdict(await page.evaluate(taps => [...document.querySelectorAll(taps + ',input:not([type=hidden])')].filter(el => __nc.shown(el) && !el.disabled).map(el => {
+      if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement.textContent.trim() !== el.textContent.trim()) return null;
+      if (el.closest('[inert]') || getComputedStyle(el).pointerEvents === 'none') return null;
+      let zone = el.tagName === 'INPUT' && el.closest('label') || el;
       zone.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = zone.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      if (r.width >= 43.5 && r.height >= 43.5) return false;
-      if (!zone.contains(document.elementFromPoint(x, y))) return false;   // накрите чи поза екраном — не міряємо
-      return ![[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].every(([dx, dy]) => zone.contains(document.elementFromPoint(x + dx, y + dy)));
-    }).map(el => { const r = el.getBoundingClientRect(); return `${__nc.name(el)} ${Math.round(r.width)}×${Math.round(r.height)}`; }), TAPS));
+      const mid = n => { const r = n.getBoundingClientRect(); return { r, x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+      let { r, x, y } = mid(zone);
+      if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return null;   // поза екраном судить width
+      for (let n = zone.parentElement; n && n !== document.body; n = n.parentElement) {   // згорнуте чи обрізане предком — його не видно
+        const c = n.getBoundingClientRect();
+        if (getComputedStyle(n).overflow !== 'visible' && (x < c.left || x > c.right || y < c.top || y > c.bottom)) return null;
+      }
+      const name = `${__nc.name(el)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+      const hit = document.elementFromPoint(x, y);
+      if (!zone.contains(hit)) {
+        const label = [...el.labels || []].find(l => l.contains(hit));
+        if (label) { zone = label; ({ r, x, y } = mid(zone)); }
+        else {
+          const over = hit?.closest('dialog[open],[role=dialog],[aria-modal=true]');
+          return over && !over.contains(el) ? null : name + ' накрито';   // під відкритим вікном — не вада
+        }
+      }
+      if (r.width >= 43.5 && r.height >= 43.5) return null;
+      return [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].every(([dx, dy]) => zone.contains(document.elementFromPoint(x + dx, y + dy))) ? null : name;
+    }).filter(Boolean), TAPS));
   }],
   ['exact', 'iPhone не перекручує точні літери (A24)', async env => {
     const page = await open(env);
-    const r = await page.evaluate(() => { const l = [...document.querySelectorAll('[data-exact]')]; return { n: l.length, bad: l.filter(el => el.getAttribute('autocorrect') !== 'off').map(__nc.name) }; });
+    const r = await page.evaluate(() => { const l = [...document.querySelectorAll('[data-exact]')]; return { n: l.length, bad: l.filter(el => el.getAttribute('autocorrect') !== 'off' || !/^(off|none)$/.test(el.getAttribute('autocapitalize'))).map(__nc.name) }; });
     return r.n ? verdict(r.bad) : na('полів data-exact нема — пошук за довідником, коди, прізвища звір очима');
+  }],
+  ['turn-free', 'чуже вікно прибрали з дерева — порада про поворот виходить', async env => {
+    const page = await open(env);
+    if (await page.evaluate(() => document.documentElement.dataset.nativeTurn === 'off')) return na('вимкнено: data-native-turn="off"');
+    await page.evaluate(() => { const d = document.body.appendChild(document.createElement('dialog')); d.id = '__nc_dialog'; d.textContent = 'чуже'; d.setAttribute('open', ''); });
+    await page.setViewportSize({ width: 812, height: 375 });
+    await page.waitForTimeout(450);
+    await page.evaluate(() => document.getElementById('__nc_dialog').remove());
+    const came = await page.waitForFunction(() => [...document.querySelectorAll('dialog[open]')].some(__nc.shown), null, { timeout: 2000 }).then(() => true, () => false);
+    if (came) return ok();
+    return page.pack ? no('чуже вікно прибрано remove() — порада не вийшла') : eye('після remove() чужого вікна порада не вийшла');
   }],
   ['vh', 'видима висота з клавіатурою: --native-vh (A12)', async env => {
     const page = await open(env);
@@ -497,8 +580,9 @@ const PAGE = `<!doctype html><html lang="uk" data-native-theme="t"><head>
 <meta name="format-detection" content="telephone=no">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="native.css?v=0.1.0">
-<script src="native.js?v=0.1.0"></script>
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="native.css?v=0.1.1">
+<script src="native.js?v=0.1.1"></script>
 <style>
 html{background:#fff;color:#111} html[data-theme=dark]{background:#111;color:#eee}
 body{margin:0;padding:var(--native-top) 16px var(--native-bottom);font:16px sans-serif}
@@ -518,6 +602,7 @@ h1{margin-top:0;transition:color .3s}
 <details><summary>Ще</summary>текст</details>
 <input class="field" aria-label="поле"><input class="field" data-exact autocorrect="off" aria-label="код">
 <div class="flex" hidden>Прихований напис</div>
+<div class="wide" style="overflow-x:auto"><div style="width:900px;display:flex;justify-content:flex-end"><button class="btn">У блоці</button></div></div>
 <div class="card"></div><div class="spin"></div>
 </main>
 <script type="module">document.body.offsetWidth; document.body.classList.add('ready');</script>
@@ -526,9 +611,9 @@ h1{margin-top:0;transition:color .3s}
 /* пункт → вада: [файл, що шукати, чим замінити]; 'page' — сама сторінка */
 const BAITS = {
   'head-fit': [['page', ', viewport-fit=cover', '']],
-  'head-app': [['page', '<meta name="apple-mobile-web-app-capable" content="yes">', '']],
+  'head-app': [['page', '<meta name="apple-mobile-web-app-capable" content="yes">', ''], ['page', '<link rel="manifest" href="app.webmanifest">', '']],
   'head-tel': [['page', '<meta name="format-detection" content="telephone=no">', '']],
-  'version': [['page', 'native.js?v=0.1.0', 'native.js']],
+  'version': [['page', 'native.js?v=0.1.1', 'native.js']],
   'web-zoom': [['native.css', ':root[data-native-lock],', ':root,']],
   'web-copy': [['native.css', ':where(:root[data-native=app]) body,:where(:root[data-native=app]) body :where(*){', 'body,body :where(*){']],
   'zoom-ios': [['native.js', "if (event.cancelable && root.hasAttribute('data-native-lock')) event.preventDefault();", '']],
@@ -555,16 +640,26 @@ const BAITS = {
   'redraw': [['native.js', 'at?.closest(TAP) ?? at', 'at']],
   'motion': [['native.css', '@media(prefers-reduced-motion:reduce){', '@media(max-width:1px){']],
   'hit': [['page', 'min-height:44px;min-width:44px;', 'height:24px;min-width:44px;']],
-  'exact': [['page', 'data-exact autocorrect="off"', 'data-exact'], ['native.js', "field.setAttribute('autocorrect', 'off');", ';'], ['native.js', "event.target.setAttribute('autocorrect', 'off');", ';']],
+  'exact': [['page', 'data-exact autocorrect="off"', 'data-exact'], ['native.js', "field.setAttribute('autocorrect', 'off');", ';']],
   'vh': [['native.js', "root.style.setProperty('--native-vh', height = now);", ';']],
   'turn': [['native.js', 'turn.showModal();', ';']],
+  'turn-free': [['native.js', 'childList: true, ', '']],
+  'keys': [['native.js', ' || event.detail === 0', '']],
+  'zoom-shadow': [['native.js', 'while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;', '']],
+  'keeps': [['native.css', 'transition-duration:0s!important;transition-delay:0s!important;', 'transition:none!important;']],
+  /* друга вада того ж пункту — «пункт:назва» */
+  'head-app:browser': [['app.webmanifest', '"standalone"', '"browser"']],
+  'width:cut': [['page', '<div class="wide" style="overflow-x:auto">', '<div class="wide">']],
+  'hit:cover': [['page', '<div class="card"></div>', '<div style="position:fixed;inset:0;z-index:5"></div><div class="card"></div>']],
+  'exact:caps': [['native.js', "field.setAttribute('autocapitalize', 'off');", '']],
+  'overscroll:contain': [['native.css', 'overscroll-behavior-y:none;', 'overscroll-behavior-y:contain;']],
 };
 
 async function selftest(browser) {
-  const files = { page: PAGE, 'native.css': readFileSync(join(PKG, 'native.css'), 'utf8'), 'native.js': readFileSync(join(PKG, 'native.js'), 'utf8') };
+  const files = { page: PAGE, 'app.webmanifest': '{"display":"standalone"}', 'native.css': readFileSync(join(PKG, 'native.css'), 'utf8'), 'native.js': readFileSync(join(PKG, 'native.js'), 'utf8') };
   const missed = new Set();
   const server = await serve(path => {
-    const [, id, name] = path.match(/^\/([\w-]+)\/([\w.]+)$/) || [];
+    const [, id, name] = path.match(/^\/([\w:-]+)\/([\w.]+)$/) || [];
     const file = name === 'index.html' ? 'page' : name;
     if (!files[file]) return null;
     let text = files[file];
@@ -580,12 +675,12 @@ async function selftest(browser) {
   const clean = await run(env('clean'), null, 6);
   const dirty = clean.filter(r => r.s !== '✓');
   say(!dirty.length, `сторінка з пакетом: ✓ ${clean.length - dirty.length}/${clean.length}${dirty.map(r => `\n    ${r.s} ${r.id}: ${r.msg}`).join('')}`);
-  const ids = CHECKS.map(c => c[0]);
-  say(ids.every(id => BAITS[id]), 'у кожного пункту є своя вада');
+  say(CHECKS.every(c => BAITS[c[0]]), 'у кожного пункту є своя вада');
+  const ids = Object.keys(BAITS);
   const results = new Array(ids.length);
   let next = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
-    while (next < ids.length) { const i = next++; results[i] = (await run(env(ids[i]), [ids[i]]))[0]; }
+    while (next < ids.length) { const i = next++; results[i] = { ...(await run(env(ids[i]), [ids[i].split(':')[0]]))[0], id: ids[i] }; }
   }));
   for (const r of results) say(r.s === '✗' && !r.msg.startsWith('прилад упав'), `вада «${r.id}» → ${r.s} ${r.msg.slice(0, 110)}`);
   say(!missed.size, 'усі вади лягли в код' + [...missed].map(m => '\n    ' + m).join(''));

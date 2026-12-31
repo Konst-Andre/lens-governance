@@ -1,4 +1,4 @@
-# Пакет «рідний на дотик» · версія 0.1.0 · 31.12.2026
+# Пакет «рідний на дотик» · версія 0.1.1 · 31.12.2026
 
 > живе доки: застосунки беруть цей пакет; замінив би його рецепт чи платформа — `archive/`.
 > читається коли: починаєш новий PWA чи підключаєш пакет до наявного · не читається: правиш дизайн.
@@ -29,8 +29,8 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"> <!-- межі — рецепт A1 -->
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/native/native.css?v=0.1.0">
-<script src="/native/native.js?v=0.1.0"></script>
+<link rel="stylesheet" href="/native/native.css?v=0.1.1">
+<script src="/native/native.js?v=0.1.1"></script>
 <!-- далі — стилі й скрипти продукту -->
 ```
 
@@ -55,6 +55,7 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 | хто гортається | типово документ. Оболонка з нерухомими смугами: `<html data-native-scroll="shell">`, гортається блок з `data-native-pane` (висоту дає розкладка продукту, напр. `body` — flex-колонка) |
 | видима висота з клавіатурою | `max-height: var(--native-vh, 100dvh)` на всьому, де є поле й кнопка під ним (`A12`) |
 | відгук під пальцем | є сам (`opacity`); свій — `.клас:active` або `--native-press`. Натискний не кнопка й не посилання (`div` з `onclick`) — `data-press`, але краще `button` |
+| широкий вміст (таблиця, ряд карток) | у свій блок з `overflow-x:auto`: сторінка не гортається вбік (`overflow-x:clip` на `html` і `body`), інакше правий край недосяжний |
 | меню чи шторка не на `<dialog>` | поки відкрита — `data-native-busy` на ній (або `aria-haspopup` + `aria-expanded="true"` на кнопці): поворотне вікно не виїде поверх; прибрана з екрана — атрибут зняти |
 
 ## 5. Винятки
@@ -89,6 +90,7 @@ node ../lens-governance/tools/claude-code/native_check.mjs <адреса або 
 7. Край прокрутки: сторінка не тягнеться «гумкою», висота не стрибає.
 8. «Менше руху» в налаштуваннях: рух гасне.
 9. Android: довгий дотик і щипок в іконці — те саме, що п. 3–4.
+10. Оболонка (`data-native-scroll="shell"`): клавіатура не закриває нижню кнопку.
 
 ## 8. Чого в пакеті нема
 

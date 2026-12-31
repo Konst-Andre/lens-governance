@@ -1,4 +1,4 @@
-/* native.js · пакет «рідний на дотик» · версія 0.1.0 · 31.12.2026
+/* native.js · пакет «рідний на дотик» · версія 0.1.1 · 31.12.2026
    живе доки: застосунки беруть цей пакет; дім — lens-governance:kernel/modules/native/, порядок і винятки — kernel/modules/native/NATIVE.md, суддя — tools/claude-code/native_check.mjs.
    Звичайний скрипт у head (не модуль, без defer): режим і тема — до першого кадру. Переноситься байт у байт.
    Налаштування — атрибути <html>: data-native-theme="<ключ localStorage>" · data-native-turn="off" · data-native-turn-title / -note / -stay · data-native-scroll="shell" (читає native.css). */
@@ -12,7 +12,11 @@
   /* одне визначення «відкрито з іконки» для всіх заборон (A11) */
   const installed = () => standalone.matches || navigator.standalone === true;
   const scale = () => vv?.scale ?? 1;
-  const editing = () => !!d.activeElement?.matches?.(FIELD);
+  const editing = () => {
+    let at = d.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;   // поле всередині відкритого Shadow DOM
+    return !!at?.matches?.(FIELD);
+  };
 
   /* перемикання атрибута без переходів: увімкнути, два кадри, зняти (A27) */
   let booted = false, thaw = 0;
@@ -82,13 +86,19 @@
   let height = '';
   const sync = () => {
     const app = installed();
-    root.dataset.native = app ? 'app' : 'web';
+    if (root.dataset.native !== (app ? 'app' : 'web')) root.dataset.native = app ? 'app' : 'web';
     /* замок зуму: знятий, поки фокус у полі (A24) чи масштаб уже змінено — щоб було як повернутись */
     root.toggleAttribute('data-native-lock', app && !editing() && scale() <= 1.02);
     /* видима висота з клавіатурою (A12); множимо на масштаб, щоб зум її не міняв */
     const now = Math.round(vv ? vv.height * vv.scale : innerHeight) + 'px';
     if (now !== height) root.style.setProperty('--native-vh', height = now);
     syncTurn();
+  };
+  /* поле, де важать точні літери: iPhone не перекручує й не починає з великої (A24) */
+  const exact = field => {
+    if (!field.matches?.('[data-exact]')) return;
+    field.setAttribute('autocorrect', 'off');
+    field.setAttribute('autocapitalize', 'off');
   };
   let queued = 0;
   const later = () => { queued ||= requestAnimationFrame(() => { queued = 0; sync(); }); };
@@ -101,8 +111,7 @@
   standalone.addEventListener?.('change', sync);
   d.addEventListener('visibilitychange', later);
   d.addEventListener('focusin', event => {
-    /* поле, де важать точні літери: iPhone не перекручує (A24) */
-    if (event.target.matches?.('[data-exact]')) event.target.setAttribute('autocorrect', 'off');
+    exact(event.target);
     sync();
   });
   d.addEventListener('focusout', later);
@@ -136,15 +145,18 @@
     if (!related(down.at, d.elementFromPoint(event.clientX, event.clientY))) ghost = { at: down.at, till: event.timeStamp + 700 };
   });
   addEventListener('click', event => {
-    if (!ghost || !event.isTrusted || event.timeStamp > ghost.till || related(ghost.at, event.target)) return;
-    ghost = null;
+    if (!ghost || !event.isTrusted || event.detail === 0) return;   // клавіатура (detail 0) — не цей дотик
+    const { at, till } = ghost;
+    ghost = null;   // перший клік після дотику — його клік; наступні не чіпаємо
+    if (event.timeStamp > till || related(at, event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
 
   d.addEventListener('DOMContentLoaded', () => {
-    for (const field of d.querySelectorAll('[data-exact]')) field.setAttribute('autocorrect', 'off');
-    new MutationObserver(later).observe(d.body, { attributes: true, subtree: true, attributeFilter: ['open', 'aria-expanded', 'data-native-busy'] });
+    d.querySelectorAll('[data-exact]').forEach(exact);
+    /* childList — чужий діалог могли прибрати remove(), без зміни атрибутів */
+    new MutationObserver(later).observe(d.body, { childList: true, attributes: true, subtree: true, attributeFilter: ['open', 'aria-expanded', 'data-native-busy'] });
     sync();
     booted = true;
     freeze();
