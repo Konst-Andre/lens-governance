@@ -101,7 +101,7 @@ def run(root, k):
         if len(teeth) < 2 or not code: sys.exit(f'✗ {k}: тест без вад (--teeth друкує «вада:номер перевірки») чи хешу коду (--code) — печатки не буде')
         base = go(); print(base.stdout + base.stderr[-600:], end='')
         if base.returncode: sys.exit(f'✗ {k}: за текстом рецепту не збирається — правити рецепт, не тест')
-        with ThreadPoolExecutor(2) as ex: res = list(ex.map(lambda x: go('--drop=' + x), teeth))
+        with ThreadPoolExecutor(min(4, os.cpu_count() or 2)) as ex: res = list(ex.map(lambda x: go('--drop=' + x), teeth))
         hit = lambda x, r: next((l for l in r.stdout.splitlines() if l.startswith(f'✗ {teeth[x]} ')), '')   # саме та перевірка, не будь-який ✗ (Sol №10)
         blind = [x for x, r in zip(teeth, res) if r.returncode != 1 or not hit(x, r) or 'збірка не склалась' in r.stdout]
         for i, x in enumerate(teeth):   # промовчала під навантаженням — ще до двох спроб самотньо: сама перевірка на здоровому коді зелена, тож ✗ тут може дати лише вада (QR S36, 26.12: edit400 тримається на 100 мс)

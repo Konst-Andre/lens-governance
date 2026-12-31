@@ -4,11 +4,17 @@
 // --recipe=<файл з текстом рецепту> --src=<корінь svitlo-uz> · --teeth — перелік вад · --drop=<вада> — мусить почервоніти · --code — хеш каркаса
 import { createRequire } from 'module'; import fs from 'fs'; import crypto from 'crypto';
 const arg = k => (process.argv.find(a => a.startsWith('--' + k + '=')) || '').slice(k.length + 3), DROP = arg('drop');
-const TEETH = { sub: 1, subdark: 2, clip: 3, hold: 4, late: 4, error: 5, swap: 6, back: 7, focus: 8, modal: 9, calm: 10, say: 11, size: 12, act: 13, ring: 14, panes: 14, sign: 15, under: 12, secs: 16, queue: 17, reopen: 18, wrap: 12, nest: 19, two: 19, step: 19, paper: 20, stack: 21, ghost: 22, stale: 23, both: 24, gone: 25, from: 26, calmed: 27, xh: 12 };   // вада → перевірка, що мусить почервоніти
+const TEETH = { sub: 1, subdark: 2, clip: 3, hold: 4, late: 4, error: 5, swap: 6, back: 7, focus: 8, modal: 9, calm: 10, say: 11, size: 12, act: 13, ring: 14, panes: 14, sign: 15, under: 12, secs: 16, queue: 17, reopen: 18, wrap: 12, nest: 19, two: 19, step: 19, paper: 20, stack: 21, ghost: 22, stale: 23, both: 24, gone: 25, from: 26, calmed: 27, xh: 12, frame: 28, edge: 29, glow: 29, lift: 30, tall: 30, old: 31 };   // вада → перевірка, що мусить почервоніти
 if (process.argv.includes('--teeth')) { console.log(Object.entries(TEETH).map(x => x.join(':')).join(' ')); process.exit(0); }
 const md = fs.readFileSync(arg('recipe'), 'utf8'), at = md.indexOf('### A142.2'); let html = at < 0 ? null : (md.slice(at).match(/```html\n([\s\S]*?)```/) || [])[1]; if (!html) throw Error('у рецепті нема каркаса ```html```');
 if (process.argv.includes('--code')) { console.log(crypto.createHash('sha256').update(html).digest('hex').slice(0, 12)); process.exit(0); }   // код — у самому рецепті, з продукту не беремо
 const rep = (a, b) => { if (html.split(a).length !== 2) throw Error('вада не лягає: ' + a); html = html.replace(a, () => b); };
+if (DROP === 'lift') rep('lift(home);if', 'if');
+if (DROP === 'tall') rep('margin-block:0;height:auto;', 'margin-block:0;');
+if (DROP === 'old') rep("if(!todo||tone==='error')next=null;", 'if(!todo)next=null;');
+if (DROP === 'frame') rep('--tst-frame:#fdfefa', '--tst-frame:#5b7684');
+if (DROP === 'edge') rep('--tst-drop:0 0 2px #2a443059,0 1px 3px #21332333', '--tst-drop:none');
+if (DROP === 'glow') rep('.tst[data-tone=success] .tst-sign::after{box-shadow:0 0 2.6px .5px #f08a14a6,0 0 4.5px .5px #ff9a2e73}', '');
 if (DROP === 'sub') rep('--tst-sub:#43534a', '--tst-sub:#93a39a');
 if (DROP === 'subdark') rep('--tst-sub:#d6e2d9', '--tst-sub:#7f8c82');
 if (DROP === 'clip') rep('shut:`inset(0 ${2*dx}px 0 0 round', 'shut:`inset(0 ${dx}px round');
@@ -38,7 +44,7 @@ if (DROP === 'stack') rep('return opened.at(-1)', 'return now.at(-1)');
 if (DROP === 'sign') rep('.tst[data-tone=error] .tst-sign .l,', '');
 // аудит Sol 27.12.2026
 if (DROP === 'ghost') rep('&&!box.inert&&!box.hidden)say', '&&!box.inert)say');
-if (DROP === 'stale') rep('if(!todo)next=null;', '');
+if (DROP === 'stale') rep("if(!todo||tone==='error')next=null;", '');
 if (DROP === 'both') rep("if(d.matches('dialog:modal'))opened=", "if(false)opened=");
 if (DROP === 'gone') rep('box.isConnected||rehome()', 'true');
 if (DROP === 'from') rep('if(from||!box.contains(on))', 'if(!box.contains(on))');
@@ -67,6 +73,15 @@ try {
       ok('3 поява: знак увесь час усередині видимої плями', g.every(([l, r]) => l >= 5 && r >= 5), JSON.stringify(g.map(x => x.map(Math.round))));
       const q = await p.evaluate(() => { const t = document.querySelector('.tst'), o = s => [...t.querySelectorAll('.tst-sign .l')].map(n => getComputedStyle(n).opacity).join(''); const r = []; for (const tone of ['success', 'info', 'error']) { tst.show('x', { tone }); t.getAnimations({ subtree: true }).forEach(a => { try { a.finish(); } catch {} }); r.push(o()); } return r.join(' '); });
       ok('15 знак: горить · половина · темний', q === '11 10 00', q); })(),
+    ...['light', 'dark'].map(async th => { const p = await open({ colorScheme: th, reducedMotion: 'reduce' }), r = await p.evaluate(() => { const f = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, lum = s => { const [r, g, b] = s.match(/[\d.]+/g).map(Number); return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); }, S = document.querySelector('.tst-sign'), out = {};
+        for (const tone of ['info', 'error', 'success']) { tst.show('x', { tone }); out[tone] = getComputedStyle(S, '::after').boxShadow; } const a = lum(getComputedStyle(S.querySelector('.f')).stroke), b = lum(getComputedStyle(S.querySelector('.p')).fill); out.k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); return out; });
+      ok('28 знак, ' + th + ': рама ⟂ темна шибка ≥ 3:1', r.k >= 3, r.k.toFixed(2)); ok('29 знак, ' + th + ': новина й помилка — тінь (темна тема — без неї), успіх — своє сяйво', r.info === r.error && (th === 'dark' ? r.info === 'none' : r.info !== 'none') && r.success !== 'none' && r.success !== r.info, JSON.stringify(r)); }),
+    ...[true, false].map(async has => { const p = await open({ reducedMotion: 'reduce' }, '<dialog id="d" style="width:300px;height:200px;transform:translate(20px,90px);backdrop-filter:blur(2px)"><button>Усередині</button></dialog><dialog id="e" style="transform:translateY(40px)">Друге</dialog>');
+      const r = await p.evaluate(has => { if (!has) delete HTMLElement.prototype.showPopover; const t = document.querySelector('.tst'), at = () => { const q = t.getBoundingClientRect(); return [t.parentNode.id, t.matches(':popover-open'), Math.round(q.top), Math.round(Math.abs(q.left + q.width / 2 - innerWidth / 2)), q.height < 200].join(); }; window.N = 0; d.showModal(); tst.show('Вимкнено', { act: { text: 'Повернути', run() { N++; } } }); const L = [at()];
+        const said = (t.style.display = 'none', getComputedStyle(t).height); t.style.display = ''; return new Promise(f => { e.showModal(); setTimeout(() => { L.push(at()); e.close(); setTimeout(() => { L.push(at()); f([L, said]); }, 60); }, 60); }); }, has);
+      const z = await p.locator('.tst-do').boundingBox(); await p.mouse.click(z.x + 20, z.y + 20); await wait(p, 60); const n = await p.evaluate(() => N), back = await p.evaluate(() => { d.close(); return new Promise(f => setTimeout(() => f(document.querySelector('.tst').popover), 60)); });
+      ok('30 вікно з рухом і склом, showPopover ' + (has ? 'є: тост стоїть за екраном, не за вікном' : 'нема: тост видно, дія жива'), n === 1 && back === null && (has ? r[0].join(' ') === 'd,true,8,0,true e,true,8,0,true d,true,8,0,true' && r[1] === 'auto' : r[0].every(x => /^[de],false/.test(x))), JSON.stringify([r, n, back])); }),
+    (async () => { const p = await open({ reducedMotion: 'reduce' }); const r = await p.evaluate(async () => { const t = document.querySelector('.tst'), act = { text: 'Ще', run() {} }; tst.show('Видалено', { act }); tst.show('Збережено'); tst.show('Офлайн', { tone: 'error', act }); tst.hide(); await new Promise(f => setTimeout(f, 120)); return t.hidden; }); ok('31 помилка скидає чергу: старе «Збережено» після неї не вилазить', r, String(r)); })(),
     (async () => { const p = await open({ hasTouch: true }); await p.evaluate(() => tst.show('Збережено', { ms: 1800 })); await wait(p, 700); const r = await p.locator('.tst-copy').boundingBox(), s = await p.context().newCDPSession(p), T = (type, on) => s.send('Input.dispatchTouchEvent', { type, touchPoints: on ? [{ x: r.x + 9, y: r.y + 9 }] : [] });
       await T('touchStart', 1); await wait(p, 1600); const held = await shown(p), stop = await p.evaluate(() => document.querySelector('.tst-pit i').getAnimations()[0]?.playState); await T('touchEnd'); await wait(p, 60); const after = await shown(p); await wait(p, 2000); ok('4 палець на тості — час і малюнок стоять; прибрав — доживає залишок', held && stop === 'paused' && after && !await shown(p), [held, stop, after].join()); })(),
     (async () => { const p = await open({}); await p.evaluate(() => tst.show('Немає інтернету', { tone: 'error', ms: 300 })); await wait(p, 1300); ok('5 помилка чекає людину', await shown(p)); })(),

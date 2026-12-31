@@ -989,22 +989,22 @@ def commitmsg(path):
     try: msg = open(path, encoding='utf-8', errors='replace').read()
     except OSError: return 0
     body = '\n'.join(l for l in msg.splitlines() if not l.startswith('#'))
-    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^стиснено:[ \t]*\S.{14,}', body):   # п. 17
+    # Справжнє злиття видно зі стану репо, а не зі слова «Merge» у заголовку (Sol 25.12.2026; п. 17 і 18 — теж, 31.12.2026).
+    merging = os.path.exists(git('.', 'rev-parse', '--git-path', 'MERGE_HEAD').strip() or '/nope') or 'This reverts commit' in body
+    if not merging and not re.search(r'(?mi)^стиснено:[ \t]*\S.{14,}', body):   # п. 17
         try: sq = squeezed(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
-        except Exception: sq = []   # збій приладу коміту не валить; зуби — selftest
+        except Exception as e: sq = []; print(f'ⓘ п. 17 (стискання) не судив: {type(e).__name__}: {e}', file=sys.stderr)   # збій приладу коміту не валить, але й не мовчить
         if sq:
             print('✗ коміт зупинено (п. 17 «дроби, не стискай»; свідомо — рядок «стиснено: що пішло й чому» у повідомленні коміту):', file=sys.stderr)
             for b in sq[:6]: print('  · ' + b, file=sys.stderr)
             return 1
-    if not re.match(r'\s*(Merge|Revert) ', body) and not re.search(r'(?mi)^іспит:[ \t]*\S.{14,}', body):   # п. 18
+    if not merging and not re.search(r'(?mi)^іспит:[ \t]*\S.{14,}', body):   # п. 18
         try: cb = cb_examined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
-        except Exception: cb = []
+        except Exception as e: cb = []; print(f'ⓘ п. 18 (іспит рецепта) не судив: {type(e).__name__}: {e}', file=sys.stderr)
         if cb:
             print('✗ коміт зупинено (п. 18 «рецепт складає іспит», Lens_cookbook_INDEX «Як читати» п. 5; свідомо — рядок «іспит: <причина, від 15 знаків>» у повідомленні коміту):', file=sys.stderr)
             for b in cb[:6]: print('  · ' + b, file=sys.stderr)
             return 1
-    # Справжнє злиття видно зі стану репо, а не зі слова «Merge» у заголовку (Sol 25.12.2026).
-    merging = os.path.exists(git('.', 'rev-parse', '--git-path', 'MERGE_HEAD').strip() or '/nope') or 'This reverts commit' in body
     if not merging:   # п. 22
         try: tw = cb_twined(git('.', 'rev-parse', '--show-toplevel').strip() or '.')
         except Exception as e: tw = []; print(f'ⓘ п. 22 (сусіди рецепта) не судив: {type(e).__name__}: {e}', file=sys.stderr)
