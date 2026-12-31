@@ -176,6 +176,7 @@ Project не читає файлів репо як інструкцію, а `CLA
 | файл | що дає |
 |---|---|
 | `Lens_module_1_maint_v1.md` | блок «Обслуговування»: самоперевірка версії + встановлення на робочий стіл. CSS 182 · HTML 36 · JS 298 рядків, знято з `StockCheck_port_b28.html` (device✓). Патерн-пара: Cookbook **A79** |
+| `kernel/modules/native/NATIVE.md` · `kernel/modules/native/native.css` · `kernel/modules/native/native.js` | пакет «рідний на дотик» (`NATIVE-1`, версія 0.1.0): дотик, зум, виділення, поворот, відступи — байт у байт у нову PWA; суддя — `tools/claude-code/native_check.mjs`. На телефоні ще не перевірено |
 
 ---
 

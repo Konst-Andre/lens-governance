@@ -1,0 +1,76 @@
+/* native.css · пакет «рідний на дотик» · версія 0.1.0 · 31.12.2026
+   живе доки: застосунки беруть цей пакет; дім — lens-governance:kernel/modules/native/, порядок і винятки — kernel/modules/native/NATIVE.md, суддя — tools/claude-code/native_check.mjs.
+   Підключати ПЕРЕД стилями продукту. Переноситься байт у байт: свої правки — у стилях продукту. Без native.js заборони не вмикаються (data-native ставить він). */
+
+/* ── Обидва режими (вкладка браузера й іконка) ── */
+:root{
+  --native-top:env(safe-area-inset-top,0px);
+  --native-right:env(safe-area-inset-right,0px);
+  --native-bottom:env(safe-area-inset-bottom,0px);
+  --native-left:env(safe-area-inset-left,0px);
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+  /* сірий прямокутник під пальцем (A24); свій відгук — нижче */
+  -webkit-tap-highlight-color:transparent;
+}
+:root:where([data-theme=light]){color-scheme:only light;}
+:root:where([data-theme=dark]){color-scheme:dark;}
+/* сторінка не ширша за екран */
+:where(html,body){overflow-x:clip;}
+/* сіра системна кнопка (A24); вага нуль — будь-яке правило продукту перебиває */
+:where(button){background:none;border:0;color:inherit;font:inherit;}
+/* відгук під пальцем ніколи не німий (A24, A67); продукт перебиває своїм :active або змінною */
+:where(button:not(:disabled),input[type=button],input[type=submit],input[type=reset],select:not(:disabled),a[href],summary,label,[role=button]:not([aria-disabled=true]),[data-press]):active{
+  opacity:var(--native-press,.6);
+}
+/* прихований елемент не видно, хоч би який display дав йому клас (A36, A129) */
+[hidden]:not([hidden=until-found]){display:none!important;}
+/* жодних переходів на старті й у мить зміни теми (A27); атрибут ставить і знімає native.js */
+:root[data-native-boot],:root[data-native-boot] *,:root[data-native-boot] *::before,:root[data-native-boot] *::after{transition:none!important;}
+/* «менше руху» (A27): 1 мс замість none — animationend і transitionend лишаються */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;
+    transition-duration:1ms!important;transition-delay:0s!important;
+    scroll-behavior:auto!important;
+  }
+}
+/* Профіль «гортається оболонка» (<html data-native-scroll="shell">); типово гортається документ — правил нема (A9, A24, A55) */
+:root[data-native-scroll=shell]{overflow:hidden;overscroll-behavior:none;}
+:root[data-native-scroll=shell] body{margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;}
+:root[data-native-scroll=shell] [data-native-pane]{overflow-y:auto;overscroll-behavior:contain;}
+
+/* ── Лише встановлений застосунок ── */
+/* гумка краю й «потягни, щоб оновити» */
+:root[data-native=app]{overscroll-behavior-y:none;}
+/* гола смуга внизу з black-translucent (A55) — лише в оболонці */
+:root[data-native=app][data-native-scroll=shell]{min-height:calc(100% + env(safe-area-inset-top,0px));}
+/* зум пальцями й подвійним дотиком; замок знімає native.js, поки фокус у полі чи масштаб уже змінено */
+:root[data-native-lock],:root[data-native-lock] :where(body,dialog,[data-native-pane]){touch-action:pan-x pan-y;}
+:where(:root[data-native=app]) :where(a,button,summary,label,[role=button]){touch-action:manipulation;}
+/* iPhone сам збільшує сторінку від поля з літерами < 16 px; більше поле — змінною --native-field-size */
+:root[data-native=app] :is(input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=color],[type=image],[type=file]),select,textarea){
+  font-size:max(16px,var(--native-field-size,16px))!important;
+}
+/* довгий дотик не виділяє напис і не відкриває меню (A24); винятки — поля й [data-copy] */
+:where(:root[data-native=app]) body,:where(:root[data-native=app]) body :where(*){
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+:where(:root[data-native=app]) body :is(input,textarea,[contenteditable]:not([contenteditable=false]),[data-copy]),
+:where(:root[data-native=app]) body :is([contenteditable]:not([contenteditable=false]),[data-copy]) :where(*){
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;
+}
+/* меню посилання лишається */
+:where(:root[data-native=app]) body :where(a[href],a[href] *){-webkit-touch-callout:default;}
+
+/* ── «Поверніть телефон» (A23): вікно створює native.js; вигляд продукт перебиває своїми правилами #native-turn ── */
+#native-turn{
+  box-sizing:border-box;margin:auto;padding:20px 24px;border:1px solid #8886;border-radius:22px;
+  inline-size:min(420px,calc(100vw - 24px - 2*max(var(--native-left),var(--native-right))));
+  max-block-size:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;
+  background:Canvas;color:CanvasText;text-align:center;font-family:system-ui,sans-serif;
+}
+#native-turn::backdrop{background:#0008;}
+#native-turn h2{margin:0;font-size:1.25rem;line-height:1.2;outline:none;}
+#native-turn p{margin:8px 0 16px;font-size:.9375rem;line-height:1.35;}
+#native-turn button{min-height:46px;min-width:140px;padding:0 22px;border:1px solid #8886;border-radius:99px;font-weight:700;}
