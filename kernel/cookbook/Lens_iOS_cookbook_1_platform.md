@@ -184,7 +184,7 @@ iOS НЕ підтримує `screen.orientation.lock()` (native-only; caniuse `m
 
 *(Код-точки: глуха заслінка — `AirLens:miniapp/app/index.html` — `.turn`, `@media (orientation:landscape) and (max-height:500px) and (min-width:520px)`; рішення Р-71 (виходу нема — за F100 це вада; Konst вирішить у сесії AirLens) · вікно — `svitlo-uz:site/public/releases/0.1.120/native-presentation.mjs` `turnWindow`, суддя — `svitlo-uz:tools/shots/turn.mjs`.)*
 
-**Іспит рецепту:** 31.12.2026 · Sol, тоді Haiku 5.5 · прийнято 3 з 9; раніше того дня — 8 з 9. Вироки — `reviews/INDEX.md`, 31.12.
+**Іспит рецепту:** 31.12.2026 · Sol, тоді Haiku 5.5 · прийнято 3 з 9; раніше того дня — 8 з 9. Вироки — `reviews/xreview/2026-12-31_іспит-рецепту-a23-без-заміру-іспит-рецепту-судит.md` і `reviews/xreview/2026-12-31_іспит-рецепту-a23-без-заміру-іспит-рецепту-судит-2.md`.
 
 ## A24. iOS системні CSS правила (що кожне блокує)
 
@@ -203,6 +203,8 @@ button:disabled{ touch-action:none; }   /* без pointer-events:none — дот
 **Лише коли скрол живе у власному контейнері (`#app`):** `html,body{height:100%;overflow:hidden;overscroll-behavior:none}`. Документ, що скролиться сам (сторінка-список), цього не бере — інакше стоїть намертво.
 **Лише коли кожна кнопка, посилання й `summary` мають свій видимий відгук в обох темах:** `:root{-webkit-tap-highlight-color:transparent}` (успадковується). Доти — на самому елементі чи заголовку, що спалахує.
 **Не треба:** `-webkit-overflow-scrolling:touch` — з iOS 13 інерція є сама (webkit.org/blog/9674, 20.12.2019), а властивість ще й створює зайвий шар накладання.
+
+**Кегль, рядок, трекінг** (31.12.2026). Орієнтир — Apple для рідних застосунків, pt ≈ CSS px ([HIG Typography](https://developer.apple.com/design/human-interface-guidelines/typography), остання зміна 16.12.2025, читано 31.12.2026): текст 17/22 · другорядний 15/20 · примітка 13/18 · підпис 12/16 · **мінімум 11**/13; Light і тонші — не брати. Трекінг із тієї сторінки (17 → −0,43 pt · 15 → −0,23 · 12 → 0 · 11 → +0,06) — **для SF**: системний шрифт ставить його сам, своєму чужі числа не переносити. Абзац 1,35–1,5, великий заголовок 1,0–1,2; текст мусить пережити рядок 1,5 · літери +0,12em · слова +0,16em без обрізань ([WCAG 1.4.12](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing)). Розмір із налаштувань iPhone веб сам не бере — є `font: -apple-system-body` ([webkit.org/blog/3709](https://webkit.org/blog/3709/using-the-system-font-in-web-content/), 2015; на iOS 26+ не перевірено). Мінімум тексту в sp для Android — не перевірено. Темна тема — `A66.2`.
 
 display-only елементи з inline `<em>` → `pointer-events:none` (double-tap autofit).
 

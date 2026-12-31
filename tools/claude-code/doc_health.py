@@ -257,7 +257,7 @@ def spread(root, only=None, old=None):
                 for s in _shp(l): idx[s].add((n, i))
     docs = [f for f in _docs(root) if os.path.realpath(os.path.join(root, f)) not in lp]
     U = {f: [(i, _shp(l)) for i, l in _units(os.path.join(root, f)) if 'copy-ok' not in l] for f in docs if os.path.isfile(os.path.join(root, f))}
-    SN = {f: {i for i, l in _units(os.path.join(root, f)) if re.match(r'\s*(?:[-*]\s+)?\*{0,2}S\d{2,3}\b|\|\s*\d{2}\.\d{2}(?:\.\d{4})?\s*\|', l)} for f in U}   # записи-знімки (див. нижче)
+    SN = {f: {i for i, l in _units(os.path.join(root, f)) if re.match(r'\s*(?:[-*]\s+)?\*{0,2}S\d{2,3}\b|\|\s*\d{2}\.\d{2}(?:\.\d{4})?\s*\||\*\*Іспит рецепту:\*\*', l)} for f in U}   # записи-знімки (див. нижче)
     # шапка (рядки до першого «## ») — з шаблону (BRIEF_template: «живе доки · читається коли · дім»), однакова в усіх брифах: для M15 не дубль правила
     #   (AE S143: 14 із 44; практика — jscpd пропускає шаблонні блоки маркером чи регуляркою, front matter — окремо: jscpd README 4.x, cspell #3456, 13.11.2026)
     # запис-знімок у тілі (рядок сесії «- **S112 (28.10)…» · рядок журналу рішень «| 06.11 | …») — історія, як файли SNAP, не правило: для M15 не дубль (AE S143: 15 із 31)
@@ -930,6 +930,8 @@ def selftest():
     R = 'робот бере діючу речовину з розділу склад сторінки коли рядка нема\n'
     r3 = [x for x in spread(repo({'docs/A_brief.md': '## §1\n- **S113 (28.10):** ' + R, 'docs/B_brief.md': '## §1\n| 06.11 | ' + R}))if x[0] == 'M15']
     r4 = [x for x in spread(repo({'docs/A_brief.md': '## §1\n- **Крок 7:** ' + R, 'docs/B_brief.md': '## §1\n| 7.11 | ' + R})) if x[0] == 'M15']
+    r5 = [x for x in spread(repo({'docs/A_brief.md': '## §1\n**Іспит рецепту:** 31.12.2026 · ' + R, 'docs/B_brief.md': '## §1\n**Іспит рецепту:** 30.12.2026 · ' + R})) if x[0] == 'M15']   # 31.12.2026: два рецепти з однаковим рядком іспиту
+    r3 += r5
     ok = not r3 and len(r4) == 1; bad += not ok; cases.append(None)
     print(('✓' if ok else '✗') + ' M15: запис-знімок («- **S113 (28.10)…» · «| 06.11 |») — не дубль; звичайний пункт і номер перевірки «| 7.11 |» — дубль (AE S143)' + ('' if ok else f' → {r3} {r4}'))
     print(('✓' if ok else '✗') + ' M15: шапка з шаблону (до першого «## ») — не дубль; те саме речення в тілі — дубль (AE S143)' + ('' if ok else f' → {r1} {r2}'))
