@@ -337,7 +337,9 @@ def check(top, cmd):
     #     на ≥ 20 байт → ✗ з ліками п.14 (нове S<N+1>). Опечатка — коротше 20 байт; свідомо — <!-- ratchet-ok: причина -->.
     def s1_rows(t):
         i = t.find('\n## §1')
-        return {m.group(1): m.group(0) for m in re.finditer(r'^\| (\d+) \|.*$', t[i:] if i >= 0 else '', re.M)}
+        d = {}   # один хід — кілька рядків (Світло S28, 31.12.2026): порівнюємо всі разом, а не лише останній
+        for m in re.finditer(r'^\| (\d+) \|.*$', t[i:] if i >= 0 else '', re.M): d[m.group(1)] = d.get(m.group(1), '') + m.group(0)
+        return d
     for f in sorted(x for x in changed if x.endswith('.md') and not re.search(r'(^|/)archive/', x)):
         if not ((f.startswith('sessions/') and 'summary' in os.path.basename(f).lower()) or f.startswith('docs/summary/')): continue
         fp = os.path.join(top, f)
@@ -588,6 +590,7 @@ def selftest():
         open(sf, 'w').write(big); g('add', '-A'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'база 14б')
         open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'стисло ')); say(len(S14b()) == 1 and 'S<N+1>' in S14b()[0], 'історія самері: рядок §1 скорочено біля стелі → ✗ з ліками «нове самері» (S74, 12.12)')
         open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'довгий рядок ходу ' * 7 + 'довгий рядок хо ')); say(S14b() == [], 'історія самері: опечатка (< 20 байт) → тиша')
+        open(sf, 'w').write(big + '| 1 | коротке |\n'); say(S14b() == [], 'історія самері: другий рядок того самого ходу, коротший за перший → тиша (Світло S28)')
         open(sf, 'w').write(big + '| 3 | новий рядок |\n'); say(S14b() == [], 'історія самері: лише новий рядок → тиша (ріст судить п.14)')
         open(sf, 'w').write(big.replace('довгий рядок ходу ' * 8, 'стисло <!-- ratchet-ok: перенос у бриф -->')); say(S14b() == [], 'історія самері: ratchet-ok → тиша')
         open(sf, 'w').write(big)
