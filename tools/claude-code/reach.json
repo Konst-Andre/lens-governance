@@ -124,7 +124,7 @@
  },
  "svitlo-uz": {
   "auto": true,
-  "date": "24.12.2026",
+  "date": "31.12.2026",
   "frame": true,
   "seal": true,
   "tools": [
@@ -134,6 +134,7 @@
    "deadlines.py",
    "doc_health.py",
    "doc_prune.py",
+   "gate_run.sh",
    "profile_check.sh",
    "route_check.py",
    "shots_check.py",
