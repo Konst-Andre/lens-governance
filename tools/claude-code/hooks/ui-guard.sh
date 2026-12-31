@@ -136,6 +136,17 @@ X" "читання .js через open() без режиму запису → т
   tb 1 "python3 - <<X
 open('tools/qr_build.py','w').write(t)
 X" "open(…, 'w') у .py без пошуку → стоп"
+  # крок субагента — свій: пошук субагента переживає коміт головної сесії, а його власний коміт крок закриває
+  ag() { n=$((n+1)); got=$(printf '%s' "$2" | python3 -c "import json,sys; print(json.dumps({'session_id':'$S','agent_id':'$3','tool_name':'Bash','tool_input':{'command':sys.stdin.read()}}))" | bash "$0" check | grep -c '"deny"'); if [ "$got" = "$1" ]; then ok=$((ok+1)); else echo "✗ $4"; fi; }
+  S="${S0}-ag"; rm -f /tmp/lens-ui-$S*; GR="/tmp/lens-ui-$S-git"; mkdir -p "$GR"; git -C "$GR" init -q; git -C "$GR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
+  cm() { echo "{\"session_id\":\"$S\",$1\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cd $GR && git commit -m x\"}}" | bash "$0" mark; }
+  echo "{\"session_id\":\"$S\",\"agent_id\":\"a1\",\"tool_name\":\"WebSearch\",\"tool_input\":{\"query\":\"q\"}}" | bash "$0" mark; touch "/tmp/lens-ui-$S-step"
+  cm ""; ag 0 "echo x > tools/x.py" a1 "коміт головної сесії не стирає кроку субагента"
+  tb 1 "echo x > tools/x.py" "головна сесія після свого коміту — новий крок, стоп"
+  cm "\"agent_id\":\"a1\","; ag 1 "echo x > tools/x.py" a1 "коміт субагента закриває його крок → стоп"
+  touch "/tmp/lens-ui-$S-step"; ag 0 "echo x > tools/x.py" a2 "пошук головної сесії годиться й субагентові"
+  cm ""; ag 0 "echo x > tools/x.py" a2 "…і переживає її коміт"
+  rm -rf /tmp/lens-ui-$S*
   S=$S0
   R="/tmp/lens-ui-$S-repo"; rm -rf "$R"; mkdir -p "$R/lens/shots" && git -C "$R" init -q
   printf '| id | стан | що | в | вибір | куди | дата |\n|---|---|---|---|---|---|---|\n| `QRL-1_x` | обрано | x | x | x | x | 11.10.2026 |\n' > "$R/lens/shots/README.md"
@@ -162,6 +173,17 @@ mark = f"/tmp/lens-ui-{sid}"
 recipe = mark + ("-agent-" + re.sub(r"[^A-Za-z0-9_-]", "", str(d["agent_id"])) if d.get("agent_id") else "")   # субагент має той самий session_id, але свій контекст: його читання — не моє
 ti = d.get("tool_input") or {}
 tool = d.get("tool_name", "")
+# Крок субагента — свій (Світло УЗ S28, 31.12.2026: три субагенти шукали, а коміт головної сесії стирав спільну позначку → стоп удруге на тому самому кроці).
+#   Спільна позначка головної сесії годиться й субагентові, та він її собі копіює; його коміт знімає лише його крок. Зуб: UIG_INJECT=shared
+step, own = mark + "-step", recipe + "-step"
+if os.environ.get("UIG_INJECT") == "shared": own = step
+def stepped():
+    if own == step: return os.path.exists(step)
+    if os.path.exists(own): return True
+    sp = own + "-spent"
+    if os.path.exists(step) and not (os.path.exists(sp) and os.path.getmtime(sp) >= os.path.getmtime(step)):
+        open(own, "w", encoding="utf-8").write(open(step, encoding="utf-8").read()); return True
+    return False
 raw = json.dumps(ti, ensure_ascii=False)
 web = mark + "-web"   # пошук практики ззовні (профіль ЦИКЛ п.4; слово Konst 10.10: правило, що не виконується, — програмою)
 DEVNULL = r"\d?>>?&?\s*/dev/null|\d>&\d"   # 2>/dev/null, >/dev/null, 2>&1 — не запис (хибна відмова на «grep … 2>/dev/null», аудит 09.10)
@@ -237,7 +259,7 @@ if mode == "mark":
         open(recipe, "w").close()
     if "shots/README.md" in raw:
         open(mark + "-shots", "w").close()   # примірки репо переглянуто (SHOTS.md §5 «у роботі»)
-    if tool == "Bash" and re.search(r"\bgit\b[^;&|]*\bcommit\b", str(ti.get("command", ""))) and os.path.exists(mark + "-step"):
+    if tool == "Bash" and re.search(r"\bgit\b[^;&|]*\bcommit\b", str(ti.get("command", ""))) and stepped():
         # коміт закрив крок — наступний починається зі звірки. Текст команди — лише фільтр: «git … commit» буває в тестових рядках і навіть
         # у причині skip (хибне ×3, QR CC-12 14.10.2026) → скидаємо, лише коли в репо команди останній коміт свіжий (≤ 120 с)
         import subprocess, time
@@ -247,9 +269,11 @@ if mode == "mark":
         for x in dd:
             r = subprocess.run(["git", "-C", os.path.expanduser(x), "log", "-1", "--format=%ct"], capture_output=True, text=True)
             if r.stdout.strip().isdigit() and time.time() - int(r.stdout.strip()) < 120: fresh = True; break
-        if fresh or os.environ.get("UIG_INJECT") == "1": os.remove(mark + "-step")
+        if fresh or os.environ.get("UIG_INJECT") == "1":
+            os.remove(own)
+            if own != step: open(own + "-spent", "w").close()
     if tool in ("WebSearch", "WebFetch") and not (tool == "WebSearch" and d.get("tool_response") and "http" not in json.dumps(d["tool_response"])):   # пошук без жодного джерела — не пошук (Sol №5)
-        open(web, "w").close(); open(mark + "-step", "w").close()
+        open(web, "w").close(); open(own, "w").close()
         with open(mark + "-q", "a", encoding="utf-8") as f: f.write(str(ti.get("query") or ti.get("url") or "") + " " + str(ti.get("prompt") or "")[:200] + "\n")
     sys.exit(0)
 # ── теми: код теми → рецепт + пошук саме про тему (див. шапку) ──
@@ -273,7 +297,7 @@ elif tool == "Bash":
 if code:
     qs = open(mark + "-q", encoding="utf-8").read() if os.path.exists(mark + "-q") else ""
     miss = [(nm, rc, qw) for nm, cw, qw, rc in TOPICS if re.search(cw, code, re.I) and not re.search(qw, qs, re.I)]
-    if not os.path.exists(mark + "-step"):
+    if not stepped():
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
             "permissionDecisionReason": "Крок без звірки з інтернетом: з останнього коміту не було WebSearch / WebFetch (профіль: ЦИКЛ п.4 «підсилення інтернетом»; слово Konst — загальне правило, не лише UI). "
             "Пошукай, як цю задачу розвʼязують сьогодні (практика · що беремо · що ні + джерело з датою) — і план стане сильнішим. Дрібний оборотний крок (опечатка, одна константа) — "
@@ -287,7 +311,7 @@ if code:
 need = [x for x, f in (("кукбук", recipe), ("пошук ззовні", web)) if not os.path.exists(f)]
 # AE S101 → S129 (кандидат журналу «Відкриті кандидати»): skip «крок не вирішує форму» (правка .html лише в тексті промпту в <script>) знімав пошук, а кукбук — ні → стоп.
 #   Крок, що не вирішує форму, рецепта теж не потребує; причина skip — у журналі -skips (той самий слід, що для пошуку).
-if os.path.exists(mark + "-step") and open(mark + "-step", encoding="utf-8").read().startswith("skip:"): need = []
+if stepped() and open(own, encoding="utf-8").read().startswith("skip:"): need = []
 ui = re.compile(r"\.(html?|css)\b", re.I)
 if tool in ("Write", "Edit"):
     hit = bool(ui.search(str(ti.get("file_path", ""))))

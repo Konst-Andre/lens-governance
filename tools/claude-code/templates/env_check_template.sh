@@ -29,7 +29,8 @@ echo "база: HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-pars
 # мережа · змінні · гейти · аудит
 g=$(code https://api.github.com/); c=$(code https://api.cloudflare.com/client/v4/)
 vars=""; for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN $EXTRA_VARS; do [ -n "${!v:-}" ] && vars+="$v=так " || vars+="$v=ні "; done
-gout=$(bash -c "$GATE_CMD" 2>&1); gate=$(printf '%s\n' "$gout" | tail -1)
+if [ -f "$WK/tools/claude-code/gate_run.sh" ]; then gout=$(bash "$WK/tools/claude-code/gate_run.sh" "$GATE_CMD"); else gout=$(bash -c "$GATE_CMD" 2>&1); fi   # ✗ гейта — з назвою, повтором і файлом повного виводу
+gate=$(printf '%s\n' "$gout" | tail -1); printf '%s\n' "$gout" | grep '^✗ гейт:' | cut -c1-900
 printf '%s\n' "$gout" | awk '/^\[/{h=$0} /^[[:space:]]+⚠/{sub(/^[[:space:]]+/,""); sub(/^⚠ /,""); print "⚠ гейт: " h " — " $0}' | cut -c1-300   # текст ⚠ — окремим рядком (за «⚠ N» підсумку ховався, EquipLens S41)
 case "$gate" in *"✗ 0"*) ;; *) fail=1 ;; esac   # ✗ гейта продукту — exit 1
 # борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує прилад ядра (AUD-6 · 24.12.2026: свого списку й лічби продукт не тримає)
