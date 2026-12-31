@@ -95,6 +95,7 @@ def lim(path, now):
     if now >= fr > 0: return f' · ліміти: замір {kyiv(t)} застарів (вікно 5 год скинулось о {kyiv(fr)}) — зміряй (list_events)'
     if now - t > STALE_S: return f' · ліміти: замір {kyiv(t)} застарів ({(now - t) / 60:.0f} хв) — зміряй (list_events)'
     w5 = [x for x in rs if x[2] == fr][0][1]; w7 = [x for x in rs if x[4] == sr][0][3]
+    if now >= sr > 0: return f' · ліміти {kyiv(t)}: 5 год {d(f)} · тиждень — зміряй (вікно тижня вже скинулось; це вікно 5 год +{d(f - w5)}; скид 5 год {kyiv(fr)})'   # HOOK-8 c7
     return f' · ліміти {kyiv(t)}: 5 год {d(f)} · тиждень {d(s)} (сесія: тиждень +{d(s - w7)}; це вікно 5 год +{d(f - w5)}; скид 5 год {kyiv(fr)})'
 
 def marker(path, now, why='<причина>'):
@@ -126,7 +127,7 @@ def marker(path, now, why='<причина>'):
         except Exception: day = ''
         old = f" (замір {kyiv(t)})" if now - t > 600 else ''
         rows.append(f"- {plate(round(f5 * 100))} " + text(f"5 год · скид {kyiv(r5)}", f5 >= 0.75) + old)
-        rows.append(f"- {plate(round(w7 * 100))} " + text(f"тиждень · скид {day}{kyiv(r7)}", w7 >= 0.75) + old)
+        rows.append(f"- `{'?':>15}` тиждень — зміряй" if now >= r7 > 0 else f"- {plate(round(w7 * 100))} " + text(f"тиждень · скид {day}{kyiv(r7)}", w7 >= 0.75) + old)
     else: rows.append(f"- `{'?':>15}` ліміти — зміряй")
     cc = cache(n, now)
     if cc: rows.append(f"- `{('до ' + cc.split('теплий до ≈', 1)[1].split(' ')[0]) if 'теплий до' in cc else 'холодний':>15}` кеш" + ('' if 'теплий до' in cc else ' — перший запит перепише контекст'))
@@ -162,6 +163,7 @@ def limit_warn(n, now):
     rs = rates(n['path']) if n.get('path') and os.path.exists(n['path']) else []
     if rs and now - rs[-1][0] <= STALE_S and not (now >= rs[-1][2] > 0):
         t, f5, r5, w7, r7 = rs[-1]; d = lambda x: f'{x:.2f}'.replace('.', ',')
+        if now >= r7 > 0: w7 = 0   # HOOK-8 c7: тиждень уже скинувся — старе число не поріг і не друкується
         if f5 >= LIM5 or w7 >= LIM7:
             out.append(f"⚠ ліміт {kyiv(t)}: 5 год {d(f5)} · тиждень {d(w7)} ≥ порога ({d(LIM5)} / {d(LIM7)}) — новий крок не починати: ревізія зараз → коміт → push "
                        f"(CLAUDE_CODE.md «Вікно ліміту»; вночі — NIGHT_SHIFT.md §3: далі send_later на скид {kyiv(r5)})")
@@ -182,7 +184,7 @@ def verdict(n, now, event):
     if event == 'UserPromptSubmit' and gap > ttl and ctx >= SOFT:
         return f"⚠ кеш холодний (пауза {gap / 60:.0f} хв > {ttl // 60}) · контекст {k(ctx)} — перший запит перепише його весь. Ревізію зроблено → нова сесія зі стартового; ні → ревізія однаково (Konst 24.11) → рядок «ревізію зроблено»; /compact — рішення Konst {tail}"
     lw = limit_warn(n, now)
-    if lw and ctx < n['r']: return lw
+    if lw and ctx < n['r']: return lw + cap(n)   # HOOK-8 c8: ліміт не ховає вимогу переїзду за числом стиснень
     if ctx >= n['r']:
         return f"⚠ контекст {k(ctx)} ≥ порога ревізії — зараз: ревізія (усе в коміти, самері §0) → працюй далі: стиснення — автоматичне, /compact не проси (Konst 21.11); вночі — за NIGHT_SHIFT §3 {tail}" + cap(n)
     if event == 'UserPromptSubmit' and ctx >= n['soft']:
@@ -411,6 +413,13 @@ def selftest():
     case('маркер: замір лімітів старший за 10 хв → час заміру поруч', '(замір ' in marker(tr('mk4', [a(207_000), le((900, 0.44, R5, 0.52))]), T0))
     case('маркер: замір лімітів старший за 60 хв → «ліміти — зміряй», старих цифр нема', 'ліміти — зміряй' in (o := marker(tr('mk2', [a(207_000), le((4000, 0.44, R5, 0.52))]), T0)) and '44%' not in o)
     case('маркер: ліміт ≥ 75 % (поріг API) → пояснення жирним', '**5 год · скид ' in marker(tr('mk3', [a(207_000), le((60, 0.85, R5, 0.52))]), T0))
+    # HOOK-8 c7 · c8: тиждень уже скинувся — не чинне число; попередження про ліміт не ховає вимогу переїзду
+    def lw7(ago, f5, w7, r7): r = le((ago, f5, R5, w7)); b = r['message']['content'][0]['content'][0]; b['text'] = b['text'].replace(f'"resetsAt": {T0 + 9 * 86400}', f'"resetsAt": {r7}'); return r
+    p7 = tr('c7', [a(120_000), lw7(60, 0.3, 0.99, T0 - 30)])
+    case('HOOK-8 c7: тижневе вікно вже скинулось — у маркері, рядку лімітів і порозі старого числа нема',
+         '99%' not in marker(p7, T0) and 'тиждень — зміряй' in marker(p7, T0) and '0,99' not in lim(p7, T0) and limit_warn(numbers(p7), T0) == '')
+    o = v(tr('c8', [B, B, B, a(120_000), le((60, 0.86, R5, 0.3))])) or ''
+    case('HOOK-8 c8: ліміт 0,86 і 3 стиснення → обидва: «⚠ ліміт» і переїзд', o.startswith('⚠ ліміт') and '⚠ стиснень 3' in o)
     # S154: повторна ревізія на порозі — лише ✗ і нове + печатка; перша — повна
     class _F:
         CHECKLIST = 'ЧЕК'; n = 0

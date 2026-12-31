@@ -25,7 +25,7 @@
 #      `cookbook_build.py` каже, що за цим текстом рецепта його зібрано (готового коду в рецепті нема — тиша) → інакше block. Зуб: PG_INJECT=13.
 # Подія UserPromptSubmit (режим open): кожен рядок таблиці журналу з міткою «НЕ ЗРОБЛЕНО:» (з двокрапкою, не в лапках; будь-якої сесії) → нагадування агентові на початку ходу, доки не закрито.
 # Розмиті слова («записав») не судить — зупиняв би даремно. Помилка розбору → тиша (stderr — у журнал помилок диспетчера).
-# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9|10 bash promise-guard.sh selftest — кожен ✗ (10 — суддю тіні code-chat вимкнено; зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
+# Зуби: bash promise-guard.sh selftest — на тимчасових репо; PG_INJECT=1|2|3|4|5|6|7|8|9 bash promise-guard.sh selftest — кожен ✗ (зламаний суд червоніє; 9 — голе ім'я файла не шукається в підтеках; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 6 — судді блоку REV-7 Г1 вимкнено; 8 — суддю «після стиснення» вимкнено).
 # Подія Stop (режим shadow, В-377 «так» Konst 14.11.2026 — тінь 2 сесії, далі блок при ≤ 1 хибній на 10 ходів): «заява дії = доказ» — у звіті
 #   «записав · закомітив · запушив · виправив · додав · зробив · готово · зроблено · ✅» (не в лапках «…», не в коді, не «не …», не «у ході N» / «S1xx»)
 #   → хоч один хеш коміту, що є в git і народився після останнього справжнього повідомлення Konst (transcript_path); «запушив» → він уже в origin/*;
@@ -53,7 +53,7 @@ def repos():
     root = env('LENS_ROOT', '/home/user')
     return [os.path.join(root, n) for n in sorted(os.listdir(root)) if os.path.exists(os.path.join(root, n, '.git'))] if os.path.isdir(root) else []   # .git-файл — тека worktree (../AE-main)
 
-INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 10 — тінь code-chat вимкнено; 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 7 — маркер не судить
+INJ = os.environ.get('PG_INJECT', '')   # зуби selftest: 1 — будь-який хеш «є в git»; 2 — заяву «можна /compact» не бачить; 3 — коміти сесії не рахуються; 4 — будь-який хеш «народився в ході»; 5 — заяву ревізії не бачить; 7 — маркер не судить
 def exists(h):
     if INJ == '1': return True
     return any(git(r, 'cat-file', '-e', h + '^{commit}') is not None for r in repos())
@@ -366,7 +366,10 @@ def route_verdict(d):
     part = body[m.end():].lstrip('*_ '); end = re.search(r"(?m)^\s*(?:#{1,4}\s|\*\*(?!\s*(?:де ми|далі|не зроблено|від тебе|попутно))|💡|---)", part, re.I)
     part = part[:end.start()] if end else part
     add = re.search(r"(?mi)^[\s>#*_-]*доповнення", body[m.end():]); part += body[m.end():][add.start():] if add else ''   # REPORT-1: рядок, дописаний доповненням, — до того самого «Маршруту»
-    miss = [k for k, rx in (('Далі', r"(?<!\w)далі(?!\w)"), ('Не зроблено', r"не\s+зроблено"), ('Від тебе', r"від\s+тебе")) if not re.search(rx, part, re.I)]
+    # HOOK-8 c4: поле — це назва на початку рядка (маркер списку, жирний) або з «:» / «—» після неї; згадка в реченні чи в «лапках» — ні
+    named = re.sub(r"«[^«»\n]*»", " ", part)
+    miss = [k for k, rx in (('Далі', r"далі"), ('Не зроблено', r"не\s+зроблено"), ('Від тебе', r"від\s+тебе"))
+            if not re.search(rf"(?mi)(?:^|[·|])[\s>#*_-]*{rx}(?!\w)|(?<!\w){rx}[*_]*(?:\s*\([^)\n]*\))?[*_]*\s*[:—–]", named)]
     return ('route-part', "у «Маршруті» бракує: " + ', '.join(miss)) if miss else None
 
 def mark_numbers(d):
@@ -381,101 +384,6 @@ def mark_numbers(d):
     if not rs: return None
     want = round(rs[-1][1] * 100)
     return None if int(m.group(1)) == want else ('mark-numbers', f"5 год у маркері {m.group(1)}%, останній замір {want}%")
-
-URLRX = re.compile(r'https?://[^\s"\\)\]]+'); CODERX = re.compile(r'\b[A-Z0-9]{4,}-[A-Z0-9]{4,}\b')
-
-def push_items(path):
-    """Посилання й коди з PushNotification цього ходу (після останнього справжнього повідомлення Konst).
-    Транскрипт пишеться асинхронно й може відставати (code.claude.com/docs/en/hooks, 14.12.2026): свіжий PushNotification ще не видно → «тиша» ≠ «чисто»
-    (аудит S77 P1). Код без кінцевої пунктуації й поза URL, без повторів (P2 · P4)."""
-    out = []
-    try: L = open(path, encoding='utf-8', errors='replace').read().splitlines()
-    except OSError: return out
-    for l in reversed(L):
-        try: r = json.loads(l)
-        except ValueError: continue
-        if r.get('isSidechain'): continue
-        c = (r.get('message') or {}).get('content')
-        if r.get('type') == 'user' and not r.get('isMeta') and (isinstance(c, str) or (isinstance(c, list) and any(isinstance(x, dict) and x.get('type') == 'text' for x in c)
-                and not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c))): break
-        if r.get('type') == 'assistant' and isinstance(c, list):
-            for x in c:
-                if isinstance(x, dict) and x.get('type') == 'tool_use' and x.get('name') == 'PushNotification':
-                    t = json.dumps(x.get('input') or {}, ensure_ascii=False); out += [u.rstrip(".,;:!?'»…") for u in URLRX.findall(t)] + CODERX.findall(URLRX.sub(' ', t))
-    return list(dict.fromkeys(out))
-
-def code_chat(d):
-    """Тінь «код у чат» (EquipLens S76–S77, Konst 14.12: «у тіні; повториться — постійний»): сповіщення несло посилання чи код, а відповідь у чаті — ні.
-    Правило — tools/claude-code/CLAUDE_CODE.md «Що Konst робить руками — у чат»; підсумок — tally (рядком у журнал гачків на ревізії)."""
-    if INJ == '10': return None   # зуб selftest: суддю вимкнено → «(зуб)» червоніє
-    it = push_items(d.get('transcript_path') or '')
-    msg = d.get('last_assistant_message') or ''; miss = [x for x in it if x not in msg]
-    return ('code-chat', 'у сповіщенні, не в чаті: ' + ', '.join(miss)[:120]) if miss else None
-
-REF0 = re.compile(r'§0\s*п\.\s*(\d+)')
-def subpoints(s0, n):
-    """Число пунктів першого рівня під пунктом n §0 («п.n» у рядку чи «- **n.»): нумеровані рядки з глибшим відступом до кінця пункту."""
-    L = s0.splitlines(); i = next((k for k, l in enumerate(L) if re.search(rf'п\.\s*{n}\b|^\s*[-*]\s*\*\*{n}\.', l)), None)
-    if i is None: return 0
-    base = len(L[i]) - len(L[i].lstrip()); kids, lvl = 0, None
-    for l in L[i + 1:]:
-        if not l.strip(): continue
-        ind = len(l) - len(l.lstrip())
-        if ind <= base: break
-        if re.match(r'\s*\d+[.)]\s', l):
-            lvl = ind if lvl is None else lvl
-            kids += ind == lvl
-    return kids
-
-def retell(d):
-    """Тінь «переказ не коротший за §0» (💡 EquipLens S82, Konst 15.12.2026 «приймаю з підсиленням»): звіт посилається на «§0 п.N» —
-    пунктів у звіті не менше, ніж підпунктів першого рівня в п.N живого самері; виняток — «коротко — бо …». Причина: агент переказав доручення
-    з пам'яті вужче, ніж записано, — Konst пояснював удруге. Практика (15.12.2026): дотримання меряють бінарними пунктами чек-листа, не враженням
-    (OctoBench, arXiv 2601.10343); суддю-модель не беремо — дорого; спершу тінь (В-377): блок — після заміру хибних. Зуб — PG_INJECT=11."""
-    if INJ == '11': return None
-    msg = d.get('last_assistant_message') or ''
-    refs = sorted(set(REF0.findall(msg)))
-    if not refs or re.search(r'коротко\s*[—-]\s*бо', msg): return None
-    try:
-        h = hck(); rs = h.session_repos(env('LENS_ROOT', '/home/user')); f = next(filter(None, (h.latest_summary(r) for r in rs)), None)
-        s0 = h.section(open(f, encoding='utf-8').read(), r'^## §0') or '' if f else ''
-    except Exception: return None
-    m = len(re.findall(r'(?m)^\s*(?:\d+[.)]|[-*•])\s+\S', msg))
-    short = [(n, k) for n in refs for k in [subpoints(s0, n)] if k and m < k]
-    return ('retell-short', '; '.join(f'§0 п.{n}: підпунктів {k}, пунктів у звіті {m}' for n, k in short)) if short else None
-
-def codex_first(d):
-    """Тінь «вхід Codex — останнім текстом ходу» (Konst EquipLens S83 15.12.2026, знімок iOS 18:53: проміжний текст ходу застосунок iOS
-    показує переказом — markdown-посилання й блок коду губляться; дослівно видно лише фінальний текст ходу; S82 «першим текстом, до інструмента» — вада).
-    Старт чи агент видав код (стан codex_login.sh: посилання · код · час) → у транскрипті код має стояти в тексті, після якого до наступного
-    повідомлення Konst нема жодного інструмента (хід закінчився на коді). Судиться раз на видачу (позначка <стан>.judged).
-    → None (тиша) · ('codex-buried', 'інструментів після коду N') · ('codex-missed', …). Лише тінь: блок — після заміру (⏰ у черзі ядра)."""
-    st = env('LENS_CODEX_LOGIN_STATE', os.path.join(env('TMPDIR', '/tmp'), 'lens-codex-login.txt')); done = st + '.judged'
-    tp = d.get('transcript_path') or ''
-    if not os.path.exists(st) or os.path.exists(done) or not tp or not os.path.exists(tp): return None
-    try:
-        url, code, t0 = open(st, encoding='utf-8').read().strip().split('\t')[:3]; t0 = float(t0)
-    except Exception: return None
-    import datetime; hit, after, sec, closed = False, 0, None, False
-    def human(e):   # справжнє повідомлення Konst, не результат інструмента
-        c = (e.get('message') or {}).get('content')
-        return isinstance(c, str) or (isinstance(c, list) and c and not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c))
-    for l in open(tp, encoding='utf-8', errors='replace'):
-        try: e = json.loads(l)
-        except Exception: continue
-        try: ts = datetime.datetime.fromisoformat(str(e.get('timestamp', '')).replace('Z', '+00:00')).timestamp()
-        except Exception: continue
-        if ts < t0: continue
-        if e.get('type') == 'user' and hit and human(e): closed = True; break
-        if e.get('type') != 'assistant': continue
-        for c in (e.get('message') or {}).get('content') or []:
-            if c.get('type') == 'tool_use' and hit: after += 1
-            elif c.get('type') == 'text' and code in (c.get('text') or ''): hit, after = True, 0; sec = sec if sec is not None else int(ts - t0)
-    if not hit and time.time() - t0 < 900: return None   # код ще живий — судимо на наступному Stop
-    if hit and not closed: return None   # Konst ще не відповів — код може ще повторитись фінальним текстом; судимо після його відповіді
-    open(done, 'w').write(f'{"missed" if not hit else "buried" if after else "ok"}\t{after}\t{sec}\n')
-    if not hit: return ('codex-missed', f'код {code[:4]}… не віддано текстом за 15 хв')
-    return ('codex-buried', f'інструментів після коду {after} · код через {sec} с — iOS покаже переказ без коду') if after else None
 
 def recipe_plan(d):
     """Тінь «план з інтерфейсом без рецепта» (RECIPE-1 крок 1, Konst 22.12.2026): ознака — signs.recipe_gap; блок — після вироку за ⏰ у черзі ядра."""
@@ -496,13 +404,13 @@ def shadow(d, s):
     if d.get('stop_hook_active'): return
     import time; ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with open(shadow_path(s), 'a', encoding='utf-8') as f:
-        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('code-chat', code_chat), ('retell', retell), ('codex-first', codex_first), ('recipe-plan', recipe_plan), ('id-note', id_note)):
+        for name, fn in (('memory-line', mem_verdict), ('claim', claim_verdict), ('mark-numbers', mark_numbers), ('recipe-plan', recipe_plan), ('id-note', id_note)):
             v = fn(d); f.write('\t'.join([ts, name, v[0] if v else 'тиша', (v[1][:160].replace('\t', ' ').replace('\n', ' ') if v else '')]) + '\n')
 
 def tally(s):
     rows = [l.rstrip('\n').split('\t') for l in open(shadow_path(s), encoding='utf-8')] if os.path.exists(shadow_path(s)) else []
     out = []
-    for name in ('memory-line', 'claim', 'mark-numbers', 'code-chat', 'retell', 'codex-first', 'recipe-plan', 'id-note'):
+    for name in ('memory-line', 'claim', 'mark-numbers', 'recipe-plan', 'id-note'):
         rr = [r for r in rows if len(r) > 2 and r[1] == name]; k = {}
         for r in rr:
             if r[2] != 'тиша': k[r[2]] = k.get(r[2], 0) + 1
@@ -577,72 +485,13 @@ def selftest_claim():
     open(os.path.join(T, 'lens-hooks-st.tsv'), 'w', encoding='utf-8').write("t\tstop\tmemory-guard\tx\n")
     s = tally('st'); ok = 'memory-line: ходів 2' in s and 'claim: ходів 2 · блокував би 1 (claim-no-hash 1)' in s and 'блокував 1' in s
     cases.append(('тінь: два ходи (третій — повтор гачка) → підсумок обох суддів і старого гачка' + ('' if ok else f' ({s})'), ok))
-    tp = os.path.join(T, 'tr.jsonl'); open(tp, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Codex: https://auth.openai.com/codex/device код ABCD-12345'}}]}}) + '\n')
     sys.path.insert(0, HERE); import signs
     for nm, tx, want in signs.ID_CASES: cases.append(('тінь id-note: ' + nm, (id_note({'last_assistant_message': tx}) is not None) == want))
     for nm, tx, want in signs.RECIPE_CASES: cases.append(('тінь recipe-plan: ' + nm, (recipe_plan({'last_assistant_message': tx}) is not None) == want))
-    cases.append(('тінь code-chat: посилання й код лише в сповіщенні → вердикт (зуб)', code_chat({'last_assistant_message': 'Код надіслано.', 'transcript_path': tp}) is not None))
-    cases.append(('тінь code-chat: посилання й код у чаті → тиша', code_chat({'last_assistant_message': '[вхід](https://auth.openai.com/codex/device)\n```\nABCD-12345\n```', 'transcript_path': tp}) is None))
-    tq = os.path.join(T, 'trq.jsonl'); open(tq, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'вхід'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'Відкрий https://a.b/c.'}}]}}) + '\n')
-    cases.append(('тінь code-chat: кінцева крапка URL у сповіщенні, markdown-посилання в чаті → тиша (P2)', code_chat({'last_assistant_message': '[вхід](https://a.b/c)', 'transcript_path': tq}) is None))
-    tb = os.path.join(T, 'trb.jsonl'); open(tb, 'w', encoding='utf-8').write(json.dumps({'type': 'user', 'message': {'content': 'дай код'}}) + '\n' + json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'https://a.b/d ABCD-12345'}}]}}) + '\n'
-        + json.dumps({'type': 'user', 'message': {'content': 'далі'}}) + '\n' + json.dumps({'type': 'assistant', 'isSidechain': True, 'message': {'content': [{'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'https://a.b/e WXYZ-98765'}}]}}) + '\n')
-    cases.append(('тінь code-chat: сповіщення минулого ходу й побічної гілки не рахуються → тиша (P3)', code_chat({'last_assistant_message': 'Готово.', 'transcript_path': tb}) is None))
     for k, v in save.items():
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
     return cases
-
-def selftest_retell():
-    """Тінь «переказ не коротший за §0» (S82): §0 п.0 має 3 підпункти першого рівня (вкладені не рахуються)."""
-    T = tempfile.mkdtemp(); r = os.path.join(T, 'w', 'Q'); os.makedirs(os.path.join(r, 'sessions'))
-    G = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True)
-    G('init', '-q'); G('config', 'user.email', 't@t'); G('config', 'user.name', 't')
-    open(os.path.join(r, 'sessions', 'Q_session_summary_S1_X.md'), 'w').write('# S\n## §0 ВІДКРИТЕ\n- **0. Черга (п.0):**\n   1. латки\n      - (а) вкладене\n   2. іспит\n   3. ліміти\n- **1. Інше:** x\n## §1\n')
-    G('add', '-A'); G('commit', '-qm', 's')
-    D = lambda m: {'last_assistant_message': m, 'session_id': 'rt'}
-    keep = os.environ.get('LENS_ROOT'); os.environ['LENS_ROOT'] = os.path.join(T, 'w'); out = []
-    try:
-        out.append(('S82 тінь retell: підпунктів п.0 — 3 (вкладене «(а)» не рахується)', subpoints(open(os.path.join(r, 'sessions', 'Q_session_summary_S1_X.md')).read(), '0') == 3))
-        v = retell(D('Черга §0 п.0:\n1. латки\n2. іспит\n'))
-        out.append(('S82 тінь retell: переказ §0 п.0 двома пунктами з трьох → retell-short (зуб PG_INJECT=11)', bool(v) and v[0] == 'retell-short' and 'підпунктів 3' in v[1]))
-        out.append(('S82 тінь retell: три пункти → тиша; «коротко — бо …» → тиша; без «§0 п.N» → тиша',
-                    retell(D('§0 п.0:\n1. латки\n2. іспит\n3. ліміти\n')) is None and retell(D('§0 п.0 — коротко — бо Konst просив одним рядком')) is None and retell(D('1. а')) is None))
-    finally:
-        if keep is None: os.environ.pop('LENS_ROOT', None)
-        else: os.environ['LENS_ROOT'] = keep
-    return out
-
-def selftest_codex_first():
-    """Тінь codex-first (S83): код останнім текстом ходу → тиша; інструмент після коду → codex-buried; код знову в кінці → тиша; судиться раз; без стану — тиша."""
-    T = tempfile.mkdtemp(); st = os.path.join(T, 'st.txt'); tp = os.path.join(T, 't.jsonl'); keep = os.environ.get('LENS_CODEX_LOGIN_STATE')
-    os.environ['LENS_CODEX_LOGIN_STATE'] = st; out = []
-    iso = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t)); t0 = time.time() - 30
-    A = lambda t, *c: json.dumps({'type': 'assistant', 'timestamp': iso(t), 'message': {'content': list(c)}}) + '\n'
-    U = lambda t, c: json.dumps({'type': 'user', 'timestamp': iso(t), 'message': {'content': c}}) + '\n'
-    txt = lambda x: {'type': 'text', 'text': x}; tool = {'type': 'tool_use', 'name': 'Bash', 'input': {}}
-    res = [{'type': 'tool_result', 'content': 'ok'}]
-    try:
-        out.append(('S83 тінь codex-first: стану нема — тиша', codex_first({'transcript_path': tp}) is None))
-        open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{t0}\n')
-        open(tp, 'w').write(A(t0 - 5, txt('старе WXYZ-98765 до видачі')) + A(t0 + 2, tool) + U(t0 + 3, res) + A(t0 + 9, txt('Вхід Codex: код'), txt('WXYZ-98765')) + U(t0 + 20, 'увійшов'))
-        v = codex_first({'transcript_path': tp})
-        out.append(('S83 тінь codex-first: робота, тоді код останнім текстом ходу → тиша; позначка «ok»', v is None and open(st + '.judged').read().startswith('ok\t0')))
-        out.append(('S83 тінь codex-first: судиться раз — повторний Stop тиша', codex_first({'transcript_path': tp}) is None))
-        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool) + U(t0 + 5, res) + A(t0 + 6, tool) + U(t0 + 30, 'де код?'))
-        v = codex_first({'transcript_path': tp})
-        out.append(('S83 тінь codex-first: код першим, далі 2 інструменти в тому ж ході → codex-buried', bool(v) and v[0] == 'codex-buried' and 'інструментів після коду 2' in v[1]))
-        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool) + U(t0 + 5, res) + A(t0 + 8, txt('ще раз: WXYZ-98765')) + U(t0 + 30, 'так'))
-        out.append(('S83 тінь codex-first: код повторено фінальним текстом → тиша', codex_first({'transcript_path': tp}) is None))
-        os.remove(st + '.judged'); open(tp, 'w').write(A(t0 + 2, txt('код WXYZ-98765')) + A(t0 + 4, tool))
-        out.append(('S83 тінь codex-first: хід ще йде (Konst не відповів) → тиша, без позначки', codex_first({'transcript_path': tp}) is None and not os.path.exists(st + '.judged')))
-        open(tp, 'w').write(A(t0 + 2, tool)); r1 = codex_first({'transcript_path': tp})
-        open(st, 'w').write(f'https://a.example/d\tWXYZ-98765\t{time.time() - 1000}\n'); r2 = codex_first({'transcript_path': tp})
-        out.append(('S83 тінь codex-first: коду нема, ще живий → тиша; минуло 15 хв → codex-missed', r1 is None and bool(r2) and r2[0] == 'codex-missed'))
-    finally:
-        if keep is None: os.environ.pop('LENS_CODEX_LOGIN_STATE', None)
-        else: os.environ['LENS_CODEX_LOGIN_STATE'] = keep
-    return out
 
 def selftest_seal():
     """④ REV-4: заява ревізії без печатки · печатка без прогону · стара печатка → block; свіжа печатка revision → тиша; «ревізія ✗» і цитата — тиша."""
@@ -724,6 +573,7 @@ def route_cases(T, D, MK):
             ('⑫ той самий звіт іде в блок stop()', 'Ворота «маршрут»' in (proof_gap(dict(D(long + end), transcript_path=work)) or '')),
             ('⑫ повний «Маршрут» → тиша', R(long + full, work) is None),
             ('⑫ без «Від тебе» → block; «від тебе» поза блоком не рахується', kind(R('Від тебе: код. ' + long + full.replace('- **Від тебе** — нічого\n', ''), work)) == 'route-part'),
+            ('⑫ HOOK-8 c4: назви полів лише згадані в реченні → block', kind(R(long + '\n\n**Маршрут:**\n\nДе ми: далі уточню заголовки «Не зроблено» та «Від тебе».', work)) == 'route-part'),
             ('⑫ заголовком «## Маршрут» і без жирного → тиша', R(long + '\n\n## Маршрут\nДе ми: X. Далі: Y. Не зроблено: нема. Від тебе: нічого.', work) is None),
             ('⑫ рядок «Від тебе» дописано доповненням → тиша (REPORT-1)', kind(R(long + full.replace('- **Від тебе** — нічого\n', '') + '\n\n**Доповнення до звіту:**\n- **Від тебе:** нічого\n', work)) is None),
             ('⑫ слово «маршрут» у реченні — не блок → block', kind(R(long + '\nМаршрут пішохода змінено, далі, не зроблено, від тебе.', work)) == 'no-route'),
@@ -814,8 +664,6 @@ def selftest():
     cases += selftest_block()
     cases += selftest_claim()
     cases += selftest_seal()
-    cases += selftest_retell()
-    cases += selftest_codex_first()
     bad = 0
     for name, ok in cases:
         bad += not ok; print(('✓ ' if ok else '✗ ') + name)

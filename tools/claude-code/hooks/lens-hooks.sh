@@ -19,6 +19,55 @@ mrg() {   # AE S141: два виводи гачків (JSON hookSpecificOutput) 
   python3 -c 'import json,sys
 x=json.loads(sys.argv[1]); y=json.loads(sys.argv[2]); h=x.setdefault("hookSpecificOutput",{}); h["additionalContext"]=(h.get("additionalContext","")+"\n\n"+y["hookSpecificOutput"]["additionalContext"]).strip(); print(json.dumps(x,ensure_ascii=False))' "$1" "$2" 2>/dev/null || printf '%s' "$1"
 }
+# HOOK-8 (31.12.2026): збій гачка — не тиша. Усе, що нижче, — спільне для всіх подій.
+#   broken — коли прогін приладу вважати збоєм: тайм-аут · вбитий · ненульовий вихід без жодного пояснювального рядка.
+#   note — видимий рядок, який забере найближчий вивід із контекстом (finish); crash — те саме раз на сесію + рядок «HookError» у журнал помилок (handoff_check → ✗).
+#   left — скільки секунд дати кроку старту: спільний строк LENS_START_BUDGET (540 з 600 с стелі SessionStart) — понад нього Claude Code викидає весь вивід, і з профілем.
+broken() { [ "$1" = 124 ] || [ "$1" -ge 126 ] || { [ "$1" != 0 ] && [ -z "$2" ]; }; }
+notes() { printf '%s' "${LENS_MARK_DIR:-/tmp}/lens-hook-notes-${sid:-nosession}"; }
+note() { printf '%s\n' "$1" >> "$(notes)"; }
+crash() {   # $1 — гачок, $2 — код виходу
+  printf 'HookError: гачок %s впав (exit %s)\n' "$1" "$2" >> "${E:-/dev/null}"
+  local m="${LENS_MARK_DIR:-/tmp}/lens-hook-crashed-${sid:-nosession}-$1"; [ -e "$m" ] && return 0; : > "$m"
+  note "⚠ гачок $1 впав (exit $2) — його перевірка не відпрацювала; деталі: ${E:-журнал помилок}. Виправ гачок і додай тест"
+}
+sub() {   # $1 — ім'я гачка, решта — команда; stdin — JSON події ($in). Ненульовий вихід → crash, не-JSON уламок впалого гачка — геть
+  local name="$1" o rc; shift
+  o="$(printf '%s' "$in" | "$@" 2>>"$E")"; rc=$?
+  if [ "$rc" != 0 ]; then crash "$name" "$rc"; case "$o" in '{'*) ;; *) o="";; esac; fi
+  printf '%s' "$o"
+}
+left() { local r=$(( ${LENS_START_BUDGET:-540} - SECONDS )); [ "$r" -gt "$1" ] && r="$1"; [ "$r" -gt 0 ] || r=0; echo "$r"; }
+check() {   # $1 — назва кроку · $2 — стеля, с · $3 — маска рядків стану (grep -E; «.» — увесь stdout) · $4 — рядок ✗ на збій · решта — команда
+  local name="$1" mask="$3" fail="$4" t ef out rc lines; t="$(left "$2")"; shift 4
+  [ "$t" -gt 0 ] || { echo "⚠ не встигли за строк старту — не ганялось: $name"; return 0; }
+  ef="$(mktemp)"; out="$(timeout -k 5 "$t" "$@" 2>"$ef" < /dev/null)"; rc=$?
+  lines="$(printf '%s\n' "$out" | grep -E "$mask"; if [ "$mask" = . ]; then grep -E '^(⚠|✗)' "$ef"; else grep -E "$mask" "$ef"; fi)"
+  [ -n "$lines" ] && printf '%s\n' "$lines"
+  if grep -q Traceback "$ef" || printf '%s' "$out" | grep -q Traceback || broken "$rc" "$(printf '%s\n' "$lines" | grep -E '⚠|✗')"; then
+    echo "$fail (exit $rc)"; cat "$ef" >> "${E:-/dev/null}"
+  fi
+  rm -f "$ef"
+}
+finish() {   # $1 — подія, $2 — вивід гачків (JSON чи порожньо): додає відкладені ⚠, тримає стелю 10 000 знаків і друкує; 0 — надруковано
+  local n; n="$(notes)"
+  if [ ! -s "$n" ] && [ "${#2}" -le 10000 ]; then [ -z "$2" ] || printf '%s\n' "$2"; return; fi
+  local o; o="$(printf '%s' "$2" | python3 -c 'import json,sys,os,time
+ev,nf,full,log=sys.argv[1:]
+raw=sys.stdin.read(); d=json.loads(raw) if raw.strip() else {}
+h=d.setdefault("hookSpecificOutput",{"hookEventName":ev})
+try: notes=open(nf,encoding="utf-8",errors="replace").read().strip()
+except OSError: notes=""
+c="\n\n".join(x for x in (notes,h.get("additionalContext","")) if x)
+if len(c)>10000:   # стеля Claude Code (code.claude.com/docs/en/hooks «JSON output»): понад неї модель бачить лише прев'"'"'ю 2 000
+    open(full,"w",encoding="utf-8").write(c); mark="\n\n⚠ СТЕЛЯ: контекст гачків %d знаків > 10 000 — обрізано; повністю: %s" % (len(c), full)
+    open(log,"a",encoding="utf-8").write("%s\t%s\tдиспетчер\t%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()), ev, mark.strip()))
+    c=c[:10000-len(mark)]+mark
+if c: h["additionalContext"]=c
+print(json.dumps(d,ensure_ascii=False))' "$1" "$n" "${LENS_MARK_DIR:-/tmp}/lens-hook-full-${sid:-nosession}.txt" "/tmp/lens-hooks-${sid:-nosession}.tsv" 2>>"${E:-/dev/null}")" \
+    && { printf '%s\n' "$o" && rm -f "$n"; return; }
+  [ -z "$2" ] || printf '%s\n' "$2"
+}
 # Хуки старту репо сесії (AE S90 18.10.2026): у сесії з кількома репо Claude Code бере налаштування лише з кореня (/home/user), і
 # <репо>/.claude/hooks/session-start.sh не запускається — інструменти гейтів (Playwright, валідатор) тихо відсутні. Диспетчер кличе їх
 # сам: кожен репо, крім свого репо сесії (його кличе Claude Code) і ядра; вивід — у журнал (SessionStart чекає JSON), змінні — через
@@ -28,7 +77,10 @@ repo_hooks() {
   for f in "$root"/*/.claude/hooks/session-start.sh; do
     [ -f "$f" ] || continue; r="${f%/.claude/hooks/session-start.sh}"
     [ "$r" = "${CLAUDE_PROJECT_DIR:-}" ] || [ "$r" = "$k" ] && continue
-    ( cd "$r" && timeout 300 bash "$f" ) < /dev/null >> "${LENS_REPO_HOOKS_LOG:-/tmp/lens-repo-hooks.log}" 2>&1 || echo "$(date +%T) ✗ $f" >> "${LENS_REPO_HOOKS_LOG:-/tmp/lens-repo-hooks.log}"
+    local log="${LENS_REPO_HOOKS_LOG:-/tmp/lens-repo-hooks.log}" t rc; t="$(left 300)"
+    [ "$t" -gt 0 ] || { note "⚠ не встигли за строк старту — не запущено хук старту: $f"; continue; }
+    ( cd "$r" && timeout -k 5 "$t" bash "$f" ) < /dev/null >> "$log" 2>&1; rc=$?
+    [ "$rc" = 0 ] || { echo "$(date +%T) ✗ $f" >> "$log"; note "✗ хук старту репо $(basename "$r") впав (exit $rc): $f — його інструментів може не бути; вивід: $log"; }
   done
 }
 if [ "$ev" = repo-hooks-test ]; then
@@ -50,8 +102,7 @@ env_all() {   # $1 — ідентифікатор сесії
   # Тест диспетчера (start-test) підставляє прилад: LENS_START_PY · LENS_START_TIMEOUT (аудит Sonnet 12.12 №13 — блок був без тесту).
   if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_START_PY:-}" ]; } && [ "${LENS_START_AUTO:-1}" != 0 ]; then
     local sf; sf="${LENS_START_PY:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/start_facts.py}"
-    bad="$(timeout "${LENS_START_TIMEOUT:-120}" python3 "$sf" start "$root" 2>&1 < /dev/null; echo "rc=$?")"   # аудит 3 №2: падіння й таймаут — ✗, не тиша
-    case "$bad" in *Traceback*|*rc=124) bad="✗ перший хід (start_facts) впав чи не вклався в 120 с — python3 <ядро>/tools/claude-code/start_facts.py start";; *) bad="$(printf '%s\n' "$bad" | grep -E '^(──|✓|⚠|✗|ⓘ)' | cut -c1-500)";; esac
+    bad="$(check start_facts "${LENS_START_TIMEOUT:-120}" '^(──|✓|⚠|✗|ⓘ)' "✗ перший хід (start_facts) впав чи не вклався в 120 с — python3 <ядро>/tools/claude-code/start_facts.py start" python3 "$sf" start "$root" | cut -c1-500)"   # аудит 3 №2: падіння й таймаут — ✗, не тиша
     [ -n "$bad" ] && printf '%s\n' "$bad" >> "$o"
   fi
   for r in "$root"/*/; do r="${r%/}"; [ -f "$r/tools/env_check.sh" ] || continue
@@ -60,25 +111,36 @@ env_all() {   # $1 — ідентифікатор сесії
     # ENV_START=1 (S82, Konst EquipLens 15.12.2026 «навіщо на старті судді?»): старт бере лише рядки стану (⚠ / ✗) — браузерні судді судять
     #   зміну коду й біжать перед комітом; на старті вони не вкладались у 180 с (повний прогін ≈ 12 хв) і гинули на півдорозі. Продукт без
     #   підтримки змінну ігнорує.
-    local alarm='^[[:space:]]*(⚠|✗)|✗ ?[1-9]|ПОРА|треба pull|розібратись' gs jr jc
+    local alarm='^[[:space:]]*(⚠|✗)|✗ ?[1-9]|ПОРА|треба pull|розібратись' gs jr jc jrc t
     gs="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/gate_stamp.py"
     # ENVBG-1 крок 3 (Sol-Е №4): env_check без режиму старту (ядро) диспетчер ганяв двічі — тут синхронно і фоном повний. Тепер такий — один
     #   прогін через чергу gate_stamp.job: чекаємо до 170 с (як була стеля 180), не вклався — ⓘ і доробляє фоном, ревізія візьме код.
     if ! grep -q ENV_START "$r/tools/env_check.sh" && git -C "$r" rev-parse --git-dir >/dev/null 2>&1 && [ "${LENS_INJECT:-}" != envjob ]; then
-      jr="$(timeout 175 python3 "$gs" job "$r" 170 2>/dev/null < /dev/null)"
+      t="$(left 175)"
+      [ "$t" -gt 0 ] || { printf '⚠ не встигли за строк старту — не ганялось: env_check %s\n' "$(basename "$r")" >> "$o"; continue; }
+      jr="$(timeout -k 5 "$t" python3 "$gs" job "$r" "$(( t > 170 ? 170 : (t > 5 ? t - 5 : 0) ))" 2>>"${E:-/dev/null}" < /dev/null)"; jrc=$?
       case "$jr" in
         "stamp 0 "*) bad="";;
         stamp*) bad="✗ env_check — печатка цього дерева червона (${jr#stamp }) — bash tools/env_check.sh";;
         done*) bad="$(grep -E "$alarm" "$(git -C "$r" rev-parse --absolute-git-dir)/lens-env-job.log" 2>/dev/null | cut -c1-400)"
-               jc="$(printf '%s' "$jr" | cut -d' ' -f2)"; [ -z "$bad" ] && [ "$jc" != 0 ] && bad="✗ env_check — exit $jc (лог .git/lens-env-job.log)";;
-        *) bad="ⓘ env_check іде фоном (черга; за 170 с не вклався) — рядки ⚠ / ✗ візьме ревізія";;
+               jc="$(printf '%s' "$jr" | cut -d' ' -f2)"; broken "$jc" "$bad" && bad="${bad:+$bad
+}✗ env_check — exit $jc (лог .git/lens-env-job.log)";;
+        running*|started*) bad="ⓘ env_check іде фоном (черга; за 170 с не вклався) — рядки ⚠ / ✗ візьме ревізія";;
+        busy*) bad="ⓘ env_check: біжить прогін іншого дерева, це — не поставлено; рядки ⚠ / ✗ візьме ревізія";;
+        *) bad="✗ env_check — gate_stamp не відповів (exit $jrc) — bash tools/env_check.sh";;
       esac
       names="$names $(basename "$r")"; [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
       continue
     fi
-    out="$( (cd "$r" && ENV_START=1 timeout 180 bash tools/env_check.sh 2>&1) < /dev/null)"; jc=$?
+    t="$(left 180)"
+    [ "$t" -gt 0 ] || { printf '⚠ не встигли за строк старту — не ганялось: env_check %s\n' "$(basename "$r")" >> "$o"; continue; }
+    out="$( (cd "$r" && ENV_START=1 timeout -k 5 "$t" bash tools/env_check.sh 2>&1) < /dev/null)"; jc=$?
     bad="$(printf '%s\n' "$out" | grep -E "$alarm" | cut -c1-400)"
-    [ -z "$bad" ] && [ "$jc" != 0 ] && bad="✗ env_check — exit $jc, без жодного рядка ⚠ / ✗: прогін обірвався — запусти руками"   # аудит Sol 29.12.2026: збій виглядав як «чисто»
+    if broken "$jc" "$bad"; then   # аудит Sol 29.12.2026 · HOOK-8 а4: обірваний прогін не виглядає як повний, і коли перший ⚠ уже надрукований
+      if [ -z "$bad" ]; then bad="✗ env_check — exit $jc, без жодного рядка ⚠ / ✗: прогін обірвався — запусти руками"
+      else bad="$bad
+✗ env_check — exit $jc: прогін обірвався, перелік неповний — запусти руками"; fi
+    fi
     names="$names $(basename "$r")"
     # S83 (💡 агента, Konst «виріши сам, не послабивши»): повний env_check — фоном одразу після старту (свій сеанс), щоб печатка на дерево
     #   була до першого коміту: перший коміт S83 чекав 2 × ≈ 20 хв. Не слабше: печатка — на дерево; змінилось не лише .md — коміт ганяє повний сам.
@@ -90,7 +152,7 @@ env_all() {   # $1 — ідентифікатор сесії
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
   # Звірка з ядром — і для продуктів, чий env_check її не кличе (EquipLens S89, Konst 22.12.2026: «щоб про них дізнались і інші продукти»)
-  bad="$(timeout 20 python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/core_sync.py" start "$root" 2>/dev/null < /dev/null | cut -c1-400)"
+  bad="$(check core_sync 20 . "✗ звірка з ядром (core_sync) впала чи не вклалась в 20 с — python3 <ядро>/tools/claude-code/core_sync.py start" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/core_sync.py" start "$root" | cut -c1-400)"
   [ -n "$bad" ] && printf '── звірка з ядром ──\n%s\n' "$bad" >> "$o"
   # Друга думка й звіти моделей (XMODEL-1, Konst S74 12.12.2026: «щоб інший продукт при старті сам звірив, чого бракує, і довстановив»):
   # xreview.py setup — Codex найновіший у хмарі, вхід, модель (⚠ → у перше повідомлення); review_store.py check — reviews/ кожного репо.
@@ -98,18 +160,16 @@ env_all() {   # $1 — ідентифікатор сесії
   # Traceback чи вбивство таймаутом — рядок ✗, не тиша (аудит Sonnet 12.12 №1 · №10).
   if { [ -z "${LENS_REPOS_ROOT:-}" ] || [ -n "${LENS_XREVIEW_PY:-}" ]; } && [ "${LENS_XMODEL_AUTO:-1}" != 0 ]; then   # тест — LENS_XREVIEW_PY (№13)
     local k; k="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-    bad="$(timeout "${LENS_XREVIEW_TIMEOUT:-150}" python3 "${LENS_XREVIEW_PY:-$k/tools/claude-code/xreview.py}" setup 2>&1 < /dev/null; echo "rc=$?")"
-    case "$bad" in *Traceback*|*rc=124) bad="✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗|^ⓘ|^друга думка:' | sed 's/^друга думка:/ⓘ Sol доступний (кожен продукт, Konst 14.12 S79):/' | cut -c1-300)";; esac
+    bad="$(check "xreview setup" "${LENS_XREVIEW_TIMEOUT:-150}" '^⚠|^✗|^ⓘ|^друга думка:' "✗ xreview setup впав чи не вклався в 150 с — python3 <ядро>/tools/claude-code/xreview.py setup руками" python3 "${LENS_XREVIEW_PY:-$k/tools/claude-code/xreview.py}" setup | sed 's/^друга думка:/ⓘ Sol доступний (кожен продукт, Konst 14.12 S79):/' | cut -c1-300)"
     [ -n "$bad" ] && printf '── друга думка (Codex) ──\n%s\n' "$bad" >> "$o"
     for r in "$root"/*/; do r="${r%/}"; [ -d "$r/reviews" ] || continue
       [ -e "$r/.git/lens-readonly" ] && continue   # клон лише для читання — як env_check вище (аудит №8)
-      bad="$(timeout 30 python3 "$k/tools/claude-code/review_store.py" check "$r" 2>&1 < /dev/null; echo "rc=$?")"
-      case "$bad" in *Traceback*|*rc=124) bad="✗ review_store check впав — python3 <ядро>/tools/claude-code/review_store.py check $r";; *) bad="$(printf '%s\n' "$bad" | grep -E '^⚠|^✗' | cut -c1-300)";; esac
+      bad="$(check "review_store $(basename "$r")" 30 '^⚠|^✗' "✗ review_store check впав — python3 <ядро>/tools/claude-code/review_store.py check $r" python3 "$k/tools/claude-code/review_store.py" check "$r" | cut -c1-300)"
       [ -n "$bad" ] && printf '── %s · reviews ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
     done
   fi
   [ -n "$names" ] || [ -s "$o" ] || { rm -f "$o"; return 0; }   # аудит 3 №1: START-1 і xreview — і без env_check.sh
-  awk '/^── /||!s[$0]++' "$o" > "$o.t" 2>/dev/null && mv "$o.t" "$o"   # однаковий рядок двох репо (спільний Cloudflare) — один раз
+  awk '/^── |^✗ /||!s[$0]++' "$o" > "$o.t" 2>/dev/null && mv "$o.t" "$o"   # однаковий ⚠ двох репо (спільний Cloudflare) — один раз; ✗ не склеюємо (HOOK-8 а6: друге репо виглядало чистим)
   [ -s "$o" ] || printf 'env_check: ⚠ / ✗ нема (репо:%s)\n' "$names" >> "$o"
 }
 # Копія ядра поза репо сесії (/tmp/lens-governance: setup script клонує її раз, коли збирає контейнер) — fast-forward з main на кожному старті
@@ -187,17 +247,57 @@ open(sys.argv[1],"w").write(json.dumps(r[0])+"\n"); open(sys.argv[2],"w").write(
   printf "%b" "Готово.\n\nпам'ять: нового нема\n\n$mk" > "$t/ok.md"; printf "%b" "Готово.\n\n**Маршрут:** далі. Мержити?" > "$t/no.md"; printf '\300\n' > "$t/bin.md"
   o="$(rd "$t/ok.md")"; r1=$?; o2="$(rd "$t/no.md")"; r2=$?; o3="$(rd "$t/bin.md")"; r3=$?
   case "$r1$r2$r3:$o2:$o3" in 012:*«маркер»*будова:*:*"суд не відбувся"*) echo "✓ REPORT-1: report — чиста чернетка ✓, хибна → і суди, і будова, нечитна → не ✓";; *) echo "✗ REPORT-1 report: $r1 $r2 $r3 «$(printf '%s · %s · %s' "$o" "$o2" "$o3" | cut -c1-500)»"; bad=1;; esac
+  # HOOK-8 (31.12.2026): збій гачка — не тиша. Кожен зуб бере свіжу копію tools/claude-code (LENS_H8_SRC — прогнати ці зуби проти старого коду), ламає в ній один гачок.
+  local_src="${LENS_H8_SRC:-$h/..}"; n8=0; tok="gh""p_$(printf 'a1B2c3D4%.0s' 1 2 3 4)e5F6"
+  h8() { n8=$((n8+1)); sid="h8-$$-$n8"; W="$t/h8/$n8"; mkdir -p "$W/core/tools" "$W/m" "$W/repos/a/tools"; cp -a "$local_src" "$W/core/tools/claude-code"; C="$W/core/tools/claude-code"; H="$C/hooks"; ENVF="$W/lens-env-$sid.txt"; }
+  hk() { local e="$1" j="$2"; shift 2; printf '%s' "$j" | env LENS_REPOS_ROOT="$W/repos" LENS_ENV_DIR="$W" LENS_MARK_DIR="$W/m" LENS_SHADOW_DIR="$W/m" LENS_SKILLS_DIR="$W/sk" LENS_JOURNAL="$t/none.md" LENS_ROOT="$t/none" LENS_REPO_HOOKS_LOG="$W/repo.log" LENS_NO_WEBKIT=1 LENS_NO_KPULL=1 LENS_PROFILE= HOME="$W" "$@" timeout -k 2 "${H8T:-60}" bash "$H/lens-hooks.sh" "$e" 2>/dev/null; }
+  st() { hk SessionStart "{\"session_id\":\"$sid\",\"source\":\"startup\"}" "$@"; }
+  pr() { hk UserPromptSubmit "{\"session_id\":\"$sid\",\"prompt\":\"далі\"}" "$@"; }
+  t8() { if [ "$1" = 0 ]; then echo "✓ HOOK-8 $2"; else echo "✗ HOOK-8 $2"; bad=1; fi; }
+  has() { grep -q -- "$1" "$ENVF" 2>/dev/null; }
+  h8; for r in a b; do mkdir -p "$W/repos/$r/tools"; printf '# ENV_START\nsleep 30\n' > "$W/repos/$r/tools/env_check.sh"; done
+  o="$(H8T=20 st LENS_PROFILE=1 LENS_START_BUDGET=3)"; case "$o" in *'Частина 1/2'*) has '✗ env_check' && has 'не встигли';; *) false;; esac; t8 $? "1: спільний строк старту — повільний env_check не з'їдає профіль, пропущене названо"
+  h8; printf 'def (\n' > "$W/se.py"; printf 'import sys\nsys.exit(2)\n' > "$W/e2.py"; printf 'import os\nos.kill(os.getpid(),9)\n' > "$W/k.py"
+  r=0; for p in se e2 k; do st LENS_START_PY="$W/$p.py" >/dev/null; has '^✗ перший хід' || r=1; done; t8 $r "2: start_facts із SyntaxError · exit 2 · вбитий → ✗"
+  st LENS_XREVIEW_PY="$W/se.py" >/dev/null; has '^✗ xreview setup'; t8 $? "2: xreview із SyntaxError → ✗"
+  mkdir -p "$W/repos/a/reviews"; printf 'import sys\nsys.exit(2)\n' > "$C/review_store.py"; : > "$W/x.py"; st LENS_XREVIEW_PY="$W/x.py" >/dev/null; has '^✗ review_store'; t8 $? "2: review_store exit 2 без жодного рядка → ✗"
+  h8; printf 'raise SystemExit(3)\n' > "$C/core_sync.py"; st >/dev/null; has '^✗ звірка з ядром'; t8 $? "3: core_sync впав → ✗, не «у згоді»"
+  h8; printf '# ENV_START\necho "⚠ дрібне"\nexit 124\n' > "$W/repos/a/tools/env_check.sh"; st >/dev/null; has '⚠ дрібне' && has '✗ env_check — exit 124'; t8 $? "4: env_check обірвався після першого ⚠ → ✗ поруч"
+  h8; git -C "$W/repos/a" init -q; printf 'echo ok\n' > "$W/repos/a/tools/env_check.sh"; printf 'raise SystemExit(3)\n' > "$C/gate_stamp.py"; st >/dev/null; has '✗ env_check — gate_stamp' && ! has 'іде фоном'; t8 $? "5: gate_stamp впав → ✗, не «іде фоном»"
+  h8; mkdir -p "$W/repos/b/tools"; for r in a b; do printf '# ENV_START\nexit 7\n' > "$W/repos/$r/tools/env_check.sh"; done; st >/dev/null; [ "$(grep -c '✗ env_check — exit 7' "$ENVF" 2>/dev/null)" = 2 ]; t8 $? "6: однаковий ✗ двох репо — під кожним, не склеєно"
+  h8; { for i in $(seq 60); do printf '⚠ %0100d\n' "$i"; done; echo "✗ ХВІСТ"; } > "$ENVF"; o="$(pr)"; case "$o" in *обрізано*) grep -q '✗ ХВІСТ' "$ENVF.full" 2>/dev/null;; *) false;; esac; t8 $? "7: стан старту > 4000 знаків — позначка й повний файл"
+  h8; printf 'import time\ntime.sleep(20)\n' > "$H/profile_parts.py"; echo '✗ ХВІСТ' > "$ENVF"; : > "$W/m/lens-profile-part2-$sid"; H8T=8 pr LENS_PROFILE=1 >/dev/null; [ -s "$ENVF" ] && [ -e "$W/m/lens-profile-part2-$sid" ]; t8 $? "8: гачок убито до видачі — стан старту й частина 2 профілю лишились на наступне повідомлення"
+  h8; for f in handoff-remind.sh route-remind.sh; do printf 'python3 -c '\''import json;print(json.dumps({"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"x"*6000}}))'\''\n' > "$H/$f"; done
+  pr | python3 -c 'import json,sys; a=json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]; sys.exit(0 if len(a)<=10000 and "СТЕЛЯ" in a else 1)' 2>/dev/null; t8 $? "9: два гачки по 6000 → ≤ 10 000 з позначкою «СТЕЛЯ»"
+  W8="{\"session_id\":\"SID\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"x\",\"content\":\"$tok\"}}"
+  h8; case "$(hk PreToolUse "${W8/SID/$sid}")" in *'"deny"'*) true;; *) false;; esac; t8 $? "в1: PreToolUse із секретом → deny (сторож стоїть у ланцюгу)"
+  r=""; for how in sh py exc missing; do h8; case $how in sh) sed -i '2i if then' "$H/secret-guard.sh";; py) sed -i 's/^def verdict(d, env):/def verdict(d, env)/' "$H/secret-guard.sh";; exc) sed -i 's/^def verdict(d, env):/def verdict(d, env):\n    raise KeyError(1)/' "$H/secret-guard.sh";; missing) rm "$H/secret-guard.sh";; esac
+    case "$(hk PreToolUse "${W8/SID/$sid}")" in *'"deny"'*'secret-guard'*) ;; *) r="$r $how";; esac; done; [ -z "$r" ]; t8 $? "11: зламаний secret-guard (bash · python · виняток · нема файла) → deny ($r)"
+  o="$(hk PreToolUse "{\"session_id\":\"$sid\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$H/secret-guard.sh\",\"new_string\":\"x\"}}")"; case "$o" in *'"deny"'*) false;; *) true;; esac; t8 $? "11: правка самого secret-guard.sh при його збої проходить (інакше не полагодити)"
+  h8; sed -i '2i if then' "$H/ui-guard.sh"; L="{\"session_id\":\"$sid\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}"; o="$(hk PreToolUse "$L")"; o2="$(hk PreToolUse "$L")"; case "$o" in *'"deny"'*) false;; *'гачок ui-guard впав'*) [ -z "$o2" ];; *) false;; esac; t8 $? "11: інший зламаний гачок — видимий рядок раз, дію не блокує"
+  h8; printf 'exit 7\n' > "$H/memory-guard.sh"; hk Stop "{\"session_id\":\"$sid\",\"last_assistant_message\":\"Готово.\"}" >/dev/null; case "$(pr)" in *'гачок memory-guard впав'*) true;; *) false;; esac; t8 $? "11: суд Stop впав → рядок у наступне повідомлення"
+  h8; o="$(st)$(pr)$(hk PreToolUse "{\"session_id\":\"$sid\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}")$(hk PostToolUse "{\"session_id\":\"$sid\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}")"; case "$o" in *впав*) false;; *) [ ! -s "/tmp/lens-hook-errors-$sid.log" ];; esac; t8 $? "здорова копія: жодного «впав» і порожній журнал помилок"
+  h8; printf 'raise SystemExit(3)\n' > "$H/profile_parts.py"; o="$(st LENS_PROFILE=1)"; case "$o" in *'профіль Konst не покладено'*) [ ! -e "$W/m/lens-profile-part2-$sid" ];; *) false;; esac; t8 $? "12: profile_parts впав → ⚠ у контексті, позначки «покладено» нема"
+  h8; mkdir -p "$W/repos/a/.claude/hooks"; echo 'exit 1' > "$W/repos/a/.claude/hooks/session-start.sh"; case "$(st)" in *'session-start'*) true;; *) false;; esac; t8 $? "13: хук старту репо впав → ✗ у контексті, не лише в /tmp"
+  h8; git -C "$W/repos/a" init -q; echo '#!/bin/sh' > "$W/repos/a/.git/hooks/pre-commit"; case "$(st)" in *'уже є і не наш'*) true;; *) false;; esac; t8 $? "14: чужий pre-commit → ⚠ у контексті"
+  h8; for f in review-remind brief-guard; do printf '[ "$1" = post ] && echo '\''{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"від-%s"}}'\''\nexit 0\n' "$f" > "$H/$f.sh"; done; case "$(hk PostToolUse "{\"session_id\":\"$sid\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"}}")" in *'від-review-remind'*'від-brief-guard'*) true;; *) false;; esac; t8 $? "в2: два нагадування після коміту — одним JSON"
+  h8; printf 'exit 7\n' > "$H/memory-guard.sh"; mkdir -p "$W/.claude/projects/p"; echo '{}' > "$W/.claude/projects/p/c5.jsonl"; printf '%b' "Готово.\n\nпам'ять: нового нема\n\n- \`████        41%\` контекст · x\n- \`████        41%\` 5 год · x\n- \`████        41%\` тиждень · x" > "$W/ok.md"
+  o="$(env HOME="$W" CLAUDE_CODE_SESSION_ID=c5 LENS_JOURNAL="$t/none.md" LENS_MARK_DIR="$W/m" LENS_ROOT="$t/none" bash "$H/lens-hooks.sh" report "$W/ok.md" 2>&1)"; rc=$?; [ $rc = 2 ] && case "$o" in *'суд неповний'*memory-guard*) true;; *) false;; esac; t8 $? "c5: суддя Stop вийшов з 7 мовчки → report не ✓ і називає суддю"
+  rm -f /tmp/lens-hook-errors-h8-$$-* /tmp/lens-hooks-h8-$$-*
   rm -rf "$t"; exit $bad
 fi
 if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
   ss_in=""; [ "$ev" = SessionStart ] && ss_in="$(cat 2>/dev/null)"   # JSON події — читаємо ПЕРШИМ: хук репо міг би з'їсти stdin
+  sid="$(printf '%s' "$ss_in" | grep -o '"session_id" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | tr -cd 'A-Za-z0-9_-')"; E="/tmp/lens-hook-errors-${sid:-nosession}.log"
   [ "$ev" = SessionStart ] && kpull "$(cd "$h/../../.." && pwd)"   # 24.11.2026: копія ядра в /tmp — свіжа з main (профіль і маркер беруться вже з неї)
   [ "$ev" = SessionStart ] && repo_hooks
   [ "$ev" = SessionStart ] && [ -z "${LENS_NO_SELFTEST:-}" ] && python3 "$h/selftest_all.py" bg 2>/dev/null   # AE S143: усі selftest у фоні (~60 с, старт не чекає); ✗ — у handoff_check і після першого коміту
   [ "$ev" = SessionStart ] && [ -z "${LENS_NO_WEBKIT:-}" ] && bash "$h/../webkit_ensure.sh" bg 2>/dev/null   # EquipLens S40: WebKit (родина Safari) — сам, як Chromium; лише в хмарі, у фоні (≈15 с), пара до Playwright образу
   # профіль — двома частинами ≤ 10 000 знаків кожна (стеля additionalContext Claude Code; понад — лише прев'ю 2 000): 1 — тут, 2 — у перше повідомлення Konst (profile_parts.py)
-  prof() { [ "${LENS_PROFILE:-}" = 1 ] && [ -f "$h/../PROFILE.md" ] || return 0
-    python3 -c 'import json,sys,subprocess; t=subprocess.run([sys.executable,sys.argv[1],"1"],capture_output=True,text=True).stdout; print(json.dumps({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":t}},ensure_ascii=False))' "$h/profile_parts.py"; }
+  prof() { [ "${LENS_PROFILE:-}" = 1 ] || return 0
+    python3 -c 'import json,sys,subprocess; r=subprocess.run([sys.executable,sys.argv[1],"1"],capture_output=True,text=True)
+if r.returncode or not r.stdout.strip(): sys.stderr.write(r.stderr); sys.exit(1)
+print(json.dumps({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":r.stdout}},ensure_ascii=False))' "$h/profile_parts.py" 2>>"${E:-/dev/null}"; }
   if [ "$ev" = profile-test ]; then
     on="$(LENS_PROFILE=1 prof)"; off="$(LENS_PROFILE= prof)"; bad=0
     case "$on" in *'"hookEventName": "SessionStart"'*'Частина 1/2'*) echo "✓ LENS_PROFILE=1 → профіль у контексті (частина 1: $(printf '%s' "$on" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]))') знаків)";; *) echo "✗ LENS_PROFILE=1 → профілю нема"; bad=1;; esac
@@ -205,7 +305,7 @@ if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
     [ -z "$off" ] && echo "✓ без LENS_PROFILE → тиша (профіль — у полі налаштувань акаунта)" || { echo "✗ без LENS_PROFILE → профіль усе одно"; bad=1; }
     exit $bad
   fi
-  ss_sid="$(printf '%s' "$ss_in" | grep -o '"session_id" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | tr -cd 'A-Za-z0-9_-')"
+  ss_sid="$sid"
   ss_src="$(printf '%s' "$ss_in" | grep -o '"source" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
   # FAB-1 (10.11.2026): після паузи машини (resume) і при копії розмови (fork) профіль уже в розмові — позначку частини 2 не ставимо. Замір: за 2,5 год
   #   сесії частина 2 прийшла 5 разів при одній частині 1 (4 дублі по 3 899 знаків). Після стиснення (compact) повтор потрібен — лишається.
@@ -215,17 +315,23 @@ if [ "$ev" = SessionStart ] || [ "$ev" = profile-test ]; then
   case "$ss_src" in startup|"") env_all "${ss_sid:-nosession}" ;; esac
   # REV-7 Д2 (EquipLens S62, 06.12.2026): git pre-commit у кожному репо сесії — сторож файлів коміту по ІНДЕКСУ (гачок PreToolUse бачить стан до
   #   команди: «правка && git commit» його обходили). Чужий pre-commit не перезаписуємо (install каже ⚠). Мовчки, ≤ 1 с; вимикач LENS_NO_PRECOMMIT=1.
-  [ -z "${LENS_NO_PRECOMMIT:-}" ] && for r in "${LENS_REPOS_ROOT:-/home/user}"/*/; do [ -e "${r}.git" ] && [ ! -e "${r}.git/lens-readonly" ] && python3 "$h/commit_files.py" install "${r%/}" >/dev/null 2>&1; done
+  [ -z "${LENS_NO_PRECOMMIT:-}" ] && for r in "${LENS_REPOS_ROOT:-/home/user}"/*/; do
+    [ -e "${r}.git" ] && [ ! -e "${r}.git/lens-readonly" ] || continue
+    pc="$(python3 "$h/commit_files.py" install "${r%/}" 2>>"$E")" || crash commit_files "$?"
+    case "$pc" in *⚠*) note "$(printf '%s' "$pc" | sed 's/ · /\n/g' | grep '^⚠')";; esac   # HOOK-8 а14: чужий pre-commit — сторожа файлів коміту в репо нема
+  done
   md="${LENS_MARK_DIR:-/tmp}"
   # AE S141 (В-351, «так» Konst на /night): навички ядра (tools/claude-code/skills/*/SKILL.md) → ~/.claude/skills/; навички репо в хмарній сесії
   #   з кількома репо самі не вантажаться (тека сесії — не репо; code.claude.com/docs/en/skills «Where skills live», 12.11.2026) → копія + reloadSkills
   #   (hooks «Reload skills that a hook installs»: без нього навичка, записана гачком, може не з'явитися до першого повідомлення). Ключ — у той самий JSON.
   rs=0; for d in "$h"/../skills/*/; do [ -f "$d/SKILL.md" ] || continue; sd="${LENS_SKILLS_DIR:-$HOME/.claude/skills}/$(basename "$d")"
     cmp -s "$d/SKILL.md" "$sd/SKILL.md" 2>/dev/null || { mkdir -p "$sd" && cp "$d/SKILL.md" "$sd/SKILL.md" && rs=1; }; done 2>/dev/null
-  o="$(prof)"; [ "$ss_src" = compact ] && o="$(mrg "$o" "$(printf '%s' "$ss_in" | python3 "$h/ctx_watch.py" hook 2>/dev/null)")"   # AE S141 (В-352): після стиснення — рядок «контекст · стиснення на · ревізія на»
-  [ "$ss_src" = compact ] && o="$(mrg "$o" "$(printf '%s' "$ss_in" | python3 "$h/postcompact_check.py" hook 2>/dev/null)")"   # AE S153 (Ж3 FAB-2, «так» Konst 18.11): переказ ⟂ факти git — «✓ тримає» або «⚠ БРАКУЄ …»
-  if [ "$rs" = 1 ]; then [ -n "$o" ] || o='{"hookSpecificOutput":{"hookEventName":"SessionStart"}}'; printf '%s' "$o" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["hookSpecificOutput"]["reloadSkills"]=True; print(json.dumps(d,ensure_ascii=False))'
-  elif [ -n "$o" ]; then printf '%s\n' "$o"; fi; [ "${LENS_PROFILE:-}" = 1 ] && { date +%H:%M > /tmp/lens-profile-loaded; : > "$md/lens-profile-part2-${ss_sid:-nosession}"; } 2>/dev/null; exit 0   # позначка для profile_check.sh (рядок «профіль» в env_check)
+  in="$ss_in"; o="$(prof)"; prc=$?
+  [ "$prc" = 0 ] || { printf 'HookError: гачок profile_parts впав (exit %s)\n' "$prc" >> "$E"; note "⚠ профіль Konst не покладено в контекст (profile_parts.py впав) — відкрий tools/claude-code/PROFILE.md ядра; перевірка: bash <ядро>/tools/claude-code/hooks/lens-hooks.sh profile-test"; }
+  [ "$ss_src" = compact ] && o="$(mrg "$o" "$(sub ctx_watch python3 "$h/ctx_watch.py" hook)")"   # AE S141 (В-352): після стиснення — рядок «контекст · стиснення на · ревізія на»
+  [ "$ss_src" = compact ] && o="$(mrg "$o" "$(sub postcompact_check python3 "$h/postcompact_check.py" hook)")"   # AE S153 (Ж3 FAB-2, «так» Konst 18.11): переказ ⟂ факти git — «✓ тримає» або «⚠ БРАКУЄ …»
+  if [ "$rs" = 1 ]; then [ -n "$o" ] || o='{"hookSpecificOutput":{"hookEventName":"SessionStart"}}'; o="$(printf '%s' "$o" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["hookSpecificOutput"]["reloadSkills"]=True; print(json.dumps(d,ensure_ascii=False))')"; fi
+  finish SessionStart "$o"; [ "${LENS_PROFILE:-}" = 1 ] && [ "$prc" = 0 ] && { date +%H:%M > /tmp/lens-profile-loaded; : > "$md/lens-profile-part2-${ss_sid:-nosession}"; } 2>/dev/null; exit 0   # позначка для profile_check.sh (рядок «профіль» в env_check)
 fi
 # PreCompact (CTX-1, FAB-1 10.11.2026): stdout гачка Claude Code бере як інструкції для переказу при стисненні (code.claude.com/docs/en/hooks «PreCompact output»,
 #   10.11.2026; ≤ 10 000 знаків) — один файл ядра на всі репо замість розділу «Compact instructions» у кожному CLAUDE.md
@@ -273,51 +379,63 @@ held() {   # AE S145 (В-373): сторож стиснення відклав а
   fi
   [ -n "$t" ] && { touch "$seen"; python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":sys.argv[2]}},ensure_ascii=False))' "$1" "$t"; }
 }
-run() { out="$(printf '%s' "$in" | bash "$h/$1" $2 2>>"$E")"; [ -n "$out" ] && { fire "${1%.sh}" "$out"; return 0; }; return 1; }
+run() { out="$(sub "${1%.sh}" bash "$h/$1" $2)"; [ -n "$out" ] && { fire "${1%.sh}" "$out"; return 0; }; return 1; }
+secret() {   # HOOK-2 (4) · HOOK-8: сторож секретів, що не відпрацював, зупиняє дію — решта гачків на збої лише кажуть. timeout: завислий гачок Claude Code пропустив би
+  local ef o rc fp; ef="$(mktemp 2>/dev/null)"
+  o="$(printf '%s' "$in" | timeout -k 5 60 bash "$h/secret-guard.sh" pre 2>"$ef")"; rc=$?
+  cat "$ef" >> "$E" 2>/dev/null
+  if [ "$rc" = 0 ] && ! grep -q '^Traceback' "$ef" 2>/dev/null; then rm -f "$ef"; [ -n "$o" ] && { fire secret-guard "$o"; return 0; }; return 1; fi
+  rm -f "$ef"; crash secret-guard "$rc"
+  # вихід із глухого кута: правка самого сторожа проходить, інакше зламаний гачок не полагодити з сесії
+  fp="$(printf '%s' "$in" | grep -o '"file_path" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+  case "$tool" in Write|Edit) [ -n "$fp" ] && [ "$(realpath -m "$fp")" = "$(realpath -m "$h/secret-guard.sh")" ] && return 1;; esac
+  fire secret-guard '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "secret-guard не відпрацював (exit '"$rc"') — дію зупинено: перевірити запис на секрет нема чим. Полагодь tools/claude-code/hooks/secret-guard.sh ядра (Write / Edit саме цього файла проходять) і прожени bash secret-guard.sh selftest; помилка — у /tmp/lens-hook-errors-<сесія>.log."}}'
+}
 case "$ev" in
   pre)
     # S142 (Konst: «50 на 50, що агент знайде ui.md»): правило з paths: — текстом у контекст, коли виклик зачіпає його шляхи (rules-guard.py);
     #   Read · Grep · Glob — лише сторож правил; Write · Edit · Bash — він останнім, щоб не затулити гачки, що блокують
-    case "$tool" in Write|Edit|Bash) ;; Read|Grep|Glob) o="$(printf '%s' "$in" | python3 "$h/rules-guard.py" pre 2>>"$E")"; [ -n "$o" ] && fire rules-guard "$o"; exit 0;; *) exit 0;; esac
-    for g in "secret-guard.sh pre" "run-guard.sh pre" "brief-guard.sh pre" "ui-guard.sh check" "commit-gate.sh" "ui-review-gate.sh gate" "review-remind.sh stand"; do
+    case "$tool" in Write|Edit|Bash) ;; Read|Grep|Glob) o="$(sub rules-guard python3 "$h/rules-guard.py" pre)"; [ -n "$o" ] && o="$(fire rules-guard "$o")"; finish PreToolUse "$o"; exit 0;; *) exit 0;; esac
+    o="$(secret)" && { finish PreToolUse "$o"; exit 0; }
+    for g in "run-guard.sh pre" "brief-guard.sh pre" "ui-guard.sh check" "commit-gate.sh" "ui-review-gate.sh gate" "review-remind.sh stand"; do
       read -r f a <<<"$g"
-      run "$f" "$a" && exit 0
+      o="$(run "$f" "$a")" && { finish PreToolUse "$o"; exit 0; }
     done
-    o="$(printf '%s' "$in" | python3 "$h/rules-guard.py" pre 2>>"$E")"; [ -n "$o" ] && fire rules-guard "$o"; exit 0 ;;
+    o="$(sub rules-guard python3 "$h/rules-guard.py" pre)"; [ -n "$o" ] && o="$(fire rules-guard "$o")"; finish PreToolUse "$o"; exit 0 ;;
   post)
     hm="$(held PostToolUse)"; [ -n "$hm" ] && hm="$(fire held "$hm")"
-    case "$tool" in Read|Bash|Grep|WebSearch|WebFetch) ;; *) c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && hm="$(mrg "$(fire ctx-watch "$c")" "$hm")"; [ -n "$hm" ] && printf '%s\n' "$hm"; exit 0;; esac   # S7 Світла УЗ: поріг — на будь-якому інструменті
-    printf '%s' "$in" | bash "$h/ui-guard.sh" mark 2>>"$E"
+    case "$tool" in Read|Bash|Grep|WebSearch|WebFetch) ;; *) c="$(sub ctx_watch python3 "$h/ctx_watch.py" hook)"; [ -n "$c" ] && hm="$(mrg "$(fire ctx-watch "$c")" "$hm")"; finish PostToolUse "$hm"; exit 0;; esac   # S7 Світла УЗ: поріг — на будь-якому інструменті
+    sub ui-guard bash "$h/ui-guard.sh" mark
     # після коміту — два нагадування можуть збігтись (огляд UI · бриф, BRIEF-2 19.10.2026): одне повідомлення, обидва тексти
-    o1="$(printf '%s' "$in" | bash "$h/review-remind.sh" post 2>>"$E")"; o2="$(printf '%s' "$in" | bash "$h/brief-guard.sh" post 2>>"$E")"
+    o1="$(sub review-remind bash "$h/review-remind.sh" post)"; o2="$(sub brief-guard bash "$h/brief-guard.sh" post)"
     po=""   # AE S141: вивід збирається в одне повідомлення — після коміту до нього додається рядок ctx_watch (один JSON на подію)
     [ -n "$o1" ] && [ -z "$o2" ] && po="$(fire review-remind "$o1")"
     [ -z "$o1" ] && [ -n "$o2" ] && po="$(fire brief-guard "$o2")"
     [ -n "$o1" ] && [ -n "$o2" ] && po="$(fire "review-remind+brief-guard" "$(python3 -c 'import json,sys; a,b=(json.loads(x)["hookSpecificOutput"] for x in sys.argv[1:3]); print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":a["additionalContext"]+"\n\n"+b["additionalContext"]}},ensure_ascii=False))' "$o1" "$o2")")"
     [ -z "$o1" ] && [ -z "$o2" ] && [ "$tool" = Bash ] && po="$(run handoff-remind.sh post || run env-remind.sh post)"   # пам'ять після коміту (AE S109): нові ✗ / ⚠ handoff_check · коміт змінив аркуш середовища → запропонувати оновити (ENV-1)
     # AE S141 (В-352): після кожного `git commit` — ctx_watch: ⚠, коли контекст ≥ порога ревізії (крок нічної зміни закінчується комітом, а повідомлень Konst уночі нема)
-    c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && po="$(mrg "$po" "$(fire ctx-watch "$c")")"
+    c="$(sub ctx_watch python3 "$h/ctx_watch.py" hook)"; [ -n "$c" ] && po="$(mrg "$po" "$(fire ctx-watch "$c")")"
     # EquipLens S89 (Konst 22.12.2026: «пиши, де що діє»): коміт ядра → рядок «діє: …» (core_sync.py post; не коміт — без Python)
-    r=""; [ "$tool" = Bash ] && case "$in" in *git*commit*) r="$(printf '%s' "$in" | python3 "$h/../core_sync.py" post 2>>"$E")";; esac; [ -n "$r" ] && po="$(mrg "$po" "$(fire core-reach "$r")")"
-    po="$(mrg "$po" "$hm")"; [ -n "$po" ] && printf '%s\n' "$po" ;;
+    r=""; [ "$tool" = Bash ] && case "$in" in *git*commit*) r="$(sub core_sync python3 "$h/../core_sync.py" post)";; esac; [ -n "$r" ] && po="$(mrg "$po" "$(fire core-reach "$r")")"
+    po="$(mrg "$po" "$hm")"; finish PostToolUse "$po" ;;
   stop)   # усі суди разом: гачок пам'яті, перевірка перед переїздом (HOOK-3.2), «сказав — перевір» (promise-guard, AE S146), «план без світу» (HOOK-2.5)
     # тінь (FAB-1 10.11 · В-377 14.11.2026): «заява дії = доказ» + рядок «пам'ять: …» (злито з memory_line.py) проти стану git. Лише пише вирок у
     #   /tmp/lens-shadow-<сесія>.tsv, нічого не друкує й не блокує; підсумок сесії — bash promise-guard.sh tally <сесія> (рядком у журнал гачків щосамері)
-    [ -n "${LENS_DRAFT:-}" ] || printf '%s' "$in" | bash "$h/promise-guard.sh" shadow "${sid:-nosession}" > /dev/null 2>&1
-    ks() { o="$(printf '%s' "$in" | bash "$h/konst-miss.sh" stop 2>>"$E")"; [ -n "$o" ] && { fire konst-yes-stop "$o"; return 0; }; return 1; }   # EquipLens S45: прийнята 💡 без блоку «Підсилення» → block
-    rj() { o="$(printf '%s' "$in" | python3 "$h/rejected-guard.py" stop 2>>"$E")"; [ -n "$o" ] && { fire rejected-guard "$o"; return 0; }; return 1; }   # EquipLens S45: 💡 повторює відхилене (REJECTED_IDEAS.md)
-    cr() { o="$(printf '%s' "$in" | python3 "$h/../core_sync.py" stop 2>>"$E")"; [ -n "$o" ] && { fire core-reach-stop "$o"; return 0; }; return 1; }   # QR CC-31: коміт ядра без «діє: …» у звіті → block
-    ex() { o="$(printf '%s' "$in" | python3 "$h/../exam_auto.py" stop 2>>"$E")"; [ -n "$o" ] && { fire exam-stop "$o"; return 0; }; return 1; }   # EXAM-3 крок 6: іспит у фоні йде, без вироку чи не вдався → block
+    [ -n "${LENS_DRAFT:-}" ] || printf '%s' "$in" | bash "$h/promise-guard.sh" shadow "${sid:-nosession}" > /dev/null 2>&1 || crash promise-guard "$?"
+    ks() { o="$(sub konst-miss bash "$h/konst-miss.sh" stop)"; [ -n "$o" ] && { fire konst-yes-stop "$o"; return 0; }; return 1; }   # EquipLens S45: прийнята 💡 без блоку «Підсилення» → block
+    rj() { o="$(sub rejected-guard python3 "$h/rejected-guard.py" stop)"; [ -n "$o" ] && { fire rejected-guard "$o"; return 0; }; return 1; }   # EquipLens S45: 💡 повторює відхилене (REJECTED_IDEAS.md)
+    cr() { o="$(sub core_sync python3 "$h/../core_sync.py" stop)"; [ -n "$o" ] && { fire core-reach-stop "$o"; return 0; }; return 1; }   # QR CC-31: коміт ядра без «діє: …» у звіті → block
+    ex() { o="$(sub exam_auto python3 "$h/../exam_auto.py" stop)"; [ -n "$o" ] && { fire exam-stop "$o"; return 0; }; return 1; }   # EXAM-3 крок 6: іспит у фоні йде, без вироку чи не вдався → block
     # REPORT-1 (Konst 29.12.2026: п'ять копій звіту підряд — «не розумію, де мені читати»): усі суди за один раз, одним block; доповнення судиться з
     #   текстом, що вже на екрані (stop_join.py). `report <файл>` — той самий суд для чернетки, без журналу спрацювань і без позначок сесії.
     judges() { run memory-guard.sh stop; run handoff-remind.sh stop; run promise-guard.sh stop; ks; rj; run plan-web.sh stop; cr; ex; }
-    in="$(printf '%s' "$in" | python3 "$h/stop_join.py" join "${sid:-nosession}" 2>>"$E")"
+    j="$(sub stop_join python3 "$h/stop_join.py" join "${sid:-nosession}")"; [ -n "$j" ] && in="$j"   # join впав — суди беруть подію як є
     m=""; case "$in" in *'"stop_hook_active": true'*) m=cont;; esac; [ -n "${LENS_DRAFT:-}" ] && m=draft
-    judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" $m 2>>"$E" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
+    judges | python3 "$h/stop_join.py" merge "${sid:-nosession}" $m 2>>"$E" || crash stop_join "$?" ;;   # promise-guard (AE S146): «можна /compact» — сам проганяє сторож; «пропуск Konst» — лише з хешем і зубом
   prompt)   # перевірка перед переїздом (HOOK-3.2), інакше — аркуш середовища на прохання (ENV-1), інакше — «пропуск, знайдений Konst» (HOOK-5)
     o="$(run handoff-remind.sh "" || run env-remind.sh "" || run konst-miss.sh "")"
-    y="$(printf '%s' "$in" | bash "$h/konst-miss.sh" yes 2>>"$E")"; [ -n "$y" ] && o="$(mrg "$o" "$(fire konst-yes "$y")")"
-    w="$(printf '%s' "$in" | bash "$h/konst-miss.sh" word 2>>"$E")"; [ -n "$w" ] && o="$(mrg "$o" "$(fire konst-word "$w")")"   # EquipLens S47: слово Konst → прилад (konst-miss.sh WORDS); додається   # В-372 (AE S145): Konst приймає 💡 → чек-лист підсилення; додається, не витісняє
+    y="$(sub konst-miss bash "$h/konst-miss.sh" yes)"; [ -n "$y" ] && o="$(mrg "$o" "$(fire konst-yes "$y")")"
+    w="$(sub konst-miss bash "$h/konst-miss.sh" word)"; [ -n "$w" ] && o="$(mrg "$o" "$(fire konst-word "$w")")"   # EquipLens S47: слово Konst → прилад (konst-miss.sh WORDS); додається   # В-372 (AE S145): Konst приймає 💡 → чек-лист підсилення; додається, не витісняє
     hm="$(held UserPromptSubmit)"; [ -n "$hm" ] && o="$(mrg "$o" "$(fire held "$hm")")"   # В-373: стиснення відкладено / зупинено
     pg="$(run promise-guard.sh open)"; [ -n "$pg" ] && o="$(mrg "$o" "$pg")"   # AE S146: відкриті «НЕ ЗРОБЛЕНО» журналу — щоходу, доки не закрито
     r="$(run route-remind.sh "")"   # AE S135 · маршрут для Konst — додається до будь-якого іншого гачка, не витісняє (route-remind.sh)
@@ -326,19 +444,24 @@ a,b=sys.argv[1],sys.argv[2]
 if not a.strip(): print(b); sys.exit()
 x=json.loads(a); y=json.loads(b); h=x.setdefault("hookSpecificOutput",{"hookEventName":"UserPromptSubmit"})
 h["additionalContext"]=(h.get("additionalContext","")+"\n\n"+y["hookSpecificOutput"]["additionalContext"]).strip(); print(json.dumps(x,ensure_ascii=False))' "$o" "$r" 2>/dev/null || printf '%s' "$o")"
-    c="$(printf '%s' "$in" | python3 "$h/ctx_watch.py" hook 2>>"$E")"; [ -n "$c" ] && o="$(mrg "$o" "$(fire ctx-watch "$c")")"   # AE S141 (В-352): контекст ≥ порогів ревізії / кеш холодний
+    c="$(sub ctx_watch python3 "$h/ctx_watch.py" hook)"; [ -n "$c" ] && o="$(mrg "$o" "$(fire ctx-watch "$c")")"   # AE S141 (В-352): контекст ≥ порогів ревізії / кеш холодний
     ef="${LENS_ENV_DIR:-/tmp}/lens-env-${sid:-nosession}.txt"   # FAB-1: ⚠ / ✗ env_check кожного репо, зібрані на старті (env_all) — раз, у перше повідомлення
-    if [ -s "$ef" ]; then
-      o="$(python3 -c 'import json,sys
-a=sys.argv[1]; e=open(sys.argv[2],encoding="utf-8",errors="replace").read()[:4000]
+    used_ef=""; used_pf=""
+    if [ -s "$ef" ]; then   # HOOK-8 а7 · а8: понад 4 000 — позначка й повний файл; файл знімаємо лише після видачі
+      if j="$(python3 -c 'import json,sys,shutil
+a=sys.argv[1]; e=open(sys.argv[2],encoding="utf-8",errors="replace").read()
+if len(e)>4000: shutil.copy(sys.argv[2],sys.argv[2]+".full"); e=e[:4000]+"\n… (обрізано; повний стан: "+sys.argv[2]+".full)"
 txt="СТАН РЕПО НА СТАРТІ (прогнав гачок старту). Блоки «── <репо> · перший хід ──» — команди ТОБІ (start_facts: народи самері першим комітом, push перемотаної гілки, вироки іспиту; ⚠ гілки — правило в рядку start_facts.py CLAUDE_CODE.md ядра), не переказ Konst. Решта — рядки ⚠ / ✗ env_check і Codex (повний вивід — bash tools/env_check.sh у репо): скажи про них Konst одразу після «що ти побачиш» (вхід Codex — за самим його рядком):\n"+e
 try: x=json.loads(a) if a.strip() else {}
 except Exception: x={}
-h=x.setdefault("hookSpecificOutput",{"hookEventName":"UserPromptSubmit"}); h["additionalContext"]=(txt+"\n\n"+h.get("additionalContext","")).strip(); print(json.dumps(x,ensure_ascii=False))' "$o" "$ef" 2>/dev/null || printf '%s' "$o")"
-      rm -f "$ef"
+h=x.setdefault("hookSpecificOutput",{"hookEventName":"UserPromptSubmit"}); h["additionalContext"]=(txt+"\n\n"+h.get("additionalContext","")).strip(); print(json.dumps(x,ensure_ascii=False))' "$o" "$ef" 2>>"$E")"
+      then o="$j"; used_ef=1; else crash stan-startu "$?"; fi
     fi
     pf="${LENS_MARK_DIR:-/tmp}/lens-profile-part2-${sid:-nosession}"
-    if [ "${LENS_PROFILE:-}" = 1 ] && [ -f "$pf" ]; then rm -f "$pf"; python3 "$h/profile_parts.py" 2 | python3 "$h/profile_parts.py" merge "$o"   # частина 2 профілю — у перше повідомлення після старту чи стиснення
-    elif [ -n "$o" ]; then printf '%s\n' "$o"; fi ;;
+    if [ "${LENS_PROFILE:-}" = 1 ] && [ -f "$pf" ]; then   # частина 2 профілю — у перше повідомлення після старту чи стиснення
+      if j="$(set -o pipefail; python3 "$h/profile_parts.py" 2 2>>"$E" | python3 "$h/profile_parts.py" merge "$o" 2>>"$E")" && [ -n "$j" ]; then o="$j"; used_pf=1
+      else crash profile_parts "$?"; fi
+    fi
+    if finish UserPromptSubmit "$o"; then [ -n "$used_ef" ] && rm -f "$ef"; [ -n "$used_pf" ] && rm -f "$pf"; fi ;;
 esac
 exit 0

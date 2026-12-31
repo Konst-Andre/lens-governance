@@ -90,6 +90,8 @@ def merge(raw, sid, draft=False, cont=False):
 def form(text):
     """Будова звіту (профіль «ЗВІТ»): кожен блок — раз і за порядком, питання — лише у «Від тебе», один екран. Лише для чернетки: після надсилання пізно."""
     out = []; body, _ = split(text); bare = re.sub(r'```.*?```', '', body, flags=re.S)
+    svc = re.search(r"(?mi)^[\s>*_-]*пам['’ʼ]ять[*_]*\s*:", re.sub(r'```.*?```', lambda m: ' ' * len(m[0]), body, flags=re.S))   # HOOK-8 c2
+    if svc and '```' in body[svc.end():]: out.append('блок коду після службового рядка «пам\'ять:» — перенести перед службові рядки')
     pos = []
     for name, rx in (('Що ти побачиш', r'(?mi)^[\s>#*_-]*що ти побачиш'), ('Зроблено', r'(?mi)^[\s>#*_-]*зроблено[*_\s]*(?::|$)'), ('Маршрут', ROUTE.pattern), ('💡', r'(?m)^[\s>#*_-]*💡'), ('Від тебе', r'(?mi)^[\s>#*_-]*(?:від тебе|чека\w+ твого слова|питання до тебе)\b')):
         at = [m.start() for m in re.finditer(rx, bare)]; n = len(at)
@@ -98,8 +100,8 @@ def form(text):
     if pos != sorted(pos): out.append('порядок блоків — ' + ' → '.join(x for _, x in pos))
     if ROUTE.search(bare) and not re.search(r'(?i)де\s+ми', bare[ROUTE.search(bare).end():]): out.append('у «Маршруті» нема «Де ми»')
     q = re.sub(r'(?mis)^[\s>#*_-]*від тебе\b.*?(?=^\s*(?:💡|#{1,4}\s|\*\*|---)|\Z)', '\n', bare)   # питання поза єдиним місцем для них
-    q = re.sub(r'https?://\S+|`[^`\n]*`|«[^«»]*»|"[^"\n]*"', ' ', q); q = [l.strip()[:80] for l in q.split('\n') if re.search(r'\?(?=[\s*_)»]|$)', l)]
-    if len(q) > (0 if ROUTE.search(bare) else 1): out.append('питання поза «Від тебе»: ' + ' · '.join(q[:3]))
+    q = re.sub(r'https?://\S+|`[^`\n]*`|«[^«»]*»|"[^"\n]*"', ' ', q); qm = re.compile(r'\?(?=[\s*_)»]|$)'); n_q = sum(len(qm.findall(l)) for l in q.split('\n')); q = [l.strip()[:80] for l in q.split('\n') if qm.search(l)]   # HOOK-8 c3: лічимо питання, не рядки
+    if n_q > (0 if ROUTE.search(bare) else 1): out.append('питання поза «Від тебе»: ' + ' · '.join(q[:3]))
     n = len(re.sub(r'\]\([^)]*\)', ']', bare))
     if n > LIMIT: out.append(f'звіт {n} знаків > {LIMIT}: подробиці — у репо, у чат посилання')
     if any(signs.STARTER.search(b) for b in re.findall(r'```text(.*?)```', body, re.S)) and not re.search(r'(?i)переїжджаємо|переїзд', bare): out.append('стартове повідомлення без переїзду — прибрати')
@@ -108,6 +110,8 @@ def form(text):
 def draft(path):
     import ctx_watch   # журнал — цієї сесії (CLAUDE_CODE_SESSION_ID), не найновіший: дочірній claude -p пише у ту саму теку
     t = open(path, encoding='utf-8').read(); tp = ctx_watch.newest(); sid = os.path.basename(tp)[:-6]
+    own = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
+    if own and sid != own: raise SystemExit(f'журналу цієї сесії ({own}) нема — чернетку за чужим журналом не суджу')   # HOOK-8 c6
     return {'hook_event_name': 'Stop', 'session_id': sid, 'transcript_path': tp, 'stop_hook_active': bool(ADD.match(t)) and os.path.exists(state(sid)), 'last_assistant_message': t, 'turn_text': t}
 
 def selftest():
@@ -134,6 +138,15 @@ def selftest():
     c('питання в «Від тебе», у лапках і одне в короткій відповіді → тиша', form(OK.replace('нічого', '\n  1. Беремо «Табличку»?')) == [] and form('На твоє «Чому?» — бо так.') == [] and form('Котрий екран?') == [])
     c('довгий звіт → зауваження; код і адреси не рахуються', form('а' * 2700) and not form('```\n' + 'а' * 9000 + '\n```\n[x](https://' + 'a' * 3000 + ')'))
     c('стартове без переїзду → зауваження; з переїздом → тиша', form('```text\nСтарт: х\n```') and not form('Переїжджаємо.\n```text\nСтарт: х\n```') and not form('Встав:\n```text\nLENS=1\n```'))
+    c('HOOK-8 c2: код для вставки після службових рядків → зауваження; перед ними — тиша', any('службов' in y for y in form("Готово.\n\nпам'ять: нового нема\n\n```text\nLENS=1\n```")) and not form("Готово.\n\n```text\nLENS=1\n```\n\nпам'ять: нового нема"))
+    c('HOOK-8 c3: два уточнення в одному рядку → зауваження', form('Котрий екран? Який браузер?'))
+    hm = tempfile.mkdtemp(prefix='sj_h_'); os.makedirs(hm + '/.claude/projects/p'); open(hm + '/.claude/projects/p/OTHER.jsonl', 'w').write('{}\n'); open(hm + '/r.md', 'w').write('x')
+    keep = {k: os.environ.get(k) for k in ('HOME', 'CLAUDE_CODE_SESSION_ID')}; os.environ.update(HOME=hm, CLAUDE_CODE_SESSION_ID='MINE')
+    try: got = draft(hm + '/r.md')['session_id']
+    except SystemExit as e: got = 'відмова: ' + str(e)
+    for k, v in keep.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    c('HOOK-8 c6: журналу своєї сесії нема → чернетку не судимо за чужим', got.startswith('відмова') and 'MINE' in got)
+    __import__('shutil').rmtree(hm, ignore_errors=True)
     os.environ.pop('LENS_DRAFT', None); log('t', 'draft-fix'); merge('', 't'); merge('{"reason":"x"}', 't'); merge('', 't', cont=True)
     df = os.path.join(md, 'd.md'); open(df, 'w').write(OK); log('t', 'draft-ok', df); join(D(OK + '\n\n' + M, False), 't'); join(D(OK, True), 't'); join(D(OK.replace('хмарку', 'сонце'), False), 't')
     c('лік: чисте доповнення — не «без зупинки»; звіт повз чернетку й повтор видно', 'чернеток 2' in tally('t') and tally('t').endswith('без зупинки 1 · зупинено після надсилання 1 · звітів повз чернетку 1 з 2 · повторів звіту 1'))

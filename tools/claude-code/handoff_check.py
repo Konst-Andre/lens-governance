@@ -771,7 +771,7 @@ def hook_crashes(sid, path=None):
     f = path or f'/tmp/lens-hook-errors-{sid}.log'
     if not os.path.isfile(f): return []
     t = open(f, encoding='utf-8', errors='replace').read()
-    n = t.count('Traceback (most recent call last)')
+    n = max(t.count('Traceback (most recent call last)'), len(re.findall(r'(?m)^HookError:', t)))   # HookError — диспетчер: гачок вийшов з ненульовим кодом (HOOK-8)
     if not n: return []
     last = [l for l in t.splitlines() if re.match(r'^\w*(Error|Exception)\b', l)][-1:] or ['?']
     return [('✗', f'гачки падали {n} раз(и) — останнє: {last[0][:160]} → {f}; виправ гачок + тест, рядок «пропуск» у журналі гачків, тоді очисти файл')]
@@ -1566,6 +1566,8 @@ def selftest():
     ef = os.path.join(rg, 'err.log'); open(ef, 'w').write('DeprecationWarning: x\n')
     c0 = hook_crashes('x', ef); open(ef, 'a').write('Traceback (most recent call last):\n  File "h"\nKeyError: \'tool_input\'\n'); c1 = hook_crashes('x', ef)
     rcases.append(('гачок впав (Traceback у журналі помилок) → ✗ з KeyError; лише попередження → тиша (AE S143)', c0 == [] and c1 and c1[0][0] == '✗' and 'KeyError' in c1[0][1]))
+    he = os.path.join(rg, 'he.log'); open(he, 'w').write('x: syntax error\nHookError: гачок ui-guard впав (exit 2)\n'); c2 = hook_crashes('x', he)
+    rcases.append(('HOOK-8: гачок упав без Traceback (рядок HookError диспетчера) → ✗', bool(c2) and c2[0][0] == '✗' and 'ui-guard' in c2[0][1]))
     # REV-4: коміт сесії без запису в самері → ✗ і печатка ✗ · записав → печатка ✓ у мітці · новий коміт → печатка стара · таблиця з git log
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev4'); r4 = mk(good, commit_after=True); g4 = os.path.dirname(r4)
     h4 = git(r4, 'rev-parse', '--short=7', 'HEAD'); ta, ba = revision(g4)

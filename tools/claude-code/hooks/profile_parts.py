@@ -57,9 +57,9 @@ def merge(p2, other):
         ctx = json.loads(other)["hookSpecificOutput"].get("additionalContext", "") if other.strip() else ""
     except Exception:
         ctx = ""
-    room = CAP - len(p2) - 4
+    # стелю 10 000 з позначкою тримає finish диспетчера (HOOK-8 а9): тут мовчки не ріжемо
     return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                       "additionalContext": p2 + ("\n\n" + ctx[:max(room, 0)] if ctx else "")}}, ensure_ascii=False)
+                       "additionalContext": p2 + ("\n\n" + ctx if ctx else "")}}, ensure_ascii=False)
 
 
 VER = re.compile(r"> версія: \*\*v\d+\*\* · \d\d\.\d\d\.\d{4} · аудит класу 2 — (?:\d\d\.\d\d\.\d{4}|борг)")   # «борг» — аудит ще не пройдено (AE S142: дату не вигадувати)
@@ -72,7 +72,8 @@ def version_ok(t):
     if len(v) != 1: return False
     head, _, rest = v[0].partition(". ")
     # аудит S154 (обидві моделі, 6-й раз): історія після першої «. » проходила — друге речення дозволене лише «Історія версій…»
-    return bool(VER.fullmatch(head)) and (not rest or rest.startswith("Історія версій"))
+    # HOOK-8 c1: і дописане ПІСЛЯ вказівника — без номера версії й дати
+    return bool(VER.fullmatch(head)) and (not rest or rest.startswith("Історія версій") and not re.search(r"\bv\d+\b|\d\d\.\d\d\.\d{4}", rest))
 
 
 def test():
@@ -88,6 +89,7 @@ def test():
               ("рядок версії — лише поточна версія (без історії в шапці)", version_ok(t)),
               ("зуби: історія в рядку версії ловиться", not version_ok(t.replace("> версія: **v", "> версія: **v0** · 01.01.2026 (стара) · **v", 1))),
               ("зуби: історія другим реченням рядка версії ловиться (аудит S154)", not version_ok(t.replace(". Історія версій", ". Правки vN — щось (S1). Історія версій", 1))),
+              ("HOOK-8 c1: стара версія після вказівника історії ловиться", not version_ok(t.replace("стереже `profile-test`).", "стереже `profile-test`). Стара версія: v33.", 1))),
               ("merge: частина 2 + інший гачок → один JSON, обидва тексти", "ІНШЕ" in merge("P2", json.dumps({"hookSpecificOutput": {"additionalContext": "ІНШЕ"}})))]
     for name, ok in checks:
         bad += not ok; print(("✓ " if ok else "✗ ") + name)
