@@ -941,6 +941,47 @@ def foreign_env(ev, fr, own=()):
     return [('ⓘ', 'чуже ✗ ' + t) if g == '✗' and 'власники ⚠' in t and not rest else (g, t) for g, t in out]
 
 
+# RECIPE-1 крок 6: «спитано» впізнається за словами гачків (konst-miss · ui-guard · plan-web), «пропозиція» — за рядком «Рецепт: … схожі: …» (формат RCP)
+RC_ASK = re.compile(r'рецепт \(RECIPE-1|бракує: кукбук|Ворота «рецепт як закон»')
+RC_OFFER = re.compile(r'(?m)^[ \t>*•-]*(?:💡[^\n]{0,60}?)?\**Рецепт\**:[^\n]*схожі:[^\n]*')
+
+def recipe_use(tr=None, vols=None):
+    """(23) За сесію: скільки разів гачки спитали про рецепт · які рецепти агент бачив · скільки пропозицій. Лише ⓘ.
+    Джерело — журнал розмови з субагентами: у tsv гачків лишається 200 знаків тексту, питання туди не вміщається. Відкритий рецепт —
+    3 рядки його тіла поспіль у виводі інструмента (як у ui-guard: назва тома, заголовки й греп слова — не читання). Даних нема → «не перевірено», не 0."""
+    if os.environ.get('HC_INJECT') == 'recipes': return None   # зуб selftest
+    tr = tr or session_transcript()
+    if not tr or not os.path.isfile(tr): return ('ⓘ', '(23) рецепти: не перевірено — журналу сесії нема')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hooks')); from commit_files import cb_recipes
+    bodies = {}
+    for f in vols if vols is not None else glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'kernel', 'cookbook', '*cookbook_[1-6]_*.md')):
+        for k, t in cb_recipes(open(f, encoding='utf-8').read()).items():
+            bodies[k] = [l.strip()[:40] for l in t.split('\n')[1:] if len(l.strip()) >= 40 and not l.startswith('#')]
+    seen, asks, offers, opened, mine = set(), 0, set(), set(), set()
+    text = lambda c: c if isinstance(c, str) else '\n'.join(x.get('text', '') for x in c if isinstance(x, dict)) if isinstance(c, list) else ''
+    for f in [tr] + sorted(glob.glob(os.path.join(tr[:-6], 'subagents', '*.jsonl'))):
+        for ln in open(f, encoding='utf-8', errors='replace'):
+            try: r = json.loads(ln)
+            except ValueError: continue
+            if not isinstance(r, dict) or r.get('uuid') and r['uuid'] in seen: continue   # форк субагента повторює рядки головної розмови
+            seen.add(r.get('uuid'))
+            a = r.get('attachment') or {}; c = (r.get('message') or {}).get('content')
+            if a.get('type') in ('hook_additional_context', 'hook_blocking_error'): asks += len(RC_ASK.findall(str(a.get('content') or a.get('blockingError') or '')))
+            for x in c if isinstance(c, list) else []:
+                if not isinstance(x, dict): continue
+                if x.get('type') == 'text' and r.get('type') == 'assistant': offers.update(m.strip() for m in RC_OFFER.findall(x.get('text', '')))
+                if x.get('type') == 'tool_use' and 'cookbook' in json.dumps(x.get('input'), ensure_ascii=False): mine.add(x.get('id'))
+                if x.get('type') != 'tool_result': continue
+                out = text(x.get('content'))
+                if x.get('is_error') and 'hook error' in out[:200]: asks += len(RC_ASK.findall(out))   # deny гачка приходить помилкою інструмента
+                elif x.get('tool_use_id') in mine:
+                    for k, b in bodies.items():
+                        n = min(3, len(b))
+                        if n and any(all(l in out for l in b[i:i + n]) for i in range(len(b) - n + 1)): opened.add(k)
+    got = f'{len(opened)}' + (f' ({", ".join(sorted(opened)[:8])}{" …" if len(opened) > 8 else ""})' if opened else '') if bodies else 'не перевірено (томів кукбуку нема)'
+    return ('ⓘ', f'(23) рецепти за сесію: спитано {asks} · відкрито {got} · пропозицій {len(offers)}')
+
+
 def report(repos):
     bad = False; fr = foreign(repos)
     for r in repos:
@@ -954,8 +995,10 @@ def report(repos):
     try:   # Б2 (Konst 07.12): слова Konst без сліду — Haiku фоном, з кешем (`konst_words.auto`); збій приладу ревізію не валить
         import konst_words; kw = konst_words.auto(repos[0] if repos else '.')
     except Exception as e: kw = ('ⓘ', f'слова Konst (Haiku): не перевірено ({type(e).__name__})')
-    if a or c or i_ or kw: print('— сесія')
-    for x in (a, c, i_, kw):
+    try: rc = recipe_use()
+    except Exception as e: rc = ('ⓘ', f'(23) рецепти: не перевірено ({type(e).__name__})')
+    if a or c or i_ or kw or rc: print('— сесія')
+    for x in (a, c, i_, kw, rc):
         if x: print(f'  {x[0]} {x[1]}'); bad |= x[0] == '✗'
     print('— гачки')
     for s, t in hooks_journal([os.path.abspath(r) for r in repos]) + tool_faults([os.path.abspath(r) for r in repos]):
@@ -1569,6 +1612,19 @@ def selftest():
                ('(12) «не зберігаємо» в самері → ✓', a2 and a2[0] == '✓'),
                ('(12) зображень нема → тиша', attachments([ra], os.path.join(tf, 'tr0.jsonl')) is None),
                ('(12) журналу нема → ⓘ «не перевірено», не ✓', (attachments([ra], os.path.join(tf, 'none.jsonl')) or ('',))[0] == 'ⓘ')]
+    # (23) RECIPE-1 крок 6: спитано · відкрито · пропозиції з журналу розмови (зуб HC_INJECT=recipes)
+    rv, rt = os.path.join(tf, 'vol.md'), os.path.join(tf, 'rc.jsonl'); lines = [f'рядок {i} тіла рецепта, досить довгий для впізнавання' for i in range(4)]
+    open(rv, 'w', encoding='utf-8').write('## A9. Х\n' + '\n'.join(lines) + '\n## A10. Y\n' + '\n'.join('інший ' + l for l in lines) + '\n')
+    msg_ = lambda role, *c, u='': json.dumps({'type': role, 'uuid': u, 'message': {'content': list(c)}}, ensure_ascii=False)
+    use = lambda i, cmd: msg_('assistant', {'type': 'tool_use', 'id': i, 'input': {'command': cmd}})
+    res = lambda i, out, err=False: msg_('user', {'type': 'tool_result', 'tool_use_id': i, 'content': out, 'is_error': err})
+    hk = json.dumps({'type': 'attachment', 'uuid': 'h1', 'attachment': {'type': 'hook_additional_context', 'content': ['Konst прийняв вигляд — рецепт (RECIPE-1, …)']}}, ensure_ascii=False)
+    open(rt, 'w', encoding='utf-8').write('\n'.join([hk, hk, use('t1', 'sed -n 1,9p cookbook/x'), res('t1', '\n'.join(lines)), use('t2', 'grep -n рядок cookbook/x'), res('t2', 'інший ' + lines[0]),
+        use('t3', 'cat notes'), res('t3', '\n'.join('інший ' + l for l in lines) + '\nрецепт (RECIPE-1 у файлі — не питання'), res('t4', 'PreToolUse:Write hook error: бракує: кукбук', True),
+        msg_('assistant', {'type': 'text', 'text': '💡 Пропоную\nРецепт: тост · схожі: `A9` — доповнюю\nрецепт: `A9` — беру механіку'})]) + '\n')
+    r23 = recipe_use(rt, [rv]) or ('', '')
+    rcases += [('(23) спитано 2 (повтор рядка й текст файла — ні) · відкрито лише A9 (греп і чужа команда — ні) · пропозиція 1 (зуб HC_INJECT=recipes)', r23 == ('ⓘ', '(23) рецепти за сесію: спитано 2 · відкрито 1 (A9) · пропозицій 1')),
+               ('(23) журналу нема → «не перевірено», не 0', 'не перевірено' in (recipe_use(os.path.join(tf, 'none.jsonl')) or ('', ''))[1])]
     # чужі ✗ (QR CC-28): репо без комітів сесії — ⓘ, своє — ✗; нема жодного свого — як було
     _k = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_FRN'
     f1, f2 = os.path.join(tf, 'MineR'), os.path.join(tf, 'OtherR')
