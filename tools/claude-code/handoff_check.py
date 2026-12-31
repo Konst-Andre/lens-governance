@@ -303,7 +303,9 @@ def attachments(repos, tr=None):
 COMPACT_ROW = re.compile(r'(?i)стиснення\s*(?:№\s*)?\d+')
 def compactions(repos, tr=None):
     """(19) REV-7 Д3 (EquipLens S62): стиснень у журналі сесії (system · compact_boundary) ⇒ стільки ж рядків «стиснення N» у самері
-    (переказ звірено — postcompact_check; без рядка стиснення пройшло без звірки, і чат, що не встиг у git, міг загубитись). → (знак, текст) або None."""
+    (переказ звірено — postcompact_check; без рядка стиснення пройшло без звірки, і чат, що не встиг у git, міг загубитись). → (знак, текст) або None.
+    Рядки рахуються лише в самері тих репо, чиє самері міняла ця сесія (EXAM-3 §6 п. 19: чотири рядки чужого самері ядра сховали, що в самері продукту
+    їх нема). Зуб: HC_INJECT=allsum — самері всіх репо."""
     if os.environ.get('HC_INJECT') == 'compact': return None   # зуб selftest
     tr = tr or session_transcript()
     if not tr or not os.path.isfile(tr): return ('ⓘ', '(19) стиснення: не перевірено — журналу сесії нема')
@@ -314,8 +316,16 @@ def compactions(repos, tr=None):
         except ValueError: continue
         n += r.get('type') == 'system' and r.get('subtype') == 'compact_boundary'
     if not n: return None
-    rows = max((len(set(m.lower().replace('№', '').replace(' ', '') for m in COMPACT_ROW.findall(open(s, encoding='utf-8').read())))
-                for s in filter(None, (latest_summary(r) for r in repos))), default=0)
+    tail_, every = session_tail(), os.environ.get('HC_INJECT') == 'allsum'
+    if not tail_ and not every: return ('ⓘ', f'(19) стиснення: не перевірено — {n} у сесії, а ідентифікатора сесії нема (чиє самері — не видно)')
+    def rows_of(r):
+        fs = (git(r, 'log', f'--grep=session_{tail_}', '--name-only', '--format=') + '\n' + git(r, 'diff', '--name-only', 'HEAD') + '\n'
+              + git(r, 'ls-files', '--others', '--exclude-standard')).split('\n')
+        own = {os.path.join(r, f) for f in fs if SUMF.search(f) and os.path.isfile(os.path.join(r, f))}
+        if not own and not every: return 0
+        own |= set(filter(None, [latest_summary(r)]))
+        return len({m.lower().replace('№', '').replace(' ', '') for s in own for m in COMPACT_ROW.findall(open(s, encoding='utf-8').read())})
+    rows = max(map(rows_of, repos), default=0)
     if rows >= n: return ('✓', f'(19) стиснень у сесії {n} · рядків «стиснення N» у самері {rows}')
     return ('✗', f'(19) стиснень у сесії {n}, а рядків «стиснення N» у самері {rows} → рядок §1 «стиснення {rows + 1}: переказ ✓ / загубив …» з виводу postcompact_check (NIGHT_SHIFT §2-б п.3)')
 
@@ -1019,6 +1029,7 @@ JPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hooks', 'HOOK_
 CHECKLIST = ("Ревізія — без переїзду: ✗ — виправ, закоміть і запуш; ⚠ — звір. Потім пройди сесію (git log з її початку) і для КОЖНОГО: рішення Konst чи агента → `DECISIONS` (В-N) або бриф; "
              "новий прилад → карта репо (REPO_LAYOUT) + «Прилади продуктів» ядра; нове правило → CLAUDE.md / профіль / рецепт; зміна стану → брифи §0 і черга; урок → свій дім + рядок у самері; "
              "💡 без відповіді → самері §0 «💡 чекає вироку Konst». Звіт Konst — таблиця «що · дім · коміт» (заготовка — handoff_check.py revision --table, з git log) і «чого ще нема». "
+             "Свої «руки» ДО відповіді іспиту (EXAM-3): аркуш вище (`handoff_exam.py sheet`) → `hand <файл>`; без них іспит не показує відповідь і не приймає вирок. "
              "Іспит нового агента (REV-5 Л2) — `python3 <ядро>/tools/claude-code/handoff_exam.py run` на фінальному HEAD (без --model — удвох: Haiku і друга модель складають окремо, зводиш ти; друга недоступна — лише Haiku) (модель · effort · навіщо — у чат до запуску): звір кожну відповідь таблицею «питання · відповідь · правда з репо · ✓/✗», виправ, закоміть, повтори; вирок кожному пункту — `handoff_exam.py verdict <файл>` («N ✓|✗|? `шлях:рядок` «цитата рядка» чому»; ✗ лише з доказом і цитатою — REV-8); печатка «ревізія ✓» — лише з іспитом на HEAD і «незрозуміло 0» або «справжніх 0 з K». "
              "З пам'яті сесії ревізія не робиться — лише з цього виводу. Правив самері чи стартове після цього прогону — revision ще раз: печатка нижче старіє з HEAD; "
              "у звіті — її рядок як є, не «ревізія ✓» своїми словами (гачок promise-guard зупинить).")
@@ -1285,9 +1296,17 @@ def revision(root='/home/user', once=None):
     ls_ = [l.strip() for l in txt.splitlines()]
     mc = {'bad': sum(1 for l in ls_ if l.startswith('✗')), 'checks': sum(1 for l in ls_ if l[:1] in '✓⚠✗ⓘ'), 'unver': sum(1 for l in ls_ if l.startswith('ⓘ') and 'не перевірено' in l and not l.startswith('ⓘ чуже')),
           'warns': [f'чужих ✗ {n_}' for n_ in [sum(l.startswith('ⓘ чуже ✗') for l in ls_)] if n_] + list(dict.fromkeys(warn_subj(l) for l in ls_ if l.startswith('⚠')))}
+    try:   # EXAM-3 крок 8: ✗ ревізії за сесію — «прилад» у зведенні вироку (окремий файл: мітку ревізії знімає стиснення)
+        seen = json.load(open(rev_mark() + '.seen', encoding='utf-8')) if os.path.exists(rev_mark() + '.seen') else []
+        seen = sorted(set(seen) | {re.sub(r'\d+', '#', warn_subj(l.lstrip('✗ '))) for l in ls_ if l.startswith('✗')})
+        json.dump(seen, open(rev_mark() + '.seen', 'w', encoding='utf-8'), ensure_ascii=False)
+    except (OSError, ValueError, TypeError): pass
     s = seal(rs, mc['bad'], mc['checks'], mc['unver'], mc['warns'])
     open(rev_mark(), 'w').write(f'{int(time.time())} {h}\n{s}\n' + json.dumps(mc, ensure_ascii=False))   # другий рядок — печатка: її судить done() (PreCompact · REV-2 · promise-guard ④), не наявність мітки (REV-8 Р1); третій — машинна частина (кеш за HEAD, крок 7 EXAM-2)
     if once: open(once, 'w').write(h)
+    try:   # EXAM-3 крок 8: аркуш «рук» на порозі, раз на стан HEAD — перед чек-листом (ctx_watch бере його цілим)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import handoff_exam; txt += '' if os.environ.get('HC_INJECT') == 'nosheet' else '\n\n' + handoff_exam.sheet_once(rs)
+    except Exception as e: txt += f'\n\nне перевірено: аркуш рук ({type(e).__name__})'
     return txt + '\n\n' + CHECKLIST + '\n\n' + s, bool(bad or miss)
 
 def gate(root='/home/user'):
@@ -1304,6 +1323,7 @@ NOT_CODE = ('.md', '.json', '.webp', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.
 
 
 def selftest():
+    os.environ['LENS_EXAM_MARK'] = os.path.join(tempfile.mkdtemp(prefix='hc-exam-'), 'm.md')   # крок 8: аркуш ревізії фікстур — не в мітку справжньої сесії
     os.environ['LENS_EXAM_DUO'] = 'off'   # S86: сторож іспиту удвох (handoff_exam) — свої кейси там; фікстури тут не бачать codex контейнера
     os.environ['LENS_KERNEL_TMP'] = os.path.join(tempfile.gettempdir(), 'hc-no-kernel-clone')   # фікстури не бачать /tmp/lens-governance контейнера
     _e = tempfile.mkstemp(suffix='.jsonl')[1]; os.environ['LENS_TRANSCRIPT'] = _e   # REV-5 (12): фікстури не бачать справжній журнал сесії (у ньому зображення Konst)
@@ -1548,6 +1568,7 @@ def selftest():
     # REV-1: одна точка ревізії — revision (вивід + чек-лист + мітка, повтор на тому самому HEAD — тиша) · gate (лише ✗) · клон лише для читання — не репо сесії
     os.environ['LENS_REV_MARK'] = os.path.join(tf, 'rev'); rg = os.path.dirname(mk(good)); rd = os.path.dirname(mk(good, dirty=True)); once = os.path.join(tf, 'once')
     t1, _ = revision(rg, once); t2, _ = revision(rg, once)
+    open(os.path.join(rd, 'Prod', 'lens/A.md'), 'a').write('бруд'); revision(rd); seen8 = json.load(open(rev_mark() + '.seen', encoding='utf-8'))
     _home, _lt, _sid = os.environ.get('HOME'), os.environ.pop('LENS_TRANSCRIPT', None), os.environ.get('CLAUDE_CODE_SESSION_ID')
     th = tempfile.mkdtemp(); os.makedirs(th + '/.claude/projects/a'); os.makedirs(th + '/.claude/projects/b')
     open(th + '/.claude/projects/a/OWN.jsonl', 'w').write('{}\n'); time.sleep(0.05); open(th + '/.claude/projects/b/CHILD.jsonl', 'w').write('{}\n')
@@ -1557,7 +1578,9 @@ def selftest():
     else: os.environ['CLAUDE_CODE_SESSION_ID'] = _sid
     rsh = os.path.dirname(mk('# S\n## §0 ВІДКРИТЕ\n- далі\n## §6 Стартове\n```text\nСтарт: bash tools/env_check.sh → самері.\n```\n')); tsh, _ = revision(rsh)
     ro = os.path.dirname(mk(good, dirty=True)); open(os.path.join(ro, 'Prod', '.git', 'lens-readonly'), 'w').close()
-    rcases = [('журнал сесії — свій (<CLAUDE_CODE_SESSION_ID>.jsonl), не свіжіший дочірній claude -p (S75: «слова Konst» читали промпт дитини)', (own_tr or '').endswith('/a/OWN.jsonl')),
+    sheet8 = ('EXAM-3 крок 8: ревізія показує аркуш рук перед чек-листом; ✗ за сесію копиться для «приладу» (зуб HC_INJECT=nosheet)',
+              'Аркуш рук (EXAM-3' in t1 and t1.index('Аркуш рук') < t1.index(CHECKLIST) and any('незакомічене' in x for x in seen8))
+    rcases = [sheet8, ('журнал сесії — свій (<CLAUDE_CODE_SESSION_ID>.jsonl), не свіжіший дочірній claude -p (S75: «слова Konst» читали промпт дитини)', (own_tr or '').endswith('/a/OWN.jsonl')),
               ('revision: сторож START-1 — блок «стартове» з ⚠ (аудит Sonnet 12.12 №13: розбір самері зламався — блок тихо порожній; з тіні S85)', 'стартове (сторож START-1)' in tsh and '⚠ стартове' in tsh and 'env_check.sh' in tsh),
               ('revision: повний вивід + чек-лист «що без дому» + мітка для сторожа стиснення', 'Звіт Konst — таблиця' in t1 and '— Prod' in t1 and os.path.exists(os.environ['LENS_REV_MARK'])),
               ('revision: той самий HEAD удруге (once) → тиша', t2 == ''),
@@ -1642,7 +1665,13 @@ def selftest():
     cb = json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto'}}) + '\n'
     trc = os.path.join(tf, 'trc.jsonl'); open(trc, 'w').write(cb + cb)
     rc1 = mk_nl(good_nl.replace('- далі', '- стиснення 1: переказ ✓; далі')); rc2 = mk_nl(good_nl.replace('- далі', '- Стиснення 1 · стиснення 2: переказ ✓; далі'))
+    _k19 = os.environ.get('CLAUDE_CODE_REMOTE_SESSION_ID'); os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_T'
     c1, c2 = compactions([rc1], trc), compactions([rc2], trc)
+    ro19 = mk_nl(good_nl.replace('- далі', '- стиснення 1 · стиснення 2: переказ ✓; далі')); sh(ro19, 'git', 'commit', '-q', '--amend', '-m', 'чуже самері\n\nClaude-Session: https://claude.ai/code/session_OLD')
+    c3 = compactions([mk_nl(good_nl), ro19], trc); tz = os.path.join(tf, 'trc0.jsonl'); open(tz, 'w').write(cb)
+    c4 = compactions([ro19], tz)
+    os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID'); _k19 and os.environ.__setitem__('CLAUDE_CODE_REMOTE_SESSION_ID', _k19)
+    rcases += [('(19) §6 п. 19: рядки «стиснення» лише в чужому самері → ✗ (зуб HC_INJECT=allsum)', bool(c3) and c3[0] == '✗' and bool(c4) and c4[0] == '✗')]
     o6 = tempfile.mkdtemp(prefix='sg-'); sh(o6, 'git', 'init', '-q', '--bare'); r6 = mk_nl(good_nl); sm6 = live_summary(r6)
     sh(r6, 'git', 'remote', 'add', 'origin', o6); sh(r6, 'git', 'push', '-q', 'origin', 'HEAD:main'); sh(r6, 'git', 'fetch', '-q', 'origin')
     g6a = summary_gap(r6, sm6, '')

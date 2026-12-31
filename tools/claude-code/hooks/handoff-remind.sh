@@ -2,8 +2,8 @@
 # живе доки: сесії переїжджають у нові чати, а пам'ять — лише репо (профіль Konst «САМЕРІ»).
 # Дім — lens-governance:tools/claude-code/hooks/ (HOOK-3.2, бриф — archive/summaries/Lens_gov/Lens_kernel_BRIEF_HOOK-3.2_closed.md; «так» Konst 09.10.2026).
 # Подія UserPromptSubmit: у повідомленні Konst — команда переїзду («переїжджаємо» · «переїжджай…» · «переїхати» · «переїдемо» · «нова / нову сесію» · «стартове повідомлення»; іменник «переїзд» — ні, це розповідь) →
-# tools/claude-code/handoff_check.py на кожне репо сесії (/home/user/*, де є sessions/ чи docs/summary; без .git/lens-readonly) → additionalContext: рядки ✓/⚠/✗ + чек-лист
-# «очима нового агента». Повідомлення Konst не блокує. Тиша: перше повідомлення сесії (стартове саме містить «переїзд» — переїжджати
+# tools/claude-code/handoff_check.py на кожне репо сесії (/home/user/*, де є sessions/ чи docs/summary; без .git/lens-readonly) → additionalContext: рядки ✓/⚠/✗ + вказівник
+# на аркуш рук (`handoff_exam.py sheet`, EXAM-3 крок 8; текстовий чек-лист «очима нового агента» прибрано 31.12.2026). Повідомлення Konst не блокує. Тиша: перше повідомлення сесії (стартове саме містить «переїзд» — переїжджати
 # ще нема з чого) · повтор без нових комітів (позначка /tmp/lens-handoff-<session_id> = HEAD усіх репо) · помилка розбору.
 # Формат — code.claude.com/docs/en/hooks «UserPromptSubmit» (поле prompt; additionalContext ≤ 10 000 знаків), 09.10.2026.
 # + HOOK-3.3 (Stop, пропуск Konst AE S136): відповідь-переїзд із «💡 Пропоную», а ні стартове в ній, ні §0 найновішого самері не мають рядка «💡 …» з її суттю → block
@@ -68,14 +68,11 @@ def run(d, roots, mark_dir='/tmp'):
         return "Гачок «ревізія пам'яті» (AE S109 · REV-1) — handoff_check revision:\n" + r.stdout.strip()[-8000:]
     r = subprocess.run([sys.executable, HC, *rs], capture_output=True, text=True)
     return ("Гачок «перевірка пам'яті перед переїздом» (HOOK-3.2) — handoff_check:\n" + r.stdout.strip()[:6000] +
-            "\n\nДо стартового повідомлення: ✗ — виправ, закоміть і запуш; ⚠ — звір. Потім прочитай §0 і стартове ОЧИМА НОВОГО АГЕНТА: "
-            "(а) з першого екрана ясно, що робимо далі й у якому порядку? (б) нема історії замість «як є»? "
-            "(в) кожне правило сесії — у своєму домі, а не лише в самері? (г) план має «зараз і далі» зверху? "
-            "(д) що новий агент мусить знати, а воно є лише в чаті (рішення, побажання й побоювання Konst — як побажання, не як догма)? "
-            "Знахідки — виправ, закоміть і запуш, тоді стартове в чат. Якщо Konst не переїжджає (слово випадкове) — проігноруй цей контекст.")
+            "\n\nДо стартового повідомлення: ✗ — виправ, закоміть і запуш; ⚠ — звір. Потім — аркуш рук: `python3 " + os.path.join(os.path.dirname(HC), 'handoff_exam.py') + " sheet` → `hand <файл>` (EXAM-3): "
+            "пункти з фактів сесії, кожна відповідь з адресою. Знахідки — виправ, закоміть і запуш, тоді стартове в чат. Якщо Konst не переїжджає (слово випадкове) — проігноруй цей контекст.")
 
 def selftest():
-    t = tempfile.mkdtemp(prefix='hr-'); os.environ['LENS_REV_MARK'] = os.path.join(t, 'revmark'); os.environ.update(LENS_EXAM_DUO='0', LENS_SELFTEST_LOG=os.path.join(t, 'no-selftest.log'))   # S87: без Terra контейнера й без справжнього журналу selftest (там ✗ самого гачка → коло через report)   # REV-1: тест не ставить справжню мітку «ревізію зроблено»
+    t = tempfile.mkdtemp(prefix='hr-'); os.environ['LENS_REV_MARK'] = os.path.join(t, 'revmark'); os.environ['LENS_EXAM_MARK'] = os.path.join(t, 'exam'); os.environ.update(LENS_EXAM_DUO='0', LENS_SELFTEST_LOG=os.path.join(t, 'no-selftest.log'))   # S87: без Terra контейнера й без справжнього журналу selftest (там ✗ самого гачка → коло через report)   # REV-1: тест не ставить справжню мітку «ревізію зроблено»
     r = os.path.join(t, 'Prod')
     os.makedirs(os.path.join(r, 'sessions'))
     sh = lambda *c: subprocess.run(c, cwd=r, check=True, capture_output=True)
@@ -96,7 +93,7 @@ def selftest():
         _p(*a, **k)
     for name, d, want in cases:
         out = run(d, [t], t)
-        ok = (out is None) if want is None else (out is not None and want in out and 'НОВОГО АГЕНТА' in out)
+        ok = (out is None) if want is None else (out is not None and want in out and 'handoff_exam.py sheet' in out)
         print(('✓' if ok else '✗') + ' ' + name); bad += not ok
     open(os.path.join(r, 'x.md'), 'w').write('x'); sh('git', 'add', '-A'); sh('git', 'commit', '-qm', 'x')
     ok = run(D('Стартове повідомлення дай', mid), [t], t) is not None
@@ -121,8 +118,8 @@ def selftest():
     print(('✓' if ok else '✗') + ' Stop REV-2: мітка є, печатка ⚠ (мітку пише й гачок порога) → block'); bad += not ok
     open(rm, 'a').write(' · стеля іспиту: 3 кола (зупиняло 5 → 3 → 1) · x\n')
     o1 = stop(S(MV + TB, s='v5'), [t], t); o2 = stop(S(MV + TB + '\nВід тебе: стеля іспиту — лишилось одне: черга.', s='v6'), [t], t)
-    ok = o1 is not None and 'стеля іспиту: 3 кола' in o1 and (o2 is None or 'REV-2' not in o2)
-    print(('✓' if ok else '✗') + ' Stop EXAM-3 (ґ): стеля трьох кіл → block, доки Konst не сказано; сказано у звіті → пропускає, а не нове коло'); bad += not ok
+    ok = o1 is not None and 'стеля іспиту: 3 кола' in o1 and '«Від тебе»' not in o1 and (o2 is None or 'REV-2' not in o2)
+    print(('✓' if ok else '✗') + ' Stop EXAM-3 (ґ): стеля трьох кіл → block без питання до Konst, доки у звіті нема рядка; є → пропускає, а не нове коло'); bad += not ok
     sealed()
     o = stop(S(MV, s='v3'), [t], t); ok = o is not None and 'таблиці ревізії' in o and hh in o
     print(('✓' if ok else '✗') + ' Stop REV-2: свіжа мітка, без таблиці й без коміту сесії → block з обома'); bad += not ok
@@ -271,7 +268,7 @@ def rev_gap(msg, rs):
     gaps = []
     ok, why = HCK.done(rs)   # REV-8 латка 1: та сама перевірка, що в PreCompact — печатка ✓ на HEAD + іспит + push, не «мітка свіжіша за коміт»
     if not ok and why.startswith('стеля іспиту'):   # EXAM-3 (ґ): три кола чи зупиняльних не меншає — переїзд пускаємо, коли Konst це прочитає
-        if 'стеля іспиту' not in msg: gaps.append(f'{why} → ще одного кола не роби: скажи Konst у «Від тебе» рядком «стеля іспиту: …» — що саме лишилось')
+        if 'стеля іспиту' not in msg: gaps.append(f'{why} → ще одного кола не роби: виріши сам і дай у звіті рядок «стеля іспиту: …» — чим скінчилось і що лишилось (не питання Konst)')
     elif not ok:
         gaps.append(f'ревізію не завершено ({why}) → python3 lens-governance/tools/claude-code/handoff_check.py revision (✗ — виправ, коміт, push, ще раз) і іспит handoff_exam.py run на HEAD')
     if not TABLE.search(msg):

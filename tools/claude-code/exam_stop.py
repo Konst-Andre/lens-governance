@@ -10,7 +10,7 @@
 #   записують, огляду воно не відкриває (freedom251.com). Застереження: після чистого звіту повторний огляд 6 разів знайшов зупиняльне
 #   (arXiv 2611.05094) — тому «зупиняє 0» не звучить як «чисто», а дрібне йде в печатку числом.
 # Кличе handoff_exam.py (verdict · state · delta). Руками: python3 exam_stop.py selftest · python3 exam_stop.py place <Репо:шлях:рядок> [<корінь>]
-# Зуби: STOP_INJECT=minor — усе дрібне · words — слова не судяться · unknown — невпізнане дрібне · oneline — зі зміни судиться лише перший рядок.
+# Зуби: STOP_INJECT=minor — усе дрібне · words — слова не судяться · unknown — невпізнане дрібне · oneline — зі зміни судиться лише перший рядок · catches — журнал вад старить.
 #   Кожен мусить дати ✗ у selftest.
 # Аудит 29.12.2026: Sonnet 5.6 high — 18 вад, Haiku 5.5 medium після правок — ще 3; усі взято (№10 — без самого «Konst»: воно в кожному записі
 #   рішень); вироки — reviews/audit/2026-12-29_exam-stop-sonnet.md, 2026-12-29_exam-3-haiku.md.
@@ -183,6 +183,7 @@ def small(rs, h0, h1, live, nexts):
         for path, side, n, _ in hs:
             if os.environ.get('STOP_INJECT') == 'oneline' and (side == 'old' or path in done): continue
             done.add(path)
+            if path.endswith('tools/claude-code/exam_catches.tsv') and os.environ.get('STOP_INJECT') != 'catches': continue   # EXAM-3 крок 8: журнал вад, його пише сам вирок
             if not n:
                 if OLD.search(path): continue
                 return f'{os.path.basename(r)}:{path} — змінено права чи нетекстовий файл'
@@ -248,6 +249,7 @@ def selftest():
               ('№16: лише права файла чи порожній файл → зупиняє', 'права' in ch('run.sh', 'x\n', 0o755) and 'права' in ch('site/new.txt', '')),
               ('№5: клас — з усіх адрес пункту, не з обраного доказу', by_ref('prod:reviews/x.md:1', 'порядок · `prod/docs/CHERGA.md:1` ⟂ `prod/reviews/x.md:1`', rs, hd, lv, nn)[0] and by_ref('prod:docs/README.md:1', 'опис · `docs/README.md:1` і `:1`', rs, hd, lv, nn) == (False, 'довідка чи історія')),
               ('№18: рядка чи файла нема → зупиняє', by_ref('prod:docs/README.md:999', '', rs, hd, lv, nn)[0] and by_ref('prod:docs/нема.md:1', '', rs, hd, lv, nn)[0])]
+        T += [('крок 8: дописаний журнал вад іспиту — не зупиняльна зміна (зуб catches)', ch('tools/claude-code/exam_catches.tsv', 'a\tb\n') == '')]
         put(R, 'docs/summary/P_SUMMARY_s2.md', '## §0 y\n1. `UI-1` далі\n'); ci(R)
         T += [('№17: живе самері — на коміті мітки, не нинішнє', ctx(rs, hd, sm)[0][R].endswith('_s1.md') and ctx([R], {R: 'HEAD'}, sm)[0][R].endswith('_s2.md'))]
     finally: shutil.rmtree(root, ignore_errors=True)

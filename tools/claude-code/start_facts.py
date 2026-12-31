@@ -325,7 +325,7 @@ def _start(root, launch=True, login=False):
     elif new and os.environ.get('LENS_EXAM_AUTO', '1') not in ('0', 'off'):
         log = Path(tempfile.gettempdir(), f'lens-exam-auto-{sid or "nosid"}.txt')
         if log.exists():   # №6: замок — іспит цієї сесії вже запущено
-            return out + [f'ⓘ іспит цієї сесії вже запущено — {log}; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
+            return out + ['ⓘ іспит цієї сесії вже запущено; стан: python3 <ядро>/tools/claude-code/handoff_exam.py state']
         duo = codex_ok()   # S82 (Konst 15.12: «Хаукі разом з Терою»): є codex і вхід — Terra другою, своя мітка; нема — лише Haiku, без шуму
         wait = not duo and (login or codex_coming())   # вхід видано на старті чи codex ще ставиться (S85) — Terra чекає до LOGIN_WAIT с, знімок HEAD — зараз
         if launch:
@@ -336,8 +336,8 @@ def _start(root, launch=True, login=False):
                 subprocess.Popen(['python3', str(KERNEL / 'tools/claude-code/handoff_exam.py'), 'run', str(root), '--model', EXAM2[0], '--spare', '--max-turns', '120'] + (['--wait-login', str(LOGIN_WAIT)] if wait else []),
                                  stdout=open(f'{str(log)[:-4]}.{EXAM2[0]}.txt', 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
         out.append(f'ⓘ іспит нового агента запущено машиною: {EXAM[0]} · {EXAM[1]} · {EXAM[2]}'
-                   + (f' + {EXAM2[0]} ({EXAM2[1]}{"; чекає входу Codex до " + str(LOGIN_WAIT // 60) + " хв" if wait else ""}; вивід — {str(log)[:-4]}.{EXAM2[0]}.txt; вирок — verdict <файл> --model {EXAM2[0]})' if duo or wait else '') + ' · знімок HEAD до коміту народження; '
-                   f'вивід — {log} (порожній, доки йде; готово — рядок «іспит … незрозуміло N»); сам `run` не кличеш; '
+                   + (f' + {EXAM2[0]} ({EXAM2[1]}{"; чекає входу Codex до " + str(LOGIN_WAIT // 60) + " хв" if wait else ""}; вирок — verdict <файл> --model {EXAM2[0]})' if duo or wait else '') + ' · знімок HEAD до коміту народження; '
+                   f'відповідь прийде рядком, видно її лише після твоїх «рук» (handoff_exam.py sheet → hand <файл>); сам `run` не кличеш; '
                    f'стан — python3 <ядро>/tools/claude-code/handoff_exam.py state; вироки — handoff_exam.py verdict <файл «N ✓|✗ `шлях:рядок` «цитата» чому»>')
     return out
 
@@ -426,7 +426,7 @@ def selftest():
             t('нова сесія — «народи S8» і витіснення S6', any('народи S8' in l and 'S6_Z.md' in l for l in out))
             t('рядок іспиту — команда стану й вироків', any('handoff_exam.py state' in l and 'verdict' in l for l in out))
             t('нова сесія — іспит з моделлю й ціною в рядку', any('іспит нового агента запущено машиною: claude-haiku-5-5 · medium' in l for l in out))
-            t('S82: є codex — іспит удвох: Haiku + друга модель, свій вивід і вирок --model', any(f'+ {EXAM2[0]} (' in l and f'.{EXAM2[0]}.txt' in l and f'--model {EXAM2[0]}' in l for l in out))
+            t('S82: є codex — іспит удвох: Haiku + друга модель, вирок --model, без шляхів до відповідей', any(f'+ {EXAM2[0]} (' in l and f'--model {EXAM2[0]}' in l for l in out))
             # S82 вхід Codex першим рядком: підставний codex_login (LENS_CODEX_LOGIN_CMD), входу нема (codex_ok → False)
             _ck = codex_ok; codex_ok = lambda: False
             try:

@@ -239,14 +239,16 @@ def revise():
         prev_p = once + '.txt'; prev = open(prev_p, encoding='utf-8').read() if os.path.exists(prev_p) else None
         open(prev_p, 'w', encoding='utf-8').write(t)
         body, seal = t.split('\n\n' + hc.CHECKLIST)[0], t.rstrip().splitlines()[-1]
+        body, head, sheet = body.partition('\n\nАркуш рук (EXAM-3' if os.environ.get('CW_INJECT') != 'sheetcut' else '\0')   # крок 8: аркуш — цілим, поза обрізанням і «лише нове»
+        sheet = head + sheet; room = 5000 - len(sheet)
         if prev is None:   # REV-8 Р3 (Sonnet B3 ⟂ Sol 6): `t[:6000]` різав хвіст — печатку й кінець CHECKLIST; тіло ріжемо, хвіст — завжди
             if os.environ.get('CW_INJECT') == 'cut': return '\n\nРЕВІЗІЯ — сама, на порозі:\n' + t[:6000]   # зуб: стара поведінка
-            return ('\n\nРЕВІЗІЯ — сама, на порозі (REV-1; той самий прохід, що на слово Konst «ревізія»):\n' + body[:5000]
-                    + ('\n… (обрізано — повний: python3 <ядро>/tools/claude-code/handoff_check.py revision)' if len(body) > 5000 else '') + '\n\n' + hc.CHECKLIST + '\n\n' + seal)
+            return ('\n\nРЕВІЗІЯ — сама, на порозі (REV-1; той самий прохід, що на слово Konst «ревізія»):\n' + body[:room]
+                    + ('\n… (обрізано — повний: python3 <ядро>/tools/claude-code/handoff_check.py revision)' if len(body) > room else '') + sheet + '\n\n' + hc.CHECKLIST + '\n\n' + seal)
         old = set(prev.splitlines())
         new = [l for l in body.splitlines() if l.strip() and (l not in old or l.strip().startswith('✗')) and l != seal]
         return ('\n\nРЕВІЗІЯ на порозі — лише ✗ і нове проти попереднього прогону (повний звіт і чек-лист — '
-                'python3 <ядро>/tools/claude-code/handoff_check.py revision):\n' + '\n'.join(new[:60]) + ('\n' if new else '') + seal)
+                'python3 <ядро>/tools/claude-code/handoff_check.py revision):\n' + '\n'.join(new[:60]) + ('\n' if new else '') + (sheet.strip() + '\n' if sheet else '') + seal)
     except Exception as e: return f' · ревізія сама не запустилась ({type(e).__name__}) — python3 <ядро>/tools/claude-code/handoff_check.py revision'
 
 def step_mark():
@@ -361,7 +363,7 @@ def selftest():
     open(f'{rp}/docs/summary/P_SUMMARY_X.md', 'w').write('## §0 ВІДКРИТЕ\n- x\n\n```text\nСТАРТ: x\n```\n')
     for c in (['init', '-q'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 's', '--allow-empty'], ['add', '-A'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 's2']):
         subprocess.run(['git', '-C', rp, *c], capture_output=True)
-    os.environ.update(LENS_ROOT=rt, CLAUDE_CODE_SESSION_ID='REVTEST', LENS_REV_MARK=f'{d}/revmark')
+    os.environ.update(LENS_ROOT=rt, CLAUDE_CODE_SESSION_ID='REVTEST', LENS_REV_MARK=f'{d}/revmark', LENS_EXAM_AUTO_CMD='true', LENS_EXAM_MARK=f'{d}/exam.md')   # фікстура не пускає платний іспит і не пише в /tmp сесії
     for f in ('/tmp/lens-ctxrev-REVTEST', '/tmp/lens-ctxrev-REVTEST.txt'):
         if os.path.exists(f): os.remove(f)
     o1 = hook({'hook_event_name': 'UserPromptSubmit', 'transcript_path': tr('r1', [a(330_000)])}, T0); o2 = hook({'hook_event_name': 'PostToolUse', 'tool_input': {'command': 'git commit -m z'}, 'transcript_path': tr('r2', [a(330_000)])}, T0)
@@ -426,8 +428,11 @@ def selftest():
         def sid(self): return 'st-' + str(os.getpid())
         def revision(self, root, once):
             _F.n += 1; return (f'  ✓ старе\n  ✗ біда\n  ⚠ нове{_F.n}\n' + ('  ⓘ довге\n' * (900 if _F.n == 3 else 0)) + f'\nЧЕК\n\nревізія ✗ · HEAD x@{_F.n}', True)
-    global _hc; keep = _hc; _hc = lambda: _F()
+    class _S(_F):   # EXAM-3 крок 8: аркуш рук після довгого тіла — не обрізається
+        def revision(self, root, once): return ('  ⓘ довге\n' * 900 + '\nАркуш рук (EXAM-3 крок 8): проба\n1. пункт-аркуша\n\nЧЕК\n\nревізія ✗ · HEAD y', True)
+    global _hc; keep = _hc; _hc = lambda: _S()
     try:
+        rs1 = revise(); os.remove(f'/tmp/lens-ctxrev-st-{os.getpid()}.txt'); _hc = lambda: _F()
         r1, r2 = revise(), revise()
         os.remove(f'/tmp/lens-ctxrev-st-{os.getpid()}.txt'); r3 = revise()   # REV-8 Р3: довгий перший звіт (≈ 9 тис. знаків) — хвіст цілий
     finally:
@@ -435,6 +440,7 @@ def selftest():
         for x in ('', '.txt'):
             try: os.remove(f'/tmp/lens-ctxrev-st-{os.getpid()}' + x)
             except OSError: pass
+    case('ревізія на порозі: аркуш рук цілий і після довгого тіла (зуб CW_INJECT=sheetcut)', '1. пункт-аркуша' in rs1 and 'обрізано' in rs1 and len(rs1) < 8000)
     case('ревізія на порозі: перша — повна з чек-листом', 'ЧЕК' in r1 and '✓ старе' in r1)
     case('ревізія на порозі: друга — лише ✗ і нове + печатка, без старого ✓ і чек-листа',
          '✗ біда' in r2 and '⚠ нове2' in r2 and '✓ старе' not in r2 and 'ЧЕК' not in r2 and r2.rstrip().endswith('HEAD x@2'))
