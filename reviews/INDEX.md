@@ -109,3 +109,4 @@
 | 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_MODELS.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_models-md.md` |
 | 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_PROFILE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_profile-md.md` |
 | 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_SHOTS.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_shots-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_templates_env_check | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_templates_env_check.md` |
