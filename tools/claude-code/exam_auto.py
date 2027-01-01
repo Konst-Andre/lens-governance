@@ -99,7 +99,11 @@ def fresh(m, rs):
     H = m[''][0].split(' ')
     def older(h):
         x = h.split(' ')
-        return h != m[''][0] and len(x) == len(H) == len(rs) and all(subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', a, b], capture_output=True).returncode == 0 for r, a, b in zip(rs, x, H))
+        anc = lambda r, a, b: subprocess.run(['git', '-C', r, 'merge-base', '--is-ancestor', a, b], capture_output=True).returncode == 0
+        if h == m[''][0] or len(H) != len(rs): return False
+        if len(x) == len(H): return all(anc(r, a, b) for r, a, b in zip(rs, x, H))
+        # репо додали посеред сесії: стара мітка коротша, місця не збігаються — кожен її sha шукаємо в будь-якому репо (Світло УЗ S31, 01.01.2027: terra зі старту лишалась боргом назавжди)
+        return len(x) < len(H) and all(any(anc(r, a, b) for r, b in zip(rs, H)) for a in x)
     return {k: v for k, v in m.items() if not k or v[1] is None or not older(v[0])}
 
 def need(rs, j=None, cap=True):
@@ -337,6 +341,7 @@ def selftest():
         os.environ['LENS_EXAM_WHO'] = 'sol'; sol = hx_mark(); os.environ.pop('LENS_EXAM_WHO'); g('commit', '-q', '--allow-empty', '-m', 'c2b'); h2 = hc.heads([R]); mark(2, 0, h2); put('docs/README.md', '# Довідка\n\nще уточнено\n'); g('commit', '-qam', 'c2c')
         vs = lambda h: open(sol, 'w', encoding='utf-8').write(f"{h}\nіспит · незрозуміло 5\n{{}}\n\n## 6\n\n<!--VERDICT-->\n{json.dumps(dict(head=h, k=5, real=4, stop=4, minor=[], stops=[]))}\n"); vs(h1); a1 = need([R]); vs(h2); a2 = need([R]); os.remove(sol)
         case('старе «зупиняло» Sol, закрите пізнішим чистим іспитом, — дельта; на тому ж HEAD — повний (зуб oldsol)', (a1, a2) == ('delta', 'run'))
+        fr = lambda x: fresh({'': (f'{h2} {h2}', 0, True), 'sol': (x, 4, True)}, [R, R]); case('репо додали посеред сесії: коротша мітка-предок — стара; чужий sha — борг (зуб oldsol)', 'sol' not in fr(h1) and 'sol' in fr('0' * 40))
         reset(); mark(2, 0, h1); put('docs/summary/S_SUMMARY_2912_s1.md', '# S1\n\n## §0 ВІДКРИТЕ\n\n**НАСТУПНИЙ КРОК** — `UI-2`.\n\n## §1 Журнал\n\nрядок\n'); g('commit', '-qam', 'c3')
         t = tick(290_000, 315_000); case('після «зупиняє 0» робота змінила §0 → сам не запускає, каже чому рівно раз (зуб mute)', 'останній чистий' in t and not job()['log'] and tick(291_000, 315_000) == '' and S() == '')
         import handoff_exam as hx; json.dump([dict(id=f'R{i}', calls={'claude': {'st': 'готово', 'stop': x}}) for i, x in enumerate((5, 3, 1))], open(hx.round_path(), 'w')); reset(); mark(2, 1); g('commit', '-q', '--allow-empty', '-m', 'c3b')
