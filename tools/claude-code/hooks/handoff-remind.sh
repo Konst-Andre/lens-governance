@@ -72,7 +72,7 @@ def run(d, roots, mark_dir='/tmp'):
             "пункти з фактів сесії, кожна відповідь з адресою. Знахідки — виправ, закоміть і запуш, тоді стартове в чат. Якщо Konst не переїжджає (слово випадкове) — проігноруй цей контекст.")
 
 def selftest():
-    t = tempfile.mkdtemp(prefix='hr-'); os.environ['LENS_REV_MARK'] = os.path.join(t, 'revmark'); os.environ['LENS_EXAM_MARK'] = os.path.join(t, 'exam'); os.environ.update(LENS_EXAM_DUO='0', LENS_SELFTEST_LOG=os.path.join(t, 'no-selftest.log'))   # S87: без Terra контейнера й без справжнього журналу selftest (там ✗ самого гачка → коло через report)   # REV-1: тест не ставить справжню мітку «ревізію зроблено»
+    t = tempfile.mkdtemp(prefix='hr-'); os.environ['LENS_REV_MARK'] = os.path.join(t, 'revmark'); os.environ['LENS_EXAM_MARK'] = os.path.join(t, 'exam'); os.environ.update(LENS_EXAM_DUO='0', HC_CORE='0', LENS_SELFTEST_LOG=os.path.join(t, 'no-selftest.log'))   # S87: без Terra контейнера й без справжнього журналу selftest (там ✗ самого гачка → коло через report)   # REV-1: тест не ставить справжню мітку «ревізію зроблено»
     r = os.path.join(t, 'Prod')
     os.makedirs(os.path.join(r, 'sessions'))
     sh = lambda *c: subprocess.run(c, cwd=r, check=True, capture_output=True)

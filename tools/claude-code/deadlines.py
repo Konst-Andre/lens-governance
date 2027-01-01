@@ -13,6 +13,7 @@
 #     Доказ руху (QUEUE-1, 01.01.2027 — досить було переписати дату): перший «▶» діє сам; новіша дата того самого `ID` чинна, лише коли від попередньої
 #     дати є коміт з `ID` у повідомленні, що міняє щось крім самої черги (день — київський). Повернення з «⏸» — новий відлік. Обрізана історія → ⚠.
 #     Межа: видно лише репо черги — роботу в репо продукту доводить коміт тут (самері, журнал чи рецепт з `ID`). «⏸» — лише на назване: бектики, посилання, ім'я латиницею.
+#     Черга ядра на старті й ревізії сесії продукту — `queue <ядро>` (`core_queue`; клон лише для читання → ⚠ замість ✗).
 #     Практика (31.12.2026): «fix now or close» без полиці — linear.app/now/zero-bugs-policy · hilton.org.uk/blog/zero-bug-policy. Третій стан («чекає»)
 #     лишаємо, бо тінь гачка чи вирок пристрою раніше дати не буває; міряємо рух, а не кількість закритих, — наш вибір.
 #   «⏰» без дати → ⚠ (одрук не зникає мовчки). Виконано — рядок геть або «⏰ ✅ …»; перенесено — нова дата + причина тим самим комітом.
@@ -20,7 +21,7 @@
 #   (github.com/sindresorhus/eslint-plugin-unicorn docs/rules/expiring-todo-comments.md); `todo_or_die` (github.com/searls/todo_or_die) — до строку
 #   тиша, після — помилка на кожному запуску, доки не розібрано. Беремо: явну дату, червоне до розв'язання. Додаємо: ⚠ за 7 дн. (сесії рідкі).
 #   Не беремо: пропуск дат у CI / «лише лог у проді» — у нас нагадування і є старт сесії.
-# Запуск:  python3 tools/claude-code/deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject]   · python3 tools/claude-code/deadlines.py selftest
+# Запуск:  python3 tools/claude-code/deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject]   · queue [<ядро>] [--today …]   · selftest
 #          зуб — DL_INJECT=blind … selftest (сліпий суд → червоніє) · idle (рух черги не судиться) · norun (доказ роботи не потрібен) · vague («⏸» на будь-що). Вихід: 0 — прострочених нема · 1 — є ✗ · 2 — виклик неправильний.
 import datetime, os, re, subprocess, sys, tempfile
 
@@ -170,6 +171,13 @@ def idle(repo, today):
     return out
 
 
+def core_queue(core, today=None):
+    """Черга ядра для сесії продукту (старт — гачок, ревізія — handoff_check) → рядки; клон лише для читання — ⚠ замість ✗."""
+    out = idle(core, today or datetime.date.today())
+    if not os.path.exists(os.path.join(core, '.git', 'lens-readonly')): return out
+    return ['⚠' + l[1:] + ' · ядро лише для читання — звідси не полагодити' if l.startswith('✗') else l for l in out]
+
+
 def check(repo='.', today=None, inject=False):
     today = today or datetime.date.today()
     items = scan(repo)
@@ -261,7 +269,9 @@ def selftest():
           ('доказ: після «⏸» друге оновлення знову потребує роботи', not do('P-3', '04') and not q([('P-3', '⏸ чекає: CI · до 10.12.2026')]) and not do('P-3', '05') and NW in J([('P-3', '▶ агент · 07.12.2026')])),
           ('«⏸»: «колись зробимо» → ✗ (зуб DL_INJECT=vague)', 'не каже, кого чи чого' in J([('P-4', '⏸ чекає: колись зробимо · до 10.12.2026')])),
           ('«⏸»: бектики, посилання, Konst / iPhone / CI / EquipLens → тиша', all(not q([('P-5', f'⏸ чекає: {w} · до 10.12.2026')]) for w in ('вирок `recipe-plan`', 'https://example.com/x', '[лист](docs/a.md)', 'вирок Konst', 'запис iPhone', 'CI', 'крок EquipLens'))),
-          ('«⏸»: одна латинська літера чи малі слова — не назва', 'не каже, кого чи чого' in J([('P-6', '⏸ чекає: колись a b todo · до 10.12.2026')]))]
+          ('«⏸»: одна латинська літера чи малі слова — не назва', 'не каже, кого чи чого' in J([('P-6', '⏸ чекає: колись a b todo · до 10.12.2026')])),
+          ('черга ядра: ✗ рядком; клон лише для читання → ⚠ з причиною', (lambda ro: bool(q([('P-7', 'текст')])) and any(l.startswith('✗ черга стоїть: `P-7`') for l in core_queue(Q, today))
+              and (open(ro, 'w').close() or all(not l.startswith('✗') for l in core_queue(Q, today)) and any(l.startswith('⚠ черга стоїть: `P-7`') and 'лише для читання' in l for l in core_queue(Q, today))) and (os.remove(ro) or True))(os.path.join(Q, '.git', 'lens-readonly')))]
     for x in ('08', '15'): q([('M-24', f'⏸ чекає: тінь `id-note` · до {x}.12.2026')])
     g('mv', 'K_CHERGA.md', 'L_CHERGA.md'); g('commit', '-qm', 'mv'); W2 = os.path.join(Q, 'L_CHERGA.md'); t2 = open(W2, encoding='utf-8').read().replace('до 15.12', 'до 20.12'); open(W2, 'w', encoding='utf-8').write(t2); g('commit', '-qam', 'x')
     c.append(('рух: перейменування черги лічильника не обнуляє', blind or 'переносили 2' in '\n'.join(idle(Q, today))))
@@ -276,10 +286,12 @@ def selftest():
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['selftest']: sys.exit(selftest())
-    if a[:1] != ['check']: print('deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject] | selftest'); sys.exit(2)
+    if a[:1] not in (['check'], ['queue']): print('deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject] | queue [<ядро>] | selftest'); sys.exit(2)
     today, rest = None, [x for x in a[1:] if not x.startswith('--')]
     if '--today' in a:
         v = a[a.index('--today') + 1] if a.index('--today') + 1 < len(a) else ''; rest = [x for x in rest if x != v]; m = re.fullmatch(D, v)
         if not m: print('--today ДД.ММ.РРРР'); sys.exit(2)
         today = date(*m.groups())
+    if a[0] == 'queue':
+        out = core_queue(rest[0] if rest else '.', today); print('\n'.join(out)) if out else None; sys.exit(1 if any(l.startswith('✗') for l in out) else 0)
     out, rc = check(rest[0] if rest else '.', today, '--inject' in a); print(out); sys.exit(rc)

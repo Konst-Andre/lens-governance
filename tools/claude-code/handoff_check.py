@@ -18,6 +18,7 @@
 #          HC_INJECT=rotated … selftest → ✗ (зуб QR CC-28: вердикти сесії, ротовані в journal/<місяць>.md, не бачить)
 #          HC_INJECT=spreadx … selftest → ✗ (зуб (8в-б): рішення пункту ядра в репо продукту сесії не бачить)
 #          HC_INJECT=stand … selftest → ✗ (зуб (22): §0 і заголовок «чекає» зі старим стендом не бачить)
+#          HC_INJECT=corequeue … selftest → ✗ (зуб QUEUE-1: чергу ядра ревізія продукту не судить) · HC_CORE=<тека ядра> — яке ядро судити, 0 — вимкнути
 # «Свої» коміти — за трейлером Claude-Session ≡ CLAUDE_CODE_REMOTE_SESSION_ID (cse_X ↔ session_X); нема змінної — усі коміти агента.
 import glob, json, os, re, subprocess, sys, tempfile, time
 
@@ -1267,6 +1268,26 @@ def branch_lines(repos):
                         + ' → видали сам (Konst 26.11 — постійне «так») за «Видалити гілку на GitHub» CLAUDE_CODE.md: конектор Lens GitHub gh_branch delete; конектора нема — у «Від тебе»'))
     return L
 
+# QUEUE-1 п.3 (01.01.2027): черга ядра — борг і сесії продукту. env_check ядра біжить лише коли ядро в сесії й не readonly, а його ✗ у чужій сесії
+#   ставав «ⓘ чуже ✗» (аудит Sol A4). Тому ревізія судить чергу напряму (`deadlines.core_queue`): ✗ своїм розділом, не «чуже»; readonly → ⚠.
+def core_dir(rs):
+    e = os.environ.get('HC_CORE')
+    if e is not None: return None if e in ('', '0') else e
+    here = os.path.dirname(os.path.abspath(__file__))
+    near = [r for r in rs if os.path.basename(os.path.abspath(r)).lower() == 'lens-governance'] + [os.path.join(os.path.dirname(os.path.abspath(r)), 'lens-governance') for r in rs]
+    return next((c for c in near + [os.path.abspath(os.path.join(here, '..', '..'))] if os.path.isfile(os.path.join(c, 'kernel', 'Lens_governance_CHERGA.md'))), None)
+
+def core_queue_lines(rs, ev):
+    """→ (ev без рядків env_check ядра, що повторюють чергу, рядки черги ядра [(знак, текст)])."""
+    c = core_dir(rs)
+    if not c or os.environ.get('HC_INJECT') == 'corequeue': return ev, []
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import deadlines
+        q = [(l[0], l[2:]) for l in deadlines.core_queue(c)]
+    except Exception as e: return ev, [('ⓘ', f'чергу ядра не перевірено ({type(e).__name__})')]
+    name = os.path.basename(os.path.abspath(c)); keys = [m[0] for _, t in q for m in [re.match(r'черга стоїть: `[^`]+`', t)] if m]
+    return [(g, t) for g, t in ev if not (f'{name}: env_check — ' in t and any(k in t for k in keys))], q
+
 def revision(root='/home/user', once=None):
     """→ (текст, є ✗). once — файл-позначка: той самий HEAD усіх репо, що й минулого разу → ('', False) (повтор не шумить)."""
     import contextlib, io
@@ -1278,7 +1299,9 @@ def revision(root='/home/user', once=None):
     with contextlib.redirect_stdout(buf): bad = report(rs)
     txt = buf.getvalue().strip()
     ev = foreign_env(env_lines(rs), foreign(rs), {os.path.basename(r_) for r_ in rs} - foreign(rs))   # (16) REV-5 Л5: ✗ свіжого env_check — ✗ ревізії
+    ev, cq = core_queue_lines(rs, ev)
     if ev: txt += '\n— env_check (свіжий прогін)\n' + '\n'.join(f'  {g} {t}' for g, t in ev); bad = bad or any(g == '✗' for g, _ in ev)
+    if cq: txt += '\n— черга ядра\n' + '\n'.join(f'  {g} {t}' for g, t in cq); bad = bad or any(g == '✗' for g, _ in cq)
     br = branch_lines(rs)   # (18) BR-1: влиті гілки — агент видаляє сам
     try:   # S83 (Konst ≈ 23:00: «агент нагадав змінити токен до дати»): вхід Codex оновився в цій сесії — змінна CODEX_AUTH_JSON_B64 стара → ⚠ export
         import start_facts as _sf; tk = _sf.codex_token_line()
@@ -1328,6 +1351,7 @@ def selftest():
     os.environ['LENS_EXAM_MARK'] = os.path.join(tempfile.mkdtemp(prefix='hc-exam-'), 'm.md')   # крок 8: аркуш ревізії фікстур — не в мітку справжньої сесії
     os.environ['LENS_EXAM_DUO'] = 'off'   # S86: сторож іспиту удвох (handoff_exam) — свої кейси там; фікстури тут не бачать codex контейнера
     os.environ['LENS_KERNEL_TMP'] = os.path.join(tempfile.gettempdir(), 'hc-no-kernel-clone')   # фікстури не бачать /tmp/lens-governance контейнера
+    os.environ['HC_CORE'] = '0'   # QUEUE-1: фікстури не судять справжню чергу ядра (свої кейси — нижче)
     _e = tempfile.mkstemp(suffix='.jsonl')[1]; os.environ['LENS_TRANSCRIPT'] = _e   # REV-5 (12): фікстури не бачать справжній журнал сесії (у ньому зображення Konst)
     def sh(d, *c): subprocess.run(c, cwd=d, check=True, capture_output=True)
     def mk(summary, extra=None, commit_after=False, new_after=False, both=False, dirty=False, code_after=False, data_after=False):
@@ -1732,6 +1756,18 @@ def selftest():
                ('(16) EXAM-2 крок 7 (Sol №7): env_check exit 2 без рядка ✗ → ✗ «exit 2», не тиша (зуб HC_INJECT=envx)', bool(e_rc) and e_rc[0][0] == '✗' and 'exit 2' in e_rc[0][1]),
                ('(16) клон лише для читання (.git/lens-readonly) не судиться', env_lines([rro]) == []),
                ('(16) revision: ✗ env_check → розділ «env_check» і печатка «ревізія ✗»', b16 and '— env_check' in t16 and t16.splitlines()[-1].startswith('ревізія ✗'))]
+    # QUEUE-1 п.3: черга ядра в ревізії сесії продукту — ядро поруч (як /home/user/lens-governance: є sessions/ і env_check), коміти сесії лише в продукті
+    pq = mk_nl(good_nl); dq = os.path.dirname(pq); cq_ = os.path.join(dq, 'lens-governance')
+    for x in ('kernel', 'sessions/Lens_gov', 'tools'): os.makedirs(os.path.join(cq_, x))
+    open(os.path.join(cq_, 'kernel/Lens_governance_CHERGA.md'), 'w').write("рух: обов'язковий\n## Відкрите\n| `Z-9` | без стану | 01.01.2027 | y |\n")
+    open(os.path.join(cq_, 'tools/env_check.sh'), 'w').write(f'python3 "{os.path.join(os.path.dirname(os.path.abspath(__file__)), "deadlines.py")}" check . || exit 1\n')
+    sh(cq_, 'git', 'init', '-q'); sh(cq_, 'git', 'add', '-A'); sh(cq_, 'git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'ядро\n\nClaude-Session: https://claude.ai/code/session_OLD')
+    os.environ.pop('HC_CORE'); os.environ['LENS_REV_MARK'] = os.path.join(tf, 'revcq'); tq, bq = revision(dq); lq = [l for l in tq.splitlines() if 'черга стоїть: `Z-9`' in l]
+    open(os.path.join(cq_, '.git/lens-readonly'), 'w').write(''); tro, _ = revision(dq); lro = [l for l in tro.splitlines() if 'черга стоїть: `Z-9`' in l]
+    os.environ['HC_CORE'] = '0'; toff, _ = revision(dq)
+    rcases += [('QUEUE-1: черга ядра стоїть → ✗ у ревізії продукту, один раз, не «чуже»; печатка ✗ (зуб HC_INJECT=corequeue)', bq and len(lq) == 1 and lq[0].startswith('  ✗ ') and tq.splitlines()[-1].startswith('ревізія ✗')),
+               ('QUEUE-1: ядро лише для читання → ⚠ з причиною, не ✗', len(lro) == 1 and lro[0].startswith('  ⚠ ') and 'лише для читання' in lro[0]),
+               ('QUEUE-1: HC_CORE=0 → чергу ядра не судимо', 'Z-9' not in toff)]
     # (17) REV-6: якорі «Свідомо лишено» — живий ✓ · мертва фраза ⚠ · нема файла ⚠ · без якоря ⚠ · нема розділу — тиша; сам не видаляє
     rk = tempfile.mkdtemp(prefix='hc-kept-'); os.makedirs(os.path.join(rk, 'lens')); open(os.path.join(rk, 'lens/B.md'), 'w').write('Умова   порядку\nвиконана; ««так» на Б» дано\n')
     def kp(items, own=''):

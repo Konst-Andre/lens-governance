@@ -151,6 +151,19 @@ env_all() {   # $1 — ідентифікатор сесії
     fi
     [ -n "$bad" ] && printf '── %s ──\n%s\n' "$(basename "$r")" "$bad" >> "$o"
   done
+  # QUEUE-1 п.3 (01.01.2027): черга ядра — борг і сесії продукту. env_check ядра біжить лише коли ядро серед репо, не readonly і встиг, тому судимо
+  #   напряму: стоїть → ✗, клон лише для читання → ⚠; рядок, який env_check ядра вже поклав, удруге не друкуємо. Копія в /tmp клонована з --depth 1 —
+  #   без історії ні доказу «▶», ні перенесень: добираємо її тут. Тест диспетчера підставляє ядро змінною LENS_CORE; зуб LENS_INJECT=corequeue.
+  local core="${LENS_CORE:-}"
+  if [ -z "$core" ]; then
+    if [ -f "$root/lens-governance/kernel/Lens_governance_CHERGA.md" ]; then core="$root/lens-governance"
+    elif [ -z "${LENS_REPOS_ROOT:-}" ]; then core="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"; fi
+  fi
+  if [ -n "$core" ] && [ "${LENS_INJECT:-}" != corequeue ]; then
+    [ "$(git -C "$core" rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 30 git -C "$core" fetch -q --unshallow origin >/dev/null 2>&1
+    bad="$(check "черга ядра" 20 '^(⚠|✗) ' "✗ чергу ядра не перевірено — python3 <ядро>/tools/claude-code/deadlines.py queue <ядро>" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deadlines.py" queue "$core" | cut -c1-400 | while IFS= read -r l; do grep -qF -- "$l" "$o" || printf '%s\n' "$l"; done)"
+    [ -n "$bad" ] && printf '── черга ядра ──\n%s\n' "$bad" >> "$o"
+  fi
   # Звірка з ядром — і для продуктів, чий env_check її не кличе (EquipLens S89, Konst 22.12.2026: «щоб про них дізнались і інші продукти»)
   bad="$(check core_sync 20 . "✗ звірка з ядром (core_sync) впала чи не вклалась в 20 с — python3 <ядро>/tools/claude-code/core_sync.py start" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/tools/claude-code/core_sync.py" start "$root" | cut -c1-400)"
   [ -n "$bad" ] && printf '── звірка з ядром ──\n%s\n' "$bad" >> "$o"
@@ -189,6 +202,13 @@ if [ "$ev" = start-test ]; then export LENS_NO_SELFTEST=1   # AE S143: стар�
   p="$(printf '{"session_id":"s4","prompt":"працюємо"}' | LENS_PROFILE=1 LENS_REPOS_ROOT="$t/repos" LENS_ENV_DIR="$t" LENS_MARK_DIR="$t" bash "${BASH_SOURCE[0]}" UserPromptSubmit)"
   case "$p" in *'Частина 2/2'*'✗ тест: червоне'*) [ ! -e "$t/lens-env-s4.txt" ] && echo "✓ перше повідомлення: частина 2 профілю + рядки env_check; файл спожито" || { echo "✗ файл env_check не спожито"; bad=1; };; *) echo "✗ перше повідомлення без рядків env_check: $(printf '%s' "$p" | cut -c1-160)"; bad=1;; esac
   mkdir -p "$t/repos/a/.git"; : > "$t/repos/a/.git/lens-readonly"; printf 'echo "усе гаразд"\n' > "$t/repos/b/tools/env_check.sh"; o="$(go s5 startup)"; grep -q 'нема (репо: b)' "$t/lens-env-s5.txt" 2>/dev/null && echo "✓ усе зелене → один рядок «⚠ / ✗ нема (репо: …)»; клон лише для читання (з тривогами) не ганяється" || { echo "✗ зелений підсумок: $(cat "$t/lens-env-s5.txt" 2>/dev/null)"; bad=1; }
+  # QUEUE-1 п.3: черга ядра на старті сесії продукту — ✗, readonly → ⚠, рядок env_check ядра не подвоюється
+  mkdir -p "$t/core/kernel"; git -C "$t/core" init -q; printf "рух: обов'язковий\n## Відкрите\n| \`Z-9\` | без стану | 01.01.2027 | y |\n" > "$t/core/kernel/Lens_governance_CHERGA.md"
+  LENS_CORE="$t/core" go s6q startup >/dev/null; grep -q '^✗ черга стоїть: `Z-9`' "$t/lens-env-s6q.txt" 2>/dev/null && echo "✓ QUEUE-1: черга ядра стоїть → ✗ у стані старту сесії продукту (зуб LENS_INJECT=corequeue)" || { echo "✗ QUEUE-1: чергу ядра на старті не видно: $(tr '\n' '|' < "$t/lens-env-s6q.txt" 2>/dev/null | cut -c1-200)"; bad=1; }
+  : > "$t/core/.git/lens-readonly"; LENS_CORE="$t/core" go s6r startup >/dev/null; grep -q '^⚠ черга стоїть: `Z-9`.*лише для читання' "$t/lens-env-s6r.txt" 2>/dev/null && ! grep -q '^✗ черга стоїть' "$t/lens-env-s6r.txt" && echo "✓ QUEUE-1: ядро лише для читання → ⚠ замість ✗" || { echo "✗ QUEUE-1: readonly: $(tr '\n' '|' < "$t/lens-env-s6r.txt" 2>/dev/null | cut -c1-200)"; bad=1; }
+  rm "$t/core/.git/lens-readonly"; mkdir -p "$t/repos/q/tools"; printf '# ENV_START\npython3 "%s" check "%s"\n' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deadlines.py" "$t/core" > "$t/repos/q/tools/env_check.sh"
+  LENS_CORE="$t/core" go s6d startup >/dev/null; [ "$(grep -c 'черга стоїть: `Z-9`' "$t/lens-env-s6d.txt" 2>/dev/null)" = 1 ] && echo "✓ QUEUE-1: env_check уже поклав рядок черги → удруге не друкуємо" || { echo "✗ QUEUE-1: рядок черги $(grep -c 'черга стоїть' "$t/lens-env-s6d.txt" 2>/dev/null) разів"; bad=1; }
+  rm -rf "$t/repos/q" "$t/core"
   # ENVBG-1 крок 3: env_check без ENV_START (ядро) — один прогін через чергу (файл .rc у .git), ✗ із його логу; зуб LENS_INJECT=envjob — стара поведінка
   mkdir -p "$t/repos/g/tools"; git -C "$t/repos/g" init -q; printf 'echo "✗ черга: червоне"\nexit 1\n' > "$t/repos/g/tools/env_check.sh"
   o="$(go s5g startup)"; grep -q '✗ черга: червоне' "$t/lens-env-s5g.txt" 2>/dev/null && [ -e "$t/repos/g/.git/lens-env-job.rc" ] && echo "✓ env_check без режиму старту → один прогін через чергу (gate_stamp job), ✗ із логу — у стані старту" || { echo "✗ черга на старті: $(tr '\n' '|' < "$t/lens-env-s5g.txt" 2>/dev/null | cut -c1-200)"; bad=1; }
