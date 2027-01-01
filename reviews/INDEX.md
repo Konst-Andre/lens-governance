@@ -98,15 +98,15 @@
 | 2027-01-01 | xreview | gpt-6.2-sol · medium | QUEUE-1 код, частина 1 | прийнято 3 з 6 | `reviews/xreview/2027-01-01_queue-1-код-частина-1.md` |
 | 2027-01-01 | xreview | gpt-6.2-sol · medium | QUEUE-1 код, частина 2 | прийнято 3 з 9 (одне — частково) + 1 своя вада | `reviews/xreview/2027-01-01_queue-1-код-частина-2.md` |
 | 2027-01-01 | xreview | gpt-6.2-sol · medium | Іспит рецепту: К-21 · без заміру: іспит рецепту: судиться текст рецепта, заміру тут не буває · без своєї картини: іспит рецепту: своя картина агента — це сам рецепт, його й перевіряють | прийнято 4 з 4 | `reviews/xreview/2027-01-01_іспит-рецепту-к-21-без-заміру-іспит-рецепту-суди.md` |
-| 2027-01-01 | audit | gpt-6.2-sol · high | аудит CLAUDE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_аудит-claude-md.md` |
-| 2027-01-01 | audit | gpt-6.2-sol · high | аудит tools/claude-code/PROFILE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_аудит-tools-claude-code-profile-md.md` |
-| 2027-01-01 | audit | gpt-6.2-sol · high | аудит tools/PREVIEW.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_аудит-tools-preview-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet CLAUDE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-claude-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet kernel_Lens_INDEX.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-kernel_lens_index-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet kernel_cookbook_Lens_cookbook_INDEX.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-kernel_cookbook_lens_cookbook_index-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_PREVIEW.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_preview-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_CLAUDE_CODE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_claude_code-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_MODELS.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_models-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_PROFILE.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_profile-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_SHOTS.md | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_shots-md.md` |
-| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_templates_env_check | ☐ — вироки у файлі | `reviews/audit/2027-01-01_sonnet-tools_claude-code_templates_env_check.md` |
+| 2027-01-01 | audit | gpt-6.2-sol · high | аудит CLAUDE.md | ✓ прийнято 3 · відхилено 0 | `reviews/audit/2027-01-01_аудит-claude-md.md` |
+| 2027-01-01 | audit | gpt-6.2-sol · high | аудит tools/claude-code/PROFILE.md | ✓ прийнято 4 · відхилено 1 | `reviews/audit/2027-01-01_аудит-tools-claude-code-profile-md.md` |
+| 2027-01-01 | audit | gpt-6.2-sol · high | аудит tools/PREVIEW.md | ✓ прийнято 10 · відхилено 1 | `reviews/audit/2027-01-01_аудит-tools-preview-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet CLAUDE.md | ✓ прийнято 2 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-claude-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet kernel_Lens_INDEX.md | ✓ прийнято 3 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-kernel_lens_index-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet kernel_cookbook_Lens_cookbook_INDEX.md | ✓ прийнято 4 · відхилено 1 | `reviews/audit/2027-01-01_sonnet-kernel_cookbook_lens_cookbook_index-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_PREVIEW.md | ✓ прийнято 9 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_preview-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_CLAUDE_CODE.md | ✓ прийнято 13 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_claude_code-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_MODELS.md | ✓ прийнято 6 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_models-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_PROFILE.md | ✓ прийнято 6 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_profile-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_SHOTS.md | ✓ прийнято 3 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_shots-md.md` |
+| 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_templates_env_check | ✓ прийнято 2 · відхилено 1 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_templates_env_check.md` |

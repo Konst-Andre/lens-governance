@@ -52,3 +52,10 @@
 
 Scope: /home/user/lens-governance/tools/claude-code/MODELS.md
 Target model: claude-sonnet-5-6
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 6 · відхилено 0**
+
+- 1 — звірено: `handoff_exam.py` `second()` бере Terra, коли залишок < 15 %
+- 2–6 — прийнято за цитатами звіту, код №3 і №5 звірити перед правкою; чекає «так»

@@ -49,3 +49,10 @@
 
 Scope: /home/user/lens-governance/tools/claude-code/SHOTS.md (lines 27, 59–61 only)
 Target model: claude-sonnet-5-6 (assumed; the request names none)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 3 · відхилено 0**
+
+- 1 — прийнято: зразок для екрана «у роботі» — кінцевий стан примірки
+- 2, 3 — прийнято; чекає «так»

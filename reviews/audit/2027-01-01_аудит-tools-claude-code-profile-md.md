@@ -66,3 +66,11 @@ Target model: Claude Code and claude.ai Project agents, model versions unspecifi
 1. **Private previews with a backend.** Use Cloudflare Workers Previews with Access, bind the preview to separate staging resources, and share the deployment-specific URL so reviewers see the same build. [Worker Previews](https://developers.cloudflare.com/workers/previews/) · [Resource isolation](https://developers.cloudflare.com/workers/previews/resources/) · [Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
 2. **Static previews with a dedicated URL per build.** For an existing Cloudflare Pages project, deploy from a non-production branch and share the hash-based deployment URL. It points to that build for as long as the deployment is retained. [Cloudflare Pages preview deployments](https://developers.cloudflare.com/pages/configuration/preview-deployments/#preview-aliases)
 3. **Keep GitHub Pages and verify the published file before sharing.** After the deploy job succeeds for the expected SHA, have CI request the exact preview URL and check for the expected page content. Include the URL, full SHA, and run link in the handoff. [GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 4 · відхилено 1**
+
+- 1 — прийнято: шапка каже «аудит 29.12», а версія новіша
+- 2, 3, 4 — прийнято разом із Sonnet 1–3
+- 5 — відхилено в такому вигляді: текст вертає питання на кожен прилад, а Konst 01.01.2027 сказав робити; дірку з правилами й порогами закриває Sonnet 5

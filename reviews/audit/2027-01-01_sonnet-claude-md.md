@@ -39,3 +39,9 @@
 - Not checked: the `sandbox` repo and the `svitlo-uz` preview scripts. Line 27 makes no claim about their contents.
 - Scope: /home/user/lens-governance/CLAUDE.md
 - Target model: Claude 5.x family in Claude Code (assumed; the file names no model for its reader)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 2 · відхилено 0**
+
+- 1, 2 — прийнято, один рядок; чекає «так»

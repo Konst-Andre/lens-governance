@@ -66,3 +66,9 @@ Text B:
 Scope: /home/user/lens-governance/kernel/Lens_INDEX.md
 (lines 116, 129, 139-148, 178 and their conflicts with the rest of the file; project root `/home/user/lens-governance`)
 Target model: claude-sonnet-5-6
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 3 · відхилено 0**
+
+- 1, 2, 3 — прийнято: окремий блок «Пакети», рядок `native/` без номера версії; чекає «так»

@@ -53,3 +53,9 @@
 - Target model: Claude 5 family (assumed; the profile does not pin one)
 
 Sources: [Cloudflare Previews docs](https://developers.cloudflare.com/workers/configuration/previews/)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 6 · відхилено 0**
+
+- 1–6 — прийнято: рядки «ПРЕВ'Ю» і «💡» звузили зайве; чекає «так»

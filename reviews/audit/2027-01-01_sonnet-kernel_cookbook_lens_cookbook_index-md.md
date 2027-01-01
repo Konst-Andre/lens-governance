@@ -48,3 +48,11 @@ Rows 259, 303, 314, 413 and 419 match their target recipes: no findings.
 
 Scope: /home/user/lens-governance/kernel/cookbook/Lens_cookbook_INDEX.md
 Target model: Claude 5.x in Claude Code (assumed; the file names no model for its reader)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 4 · відхилено 1**
+
+- 1, 2 — прийнято: кандидат про шрифт дістає номер у лотку
+- 3, 4 — прийнято
+- 5 — відхилено: «номер» у рядку вже знімає іспит, дві частини без зміни змісту — не доповнення рецепта

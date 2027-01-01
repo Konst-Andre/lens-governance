@@ -62,3 +62,9 @@ Sources:
 - [Workers errors](https://developers.cloudflare.com/workers/observability/errors/)
 - [git-sparse-checkout](https://git-scm.com/docs/git-sparse-checkout)
 - [git-clone](https://git-scm.com/docs/git-clone)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 9 · відхилено 0**
+
+- 1–9 — прийнято; чекає «так»

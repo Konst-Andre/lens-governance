@@ -83,3 +83,10 @@ Target model: Claude Code session agents and Project agents, model versions unsp
 1. **Use a protected staging Worker on a stable hostname.** Give it staging data and bind it directly to staging backends. Apply Access to its primary hostname and any enabled preview hostnames. [Cloudflare resource isolation](https://developers.cloudflare.com/workers/previews/resources/), [service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/), [Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
 2. **Check the served version after deploying.** Return the Worker version ID from an authenticated health endpoint with `Cache-Control: no-store`. Poll from the regions that matter until they report the expected ID. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/), [deployment propagation](https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/)
 3. **Measure the first paint before changing CSS delivery.** Record a cold load on the affected mobile browser with screenshots and a network waterfall. If CSS is on the critical path, inline the small set of first-screen styles, defer the rest, and rerun the trace. [Chrome DevTools performance recording](https://developer.chrome.com/docs/devtools/performance/reference#screenshots), [render-blocking resources](https://developer.chrome.com/docs/lighthouse/performance/render-blocking-resources/)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 10 · відхилено 1**
+
+- A1 — відхилено: читання табла будить збирач у кожного відвідувача, так задумано (`svitlo-uz` Р-54)
+- A2–A11 — прийнято, частина збігається з Sonnet (доступ, адреса, вузький клон, відстала інструкція Project); чекає «так»

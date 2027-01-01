@@ -52,3 +52,10 @@ Consumers with the same `cut`: `tools/env_check.sh:27` (kernel) and `/home/user/
 - Audit journal `kernel/Lens_AUDIT.md`: my search for `env_check_template|gate_run` showed no recorded decision about these two lines.
 - Scope: /home/user/lens-governance/tools/claude-code/templates/env_check_template.sh
 - Target model: claude-sonnet-5-6 (assumed; lines 32–33 are shell code with no model-specific text)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 2 · відхилено 1**
+
+- 1, 2 — прийнято: код виходу гейта губиться в запасній гілці, шлях до виводу обрізається; правка коду разом із копіями
+- 3 — відхилено: 40 с — не замір, а коротший повтор дав би більше «невідомо»

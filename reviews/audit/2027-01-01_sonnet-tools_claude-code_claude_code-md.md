@@ -76,3 +76,10 @@ Sources:
 - [WebKit bug 68196](https://bugs.webkit.org/show_bug.cgi?id=68196)
 - [WebKit bug 254151](https://bugs.webkit.org/show_bug.cgi?id=254151)
 - [Claude Code hooks](https://code.claude.com/docs/en/hooks)
+
+## Вироки агента (01.01.2027, Світло УЗ S32)
+
+**✓ прийнято 13 · відхилено 0**
+
+- 1 — звірено: стеля іспиту справді зупиняє `run`
+- 2–13 — прийнято за цитатами коду у звіті; №13 — умова `main` лишається, виняток не додаємо; чекає «так»
