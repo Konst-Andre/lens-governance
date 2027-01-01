@@ -303,6 +303,8 @@ open(sys.argv[1],"w").write(json.dumps(r[0])+"\n"); open(sys.argv[2],"w").write(
   h8; for f in review-remind brief-guard; do printf '[ "$1" = post ] && echo '\''{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"від-%s"}}'\''\nexit 0\n' "$f" > "$H/$f.sh"; done; case "$(hk PostToolUse "{\"session_id\":\"$sid\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"}}")" in *'від-review-remind'*'від-brief-guard'*) true;; *) false;; esac; t8 $? "в2: два нагадування після коміту — одним JSON"
   h8; printf 'exit 7\n' > "$H/memory-guard.sh"; mkdir -p "$W/.claude/projects/p"; echo '{}' > "$W/.claude/projects/p/c5.jsonl"; printf '%b' "Готово.\n\nпам'ять: нового нема\n\n- \`████        41%\` контекст · x\n- \`████        41%\` 5 год · x\n- \`████        41%\` тиждень · x" > "$W/ok.md"
   o="$(env HOME="$W" CLAUDE_CODE_SESSION_ID=c5 LENS_JOURNAL="$t/none.md" LENS_MARK_DIR="$W/m" LENS_ROOT="$t/none" bash "$H/lens-hooks.sh" report "$W/ok.md" 2>&1)"; rc=$?; [ $rc = 2 ] && case "$o" in *'суд неповний'*memory-guard*) true;; *) false;; esac; t8 $? "c5: суддя Stop вийшов з 7 мовчки → report не ✓ і називає суддю"
+  h8; for f in review-remind brief-guard; do echo 'exit 0' > "$H/$f.sh"; done; J="$(SID="$sid" python3 -c 'import json,os; print(json.dumps({"session_id":os.environ["SID"],"tool_name":"Bash","tool_input":{"command":"git commit -m x"},"tool_response":{"stdout":"рядок\n"*60000}},ensure_ascii=False))')"
+  hk PostToolUse "$J" >/dev/null; [ ! -s "/tmp/lens-hook-errors-$sid.log" ]; t8 $? "S32: вивід Bash на 660 КБ не валить гачків (HOOK_IN ≤ 128 КБ)"
   rm -f /tmp/lens-hook-errors-h8-$$-* /tmp/lens-hooks-h8-$$-*
   rm -rf "$t"; exit $bad
 fi
@@ -372,6 +374,20 @@ case "$ev" in pre|PreToolUse) ev=pre;; post|PostToolUse) ev=post;; stop|Stop) ev
 #   (code.claude.com/docs/en/hooks «Common fields», 19.11.2026), а ревізія сама 7,7 с, env_check AE 12 с → бюджет 8 с: не встиг — ⓘ «не перевірено», агент — руками.
 [ "$ev" = prompt ] && export HC_ENV_TIMEOUT="${HC_ENV_TIMEOUT:-8}"
 in="$(cat)"
+# S32 Світло УЗ (01.01.2027): сім гачків кладуть подію у змінну HOOK_IN, а один рядок середовища вміщає 128 КБ (execve MAX_ARG_STRLEN) — великий вивід Bash валив їх
+#   «Argument list too long» (exit 126). Ріжемо лише tool_response: tool_input цілий — його читає сторож секретів.
+[ "${#in}" -gt 40000 ] && in="$(printf '%s' "$in" | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+def cut(v):
+    if isinstance(v, str): return v if len(v) <= 8000 else v[:4000] + "\n…[диспетчер: вивід скорочено]…\n" + v[-4000:]
+    if isinstance(v, list): return [cut(x) for x in v[:200]]
+    return {k: cut(x) for k, x in v.items()} if isinstance(v, dict) else v
+try:
+    d = json.loads(raw)
+    if len(raw.encode()) > 100000 and "tool_response" in d: d["tool_response"] = cut(d["tool_response"]); raw = json.dumps(d, ensure_ascii=False)
+except Exception: pass
+sys.stdout.write(raw)' 2>/dev/null || printf '%s' "$in")"
 tool="$(printf '%s' "$in" | grep -o '"tool_name" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
 sid="$(printf '%s' "$in" | grep -o '"session_id" *: *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | tr -cd 'A-Za-z0-9_-')"
 E="/tmp/lens-hook-errors-${sid:-nosession}.log"   # AE S143: падіння гачка — не тиша; stderr гачків сюди, handoff_check рахує «Traceback» → ✗ (було 2>/dev/null: впалий гачок виглядав як «нема що сказати»)

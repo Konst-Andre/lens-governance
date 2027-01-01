@@ -36,7 +36,7 @@
  "konst_words.py selftest": 13,
  "lens-hooks.sh profile-test": 13,
  "lens-hooks.sh repo-hooks-test": 1,
- "lens-hooks.sh start-test": 54,
+ "lens-hooks.sh start-test": 55,
  "live_refs.py selftest": 5,
  "memory-guard.sh selftest": 31,
  "plan-web.sh selftest": 81,
