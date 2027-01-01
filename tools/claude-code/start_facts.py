@@ -261,6 +261,9 @@ def repo_facts(repo, sid, kernel_session=False):
             n = int(m['n']); old = [g for k, g in summaries(f.parent) if k < n]
             out = f' · витісни {old[-1].relative_to(repo).as_posix()} → archive/summaries/ (git mv) + рядок INDEX, шляхи — греп по всіх репо' if old else ''
             lines.append(f'⚠ народи S{n + 1} першим комітом: {f.parent.relative_to(repo).as_posix()}/{m["pre"]}{n + 1}_<ТЕМА>.md (попереднє — {rel}){out} · у стартовому це репо «лише читати» — не народжуй')
+        elif re.search(r'сесія S\d+ продовжує тут', f.read_text(encoding='utf-8', errors='replace')[:1500]) and len(ids) <= 1:
+            # Світло УЗ S29, 01.01.2027: попередня сесія народила самері наперед і так написала в шапці; друга пізніша сесія (≥ 2 автори) — уже нове
+            lines.append(f'ⓘ самері вже народжене для цієї сесії: {rel} — пиши в нього (шапка: «продовжує тут»)')
         else:
             lines.append(f'⚠ нове самері першим комітом — поруч з {rel}, та сама форма імені (номер чи дата — за правилом репо); попереднє — за тим самим правилом')
     return lines, new
@@ -522,6 +525,12 @@ def selftest():
                 sh(a, 'git', 'add', '-A'); sh(a, 'git', 'commit', '-qm', 'ae\n\nClaude-Session: https://claude.ai/code/session_OLD')
                 out = start(Path(tdb, 'root2'), launch=False)
                 t('docs/summary/ (каркас не-Lens) — «нове самері поруч», не тиша', any('нове самері першим комітом — поруч з docs/summary/AE_SUMMARY' in l for l in out))
+                (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').write_text('# AE\n\nСтворено в кінці S28: сесія S29 продовжує тут.\n'); sh(a, 'git', 'commit', '-qam', 'a2\n\nClaude-Session: https://claude.ai/code/session_OLD')
+                out = start(Path(tdb, 'root2'), launch=False)
+                t('Світло УЗ S29: самері народжене наперед («продовжує тут») — ⓘ пиши в нього, не «нове»', any('самері вже народжене' in l for l in out) and not any('нове самері першим комітом — поруч' in l for l in out))
+                (a / 'x').write_text('x'); (a / 'docs' / 'summary' / 'AE_SUMMARY_2026-12-01.md').open('a').write('z\n'); sh(a, 'git', 'add', '-A'); sh(a, 'git', 'commit', '-qm', 'a3\n\nClaude-Session: https://claude.ai/code/session_MID')
+                out = start(Path(tdb, 'root2'), launch=False)
+                t('Світло УЗ S29: його вже вела інша сесія — знову «нове самері»', any('нове самері першим комітом — поруч' in l for l in out))
                 t('ядро в сесії продукту — мовчить (самері ядра веде сесія ядра)', not any('сесія ядра' in l for l in out))
             finally:
                 os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
