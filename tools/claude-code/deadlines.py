@@ -10,6 +10,9 @@
 #   · РУХ ЧЕРГИ (Konst 31.12.2026: «черга — це борг… чому це одразу ми не вирішуємо?»): черга з рядком «рух: обов'язковий» у шапці — кожен пункт «## Відкрите»
 #     каже, хто його робить або чого він чекає ззовні: «▶ <хто> · ДД.ММ.РРРР» (діє 3 дн.) чи «⏸ чекає: <що> · до ДД.ММ.РРРР» (не далі 31 дн., переноситься раз).
 #     Нема, протухло чи перенесено вдруге → ✗ на старті й на ревізії. Перенесення рахує git, не слово агента.
+#     Доказ руху (QUEUE-1, 01.01.2027 — досить було переписати дату): перший «▶» діє сам; новіша дата того самого `ID` чинна, лише коли від попередньої
+#     дати є коміт з `ID` у повідомленні, що міняє щось крім самої черги (день — київський). Повернення з «⏸» — новий відлік. Обрізана історія → ⚠.
+#     Межа: видно лише репо черги — роботу в репо продукту доводить коміт тут (самері, журнал чи рецепт з `ID`).
 #     Практика (31.12.2026): «fix now or close» без полиці — linear.app/now/zero-bugs-policy · hilton.org.uk/blog/zero-bug-policy. Третій стан («чекає»)
 #     лишаємо, бо тінь гачка чи вирок пристрою раніше дати не буває; міряємо рух, а не кількість закритих, — наш вибір.
 #   «⏰» без дати → ⚠ (одрук не зникає мовчки). Виконано — рядок геть або «⏰ ✅ …»; перенесено — нова дата + причина тим самим комітом.
@@ -18,7 +21,7 @@
 #   тиша, після — помилка на кожному запуску, доки не розібрано. Беремо: явну дату, червоне до розв'язання. Додаємо: ⚠ за 7 дн. (сесії рідкі).
 #   Не беремо: пропуск дат у CI / «лише лог у проді» — у нас нагадування і є старт сесії.
 # Запуск:  python3 tools/claude-code/deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject]   · python3 tools/claude-code/deadlines.py selftest
-#          зуб — DL_INJECT=blind … selftest (сліпий суд → червоніє) · DL_INJECT=idle (рух черги не судиться). Вихід: 0 — прострочених нема · 1 — є ✗ · 2 — виклик неправильний.
+#          зуб — DL_INJECT=blind … selftest (сліпий суд → червоніє) · idle (рух черги не судиться) · norun (доказ роботи не потрібен). Вихід: 0 — прострочених нема · 1 — є ✗ · 2 — виклик неправильний.
 import datetime, os, re, subprocess, sys, tempfile
 
 WINDOW = 7
@@ -89,17 +92,44 @@ def live(l):
     return re.sub(r'(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)', lambda m: '' if re.search('[▶⏸]', m[0]) else m[0], l)   # пари бектиків зліва направо (CommonMark): шматок між двома цитатами — не цитата
 
 
+def day(ts):
+    """Календарний день коміту за Києвом: дати «▶» і записів пишуться київські, коміти контейнера — в UTC."""
+    try:
+        from zoneinfo import ZoneInfo; return datetime.datetime.fromtimestamp(int(ts), ZoneInfo('Europe/Kyiv')).date()
+    except Exception: return datetime.datetime.fromtimestamp(int(ts) + 7200, datetime.timezone.utc).date()
+
+
 def moves(repo, f):
-    """Історія строків очікування: {id: [дата, …]} від найстарішого коміту, крізь перейменування файла · None — історії нема чи вона обрізана."""
+    """Історія стану пунктів: {id: [('▶' | '⏸', дата), …]} від найстарішого коміту, крізь перейменування файла · None — історії нема чи вона обрізана."""
     g = lambda *a: subprocess.run(['git', '-C', repo, *a], capture_output=True, encoding='utf-8', errors='replace')
     r = g('log', '--follow', '--no-color', '--format=%x00', '-p', '--', f)
     if r.returncode or os.environ.get('DL_INJECT') == 'nolog' or g('rev-parse', '--is-shallow-repository').stdout.strip() == 'true': return None
     out = {}
     for c in reversed(r.stdout.split('\0')):
         for x in c.split('\n'):
-            i = row_id(x[1:]) if x[:1] == '+' else None; m = i and WAITS.search(live(x))
-            if m and (d := date(*m.groups()[1:])): out.setdefault(i, []).append(d)
+            i = row_id(x[1:]) if x[:1] == '+' else None
+            if not i: continue
+            l = live(x[1:]); w = WAITS.search(l); m = w or DOING.search(l)
+            if m and (d := date(*m.groups()[1:])): out.setdefault(i, []).append(('⏸' if w else '▶', d))
     return out
+
+
+def earlier_do(seq, d):
+    """Попередня рання дата «▶» після останнього «⏸» (повернення з очікування — новий відлік) або None."""
+    after = seq[max((n for n, (k, _) in enumerate(seq) if k == '⏸'), default=-1) + 1:]
+    return next((x for _, x in reversed(after) if x < d), None)
+
+
+def worked(repo, f, i, since):
+    """Чи є від дня since коміт, у повідомленні якого стоїть `i` і який міняє хоч один файл, крім самої черги f."""
+    if os.environ.get('DL_INJECT') == 'norun': return True   # зуб selftest: стара поведінка — досить нової дати
+    r = subprocess.run(['git', '-C', repo, '-c', 'core.quotepath=off', 'log', '-F', f'--grep={i}', '--no-color', '--format=%x00%ct%x01%B%x01', '--name-only'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    rx = re.compile(r'(?<![\w-])' + re.escape(i) + r'(?![\w-]|\.\d)')   # `UI-1` — не `UI-10` і не `UI-1.2`
+    for c in r.stdout.split('\0')[1:]:
+        ts, msg, names = c.split('\x01', 2)
+        if rx.search(msg) and day(ts) >= since and any(n and n != f for n in names.split('\n')): return True
+    return False
 
 
 def idle(repo, today):
@@ -113,13 +143,13 @@ def idle(repo, today):
         if not MOVE_ON.search(t[:h.start()] if h else t): continue
         if not h: out.append(f'⚠ рух черги не перевірено: у `{f}` нема розділу «## Відкрите»'); continue
         rows = [(i, live(l)) for l in re.split(r'(?m)^#{2,3} ', t[h.end():], maxsplit=1)[0].split('\n') if (i := row_id(l))]   # «### … карта кроків» — кроки, не пункти
-        past = moves(repo, f) if any(WAITS.search(l) for _, l in rows) else {}
-        if past is None: out.append(f'⚠ перенесення строків не пораховано: історія `{f}` недоступна чи обрізана (git fetch --unshallow)'); past = {}
+        past = moves(repo, f) if any(WAITS.search(l) or DOING.search(l) for _, l in rows) else {}
+        if past is None: out.append(f'⚠ перенесення строків не пораховано (і доказ руху «▶»): історія `{f}` недоступна чи обрізана (git fetch --unshallow)'); past = {}
         for i, l in rows:
             do, wait, why = DOING.search(l), WAITS.search(l), None
             if do and wait: why = 'і «▶», і «⏸» — лиши одне'
             elif wait:
-                d = date(*wait.groups()[1:]); ds = past.get(i, []) + ([d] if d else []); n = sum(b > a for a, b in zip(ds, ds[1:]))   # раніша дата чи та сама — не перенесення
+                d = date(*wait.groups()[1:]); ds = [x for k, x in past.get(i, []) if k == '⏸'] + ([d] if d else []); n = sum(b > a for a, b in zip(ds, ds[1:]))   # раніша дата чи та сама — не перенесення
                 if not d: why = 'дата «до» неможлива'
                 elif len(wait.group(1)) < 2: why = '«⏸» не каже, чого чекає'
                 elif d < today: why = f'строк очікування минув {d:%d.%m}'
@@ -130,6 +160,8 @@ def idle(repo, today):
                 if not d or d > today: why = 'дата «▶» неможлива'
                 elif len(do.group(1)) < 2: why = '«▶» не каже, хто робить'
                 elif (today - d).days > DO_DAYS: why = f'«▶» від {d:%d.%m} протухло — ніхто не робить'
+                elif (prev := earlier_do(past.get(i, []), d)) and not worked(repo, f, i, prev):
+                    why = f'дату «▶» оновлено без роботи (від {prev:%d.%m} нема коміту з `{i}`, що міняє щось крім черги)'
             else: why = 'ні «▶ хто · дата», ні «⏸ чекає: що · до дата»'
             if why: out.append(f'✗ черга стоїть: `{i}` — {why} · `{f}` — {tail}')
     return out
@@ -183,9 +215,15 @@ def selftest():
          ('рядок таблиці «| ⏰ …» — теж строк', 'у таблиці' in out),
          ('⏰ без «· хто» → ⚠, з «· хто» — ні', any(l.startswith('⚠ ⏰ без «· хто»') and 'нічий строк' in l for l in o) and not any(l.startswith('⚠ ⏰ без «· хто»') and 'звірка суддів' in l for l in o))]
     Q = tempfile.mkdtemp(); g = lambda *a: subprocess.run(['git', '-C', Q, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], capture_output=True)
-    def q(rows, head="рух: обов'язковий", more=''):
+    def at(when, *a):   # коміт із заданим часом: день коміту — частина доказу руху
+        os.environ['GIT_COMMITTER_DATE'] = when
+        try: return g(*a)
+        finally: del os.environ['GIT_COMMITTER_DATE']
+    def q(rows, head="рух: обов'язковий", more='', when='2026-12-01T10:00:00Z', msg='x'):
         open(os.path.join(Q, 'K_CHERGA.md'), 'w', encoding='utf-8').write(f'{head}\n## Відкрите\n' + ''.join(f'| `{i}` | x · {m} | 01.12.2026 | y |\n' for i, m in rows) + more + '\n## Відкладено\n| `Z-1` | поза судом | 1 | y |\n')
-        g('add', '-A'); g('commit', '-qm', 'x'); return '\n'.join(idle(Q, today))
+        g('add', '-A'); at(when, 'commit', '-qm', msg); return '\n'.join(idle(Q, today))
+    def work(msg, name, when):
+        open(os.path.join(Q, name), 'a', encoding='utf-8').write('.'); g('add', '-A'); at(when, 'commit', '-qm', msg); return '\n'.join(idle(Q, today))
     g('init', '-q')
     blind = os.environ.get('DL_INJECT') == 'idle'   # зуб: рух не судиться
     J = (lambda *a, **k: '') if blind else q
@@ -207,11 +245,24 @@ def selftest():
          ('рух: туди й назад удруге → ✗ (рахує порядок, не набір дат)', [q([('M-19', f'⏸ чекає: тінь гачка · до {x}.12.2026')]) for x in ('18', '20', '18')] and 'переносили 2' in J([('M-19', '⏸ чекає: тінь гачка · до 20.12.2026')])),
          ('рух: `ID` у другій клітинці — теж пункт; карта кроків «###» і «закрито» — ні', (lambda b: '`M-20`' in b and 'M-21' not in b and 'M-22' not in b)(J([], more='| `M-22` | закрито 01.12.2026 | x |\n| 1 | `M-20` | текст |\n### M-20 · карта кроків\n| `M-21` | крок |\n'))),
          ('рух: сам check() показує ✗ і виходить 1', blind or (lambda a: a[1] == 1 and 'черга без руху 1' in a[0])((q([('M-23', 'текст')]), check(Q, today))[1]))]
+    # QUEUE-1 (01.01.2027): доказ руху «▶» і «⏸» на назване
+    do = lambda i, d: q([(i, f'▶ агент · {d}.12.2026')])
+    NW = 'оновлено без роботи'
+    c += [('доказ: перший «▶» — без доказу; та сама дата знову — теж', not do('P-1', '05') and not do('P-1', '05')),
+          ('доказ: нова дата без коміту → ✗ (зуб DL_INJECT=norun)', NW in J([('P-1', '▶ агент · 07.12.2026')])),
+          ('доказ: коміт без `ID`, лише черга з `ID`, чужий `P-10` чи `P-1.2` — не доказ', NW in work('інше', 'a.md', '2026-12-06T10:00:00Z') and NW in q([('P-1', '▶ агент · 07.12.2026')], more='\n', when='2026-12-06T10:30:00Z', msg='P-1: лише черга')
+              and NW in work('P-10 і P-1.2: не той пункт', 'a.md', '2026-12-06T11:00:00Z')),
+          ('доказ: коміт з `ID` ДО попередньої дати — не доказ', NW in work('P-1: давнє', 'a.md', '2026-12-04T10:00:00Z')),
+          ('доказ: коміт з `ID` від попередньої дати (день за Києвом) → тиша', NW not in work('P-1: крок', 'a.md', '2026-12-04T23:00:00Z')),
+          ('доказ: «⏸» → «▶» — новий відлік', not [do('P-2', '04'), q([('P-2', '⏸ чекає: CI · до 10.12.2026')])][1] and not do('P-2', '07')),
+          ('доказ: після «⏸» друге оновлення знову потребує роботи', not do('P-3', '04') and not q([('P-3', '⏸ чекає: CI · до 10.12.2026')]) and not do('P-3', '05') and NW in J([('P-3', '▶ агент · 07.12.2026')]))]
     for x in ('08', '15'): q([('M-24', f'⏸ чекає: тінь гачка · до {x}.12.2026')])
     g('mv', 'K_CHERGA.md', 'L_CHERGA.md'); g('commit', '-qm', 'mv'); W2 = os.path.join(Q, 'L_CHERGA.md'); t2 = open(W2, encoding='utf-8').read().replace('до 15.12', 'до 20.12'); open(W2, 'w', encoding='utf-8').write(t2); g('commit', '-qam', 'x')
     c.append(('рух: перейменування черги лічильника не обнуляє', blind or 'переносили 2' in '\n'.join(idle(Q, today))))
     S_ = tempfile.mkdtemp(); subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + Q, S_], capture_output=True); c.append(('рух: обрізана історія → ⚠, не тиша', blind or '⚠ перенесення строків не пораховано' in '\n'.join(idle(S_, today))))
     out2, rc2 = check(tempfile.mkdtemp(), today, inject=True); c.append(('--inject: підкинутий прострочений → ЗЛОВИВ, вихід 0', '· --inject ЗЛОВИВ' in out2 and rc2 == 0))   # порожня тека: своїх прострочених нема, ловить лише підкинутий
+    do('P-9', '05'); do('P-9', '07'); S2 = tempfile.mkdtemp(); subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + Q, S2], capture_output=True)
+    c.append(('доказ: обрізана історія → ⚠, не ✗', (lambda o: any(l.startswith('⚠') and 'доказ руху' in l for l in o) and not any(NW in l for l in o))(idle(S2, today))))
     for n, ok in c: print(('✓ ' if ok else '✗ ') + n)
     good = sum(ok for _, ok in c); print(f'─── deadlines selftest: {good}/{len(c)} ───'); return 0 if good == len(c) else 1
 

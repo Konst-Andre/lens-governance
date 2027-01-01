@@ -14,7 +14,7 @@
  "cookbook_check.py selftest": 7,
  "core_sync.py selftest": 39,
  "ctx_watch.py selftest": 59,
- "deadlines.py selftest": 31,
+ "deadlines.py selftest": 39,
  "device_frames.py selftest": 21,
  "doc_drift.py selftest": 33,
  "doc_health.py selftest": 113,
