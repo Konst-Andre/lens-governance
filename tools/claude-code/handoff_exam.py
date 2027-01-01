@@ -1054,7 +1054,7 @@ def catch(found):
         new = [[time.strftime('%Y-%m-%d'), ses, w, g, t] for w, g, t in rows if not any(o[1:4] == [ses, w, g] for o in old)]
         new = list({tuple(x[1:4]): x for x in new}.values())
         if new:
-            head = '' if os.path.exists(p) else '# дата\tсесія\tхто спіймав (прилад · моделі · руки)\tslug\tсуть (публічно: без секретів і даних людей)\n'
+            head = '' if os.path.exists(p) else '# дата\tсесія\tхто спіймав (моделі · руки)\tslug\tсуть (публічно: без секретів і даних людей)\n'
             open(p, 'a', encoding='utf-8').write(head + ''.join('\t'.join(x) + '\n' for x in new))
         out = [f'вади записано: {len(new)} → закоміть `{os.path.basename(p)}`'] if new else []
         for g in dict.fromkeys(g for _, g, _ in rows):
