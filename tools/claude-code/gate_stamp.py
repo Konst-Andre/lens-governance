@@ -162,12 +162,17 @@ def _alive(pid):
     except ProcessLookupError: return False
     except Exception: return True
 
+def today_(t):
+    """Час `t` — сьогоднішній? Строки ⏰ і рух черги (deadlines.py) залежать від дати, а ключ — лише дерево: вчорашнє «зелено» ховало б сьогоднішнє ✗
+    (аудит Sol C13, 01.01.2027). Лише для відповіді ревізії; prepush дати не звіряє — він стереже дерево, не календар. Зуб: GS_INJECT=day."""
+    return os.environ.get('GS_INJECT') == 'day' or time.strftime('%F', time.localtime(t)) == time.strftime('%F')
+
 def stamp_code(repo):
     """Код env_check із печатки, придатної для цього дерева й ядра (kernel_fit); нема — None."""
     try: s = json.load(open(stamp_path(repo)))
     except Exception: return None
     if os.path.abspath(KERN) != os.path.abspath(repo) and kernel_fit(s): return None
-    return int(s['code']) if s.get('tree') == work_tree(repo) else None
+    return int(s['code']) if today_(s.get('time', 0)) and s.get('tree') == work_tree(repo) else None
 
 def job(repo, wait=0.0, cmd='bash tools/env_check.sh'):
     """→ (стан, код, рядок). стан: stamp (печатка) · done (код із завершеного завдання цього ключа) · running · started · busy (біжить інше дерево)."""
@@ -183,7 +188,7 @@ def job(repo, wait=0.0, cmd='bash tools/env_check.sh'):
         if st and not os.path.exists(rf) and _alive(st.get('pid', 0)) and os.environ.get('GS_INJECT') != 'nolock':
             if not same: return 'busy', None, f"біжить прогін іншого дерева ({(time.time() - st['start']) / 60:.0f} хв, лог {lf}) — це дерево поставить наступна ревізія"
             state = 'running'
-        elif same and os.path.exists(rf):
+        elif same and os.path.exists(rf) and today_(st.get('start', 0)):
             return 'done', int(open(rf).read().strip() or 1), lf
         else:
             for f in (rf, lf):
@@ -442,6 +447,19 @@ def selftest():
             b0 = begin(t3); w = write(t3, 0, began=b0)
             case('ENVBG-1: входи не змінились → печатка є, без тимчасових файлів (атомарний запис)', w and w['tree'] == b0.split(':')[0]
                  and not [f for f in os.listdir(os.path.dirname(stamp_path(t3))) if f.startswith('.lens-gate-')])
+            fresh = stamp_code(t3); sp = stamp_path(t3); w0 = open(sp).read(); open(sp, 'w').write(json.dumps({**json.loads(w0), 'time': time.time() - 86400}))
+            old = stamp_code(t3); cm = '(echo x >> r.log)'; open(os.path.join(t3, '.git', 'info', 'exclude'), 'a').write('r.log\n')
+            def runs():
+                for _ in range(100):
+                    if job(t3, 0, cm)[0] in ('done', 'stamp'): break
+                    time.sleep(.05)
+                return open(rl).read().count('x') if os.path.exists(rl) else 0
+            rl = os.path.join(t3, 'r.log'); one = runs(); jf = job_paths(t3)[0]
+            if one:
+                j0 = json.load(open(jf)); open(jf, 'w').write(json.dumps({**j0, 'start': time.time() - 86400}))
+            two = runs()
+            case('аудит 01.01.2027: вчорашня печатка й вчорашній результат черги — не відповідь на сьогодні (зуб GS_INJECT=day)', fresh == 0 and old is None and (one, two) == (1, 2))
+            open(sp, 'w').write(w0)
             h3 = git(t3, 'rev-parse', 'HEAD').stdout.strip(); pp = lambda: prepush(t3, [f'HEAD {h3} refs/heads/main {Z}'])
             case('ENVBG-1: зелена печатка, ядро те саме → push у main ✓', pp()[0] == 0)
             open(os.path.join(k, 'j.js'), 'w').write('5'); git(k, 'commit', '-qam', 'k4')

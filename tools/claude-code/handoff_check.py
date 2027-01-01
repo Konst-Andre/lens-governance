@@ -743,9 +743,11 @@ def fault_gap(row, k, earlier=()):
             if not [n for n in names if n.startswith(('tools/', 'kernel/')) and n.endswith(('.py', '.sh', '.mjs', '.js'))]: return f'`{tool}`: коміт {sha} не міняє коду приладів (лише документи чи дані) — прилад не виправлено'
         elif qid:
             q = os.path.join(k, 'kernel/Lens_governance_CHERGA.md')
-            if not os.path.isfile(q) or not re.search(r'(?m)^(?:\| |- ⏰[^\n]*?)`' + re.escape(qid) + '`', open(q, encoding='utf-8').read()): return f'`{tool}`: живого рядка `{qid}` у черзі ядра нема (згадка — не рядок)'
+            rows = re.findall(r'(?m)^(?:\| |- ⏰[^\n]*?)`' + re.escape(qid) + '`[^\n]*', open(q, encoding='utf-8').read()) if os.path.isfile(q) else []
+            if os.environ.get('HC_INJECT') != 'closed': rows = [l for l in rows if not re.search(r'(?i)\|\s*\**(?:✅\s*)?закрито', l)]   # закритий рядок — не живий (аудит Sol C7, 01.01.2027)
+            if not rows: return f'`{tool}`: живого рядка `{qid}` у черзі ядра нема (згадка — не рядок)'
         else:
-            last = [m for l in earlier for m in FMARK.findall(l) if m[0] == tool][-1:]
+            last = [m for l in earlier for m in FMARK.findall(l) if m[0] == tool and (not m[2] or os.environ.get('HC_INJECT') == 'closed')][-1:]   # «черга» між двома «свідомо» — не виправлення (Sol C8)
             if last and last[0][3]: return f'`{tool}`: «свідомо» вже було в іншій сесії — удруге це борг: виправ прилад або постав у чергу'
     return None
 
@@ -1695,6 +1697,8 @@ def selftest():
                ('(22) мітка з комітом коду → тиша; `sha` без назви ядра — теж', f21(R21.format(f' хибне: `promise-guard` → `lens-governance@{c21}`')) is None and f21(R21.format(f' хибне: `promise-guard` → `{c21}`')) is None),
                ('(22) коміт лише документів → ✗; чужий чи вигаданий → ✗', 'не міняє коду' in (f21(R21.format(f' хибне: `promise-guard` → `{d21}`')) or '') and 'нема' in (f21(R21.format(' хибне: `promise-guard` → `deadbeef`')) or '')),
                ('(22) черга: `HOOK-7` є → тиша; продуктний `QRL-27` → ✗', f21(R21.format(' хибне: `x` → черга `HOOK-7`')) is None and 'черзі' in (f21(R21.format(' хибне: `x` → черга `QRL-27`')) or '')),
+               ('(22) закритий рядок черги — не живий; «черга» між двома «свідомо» — не виправлення (зуб HC_INJECT=closed)', (lambda q: (lambda o: (open(q, 'a').write('| `HOOK-8` | закрито 01.12 |\n'), 'живого' in (f21(R21.format(' хибне: `x` → черга `HOOK-8`')) or ''), open(q, 'w').write(o))[1])(open(q).read()))(os.path.join(k21, 'kernel/Lens_governance_CHERGA.md'))
+                and (lambda z: 'удруге' in (f21(z, z, '| хибне: `ui-guard` → черга `HOOK-7` |') or ''))('| хибне: `ui-guard` → свідомо: одна константа, пошук дорожчий |')),
                ('(22) «свідомо: чому» вперше → тиша; друга сесія на той самий прилад → ✗; після виправлення — знову вперше', (lambda z: f21(z) is None and 'удруге' in (f21(z, z) or '') and f21(z, z, f' хибне: `ui-guard` → `{c21}`') is None)('| хибне: `ui-guard` → свідомо: одна константа, пошук дорожчий |')),
                ('(22) «хибних 0» · «не хибне» → тиша', f21('| 09.12 | `ui-guard` 3 — хибних 0 |') is None and f21('| 09.12 | `ui-guard` — не хибне |') is None),
                ('(22) самері: справжній рядок QR CC-27 «ревізія її пропонує — хибно» → ✗', bool(sf21('- гілка `qr-data` — бота, не видаляти (ревізія її пропонує — хибно).')) or bool(sf21('- гілка `qr-data` — бота, не видаляти (ревізія її пропонує — хибне).'))),
