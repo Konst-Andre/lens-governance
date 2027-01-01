@@ -24,7 +24,7 @@ echo "база: $(git branch --show-current) HEAD $(git rev-parse --short HEAD) 
 # мережа · змінні · гейт · аудит
 g=$(code https://api.github.com/); c=$(code https://api.cloudflare.com/client/v4/)
 vars=""; for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN; do [ -n "${!v:-}" ] && vars+="$v=так " || vars+="$v=ні "; done
-gout=$(bash tools/claude-code/gate_run.sh "python3 kernel/Lens_validate.py --gov ."); echo "$gout" | grep '^✗ гейт:' | cut -c1-900; gate=$(echo "$gout" | tail -1 | sed 's/─//g; s/^ *//; s/ *$//')
+gout=$(bash tools/claude-code/gate_run.sh "python3 kernel/Lens_validate.py --gov ."); echo "$gout" | grep '^✗ гейт:' | sed 's/ · повний вивід: /\n✗ гейт, повний вивід: /' | cut -c1-900; gate=$(echo "$gout" | tail -1 | sed 's/─//g; s/^ *//; s/ *$//')
 # ⚠ гейта — це здоров'я файлів ядра (G5 буфери · G6 обсяг · G7 мертвий буфер · G8 сироти…): назвати, які висять, а не лише число (Konst 10.10, QR CC-7)
 gw=$(echo "$gout" | awk '/^\[G[0-9]+\]/{g=$1} /^  ⚠/{c[g]++} END{for(k in c) printf "%s×%d ", k, c[k]}' | tr -d '[]'); [ -n "$gw" ] && gate="$gate (⚠: ${gw% })"
 x=$(echo "$gate" | grep -oE '✗ [0-9]+' | grep -oE '[0-9]+'); [ "${x:-1}" -gt 0 ] && { gate="$gate ← ✗ > 0, розібратись"; rc=1; }

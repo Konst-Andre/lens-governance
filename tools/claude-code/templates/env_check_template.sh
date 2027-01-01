@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 # ── налаштувати під репо ──
 EXTRA_VARS=""                  # імена змінних середовища через пробіл (значення не друкуються), напр. "GROQ_KEY BOT_TOKEN"
-GATE_CMD="echo гейт не задано"  # головний гейт; останній рядок виводу — підсумок, чистий містить «✗ 0» (формат Lens_validate: «ПІДСУМОК: ✓ N · ⚠ N · ✗ N»); інакше exit 1, незаданий теж. Напр. "node tools/validate.js"
+GATE_CMD="echo гейт не задано"  # головний гейт; останній рядок виводу — підсумок, чистий містить «✗ 0» і має вихід 0 (формат Lens_validate: «ПІДСУМОК: ✓ N · ⚠ N · ✗ N»); інакше exit 1, незаданий теж. Напр. "node tools/validate.js"
 SUMDIR="docs/summary"           # тека самері (продукт Lens — sessions)
 AUDITF="docs/AUDIT.md"          # журнал аудиту правил (продукт Lens — lens/<Продукт>_AUDIT.md)
 code() { curl -sS -m 10 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null || true; }
@@ -29,8 +29,8 @@ echo "база: HEAD $(git rev-parse --short HEAD) · origin/main $(git rev-pars
 # мережа · змінні · гейти · аудит
 g=$(code https://api.github.com/); c=$(code https://api.cloudflare.com/client/v4/)
 vars=""; for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN $EXTRA_VARS; do [ -n "${!v:-}" ] && vars+="$v=так " || vars+="$v=ні "; done
-if [ -f "$WK/tools/claude-code/gate_run.sh" ]; then gout=$(bash "$WK/tools/claude-code/gate_run.sh" "$GATE_CMD"); else gout=$(bash -c "$GATE_CMD" 2>&1); fi   # ✗ гейта — з назвою, повтором і файлом повного виводу
-gate=$(printf '%s\n' "$gout" | tail -1); printf '%s\n' "$gout" | grep '^✗ гейт:' | cut -c1-900
+if [ -f "$WK/tools/claude-code/gate_run.sh" ]; then gout=$(bash "$WK/tools/claude-code/gate_run.sh" "$GATE_CMD"); else gout=$(bash -c "$GATE_CMD" 2>&1); rc=$?; [ "$rc" = 0 ] || { fail=1; echo "✗ гейт: вихід $rc (ядра поруч нема — без повтору й файлу виводу)"; }; fi   # ✗ гейта — з назвою, повтором і файлом повного виводу
+gate=$(printf '%s\n' "$gout" | tail -1); printf '%s\n' "$gout" | grep '^✗ гейт:' | sed 's/ · повний вивід: /\n✗ гейт, повний вивід: /' | cut -c1-900
 printf '%s\n' "$gout" | awk '/^\[/{h=$0} /^[[:space:]]+⚠/{sub(/^[[:space:]]+/,""); sub(/^⚠ /,""); print "⚠ гейт: " h " — " $0}' | cut -c1-300   # текст ⚠ — окремим рядком (за «⚠ N» підсумку ховався, EquipLens S41)
 case "$gate" in *"✗ 0"*) ;; *) fail=1 ;; esac   # ✗ гейта продукту — exit 1
 # борг аудиту — по файлах; список файлів правил, клас, «ПОРА», «чекають «так»» рахує прилад ядра (AUD-6 · 24.12.2026: свого списку й лічби продукт не тримає)
