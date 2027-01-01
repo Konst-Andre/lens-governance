@@ -696,9 +696,10 @@ def check_repo(repo, now=None):
     if not is_kernel:
         fr_, cs_ = fresh_lines(repo, sm), cores(repo)   # QUEUE-1: суворо — лише для рядків, написаних від 01.01.2027
         kd_ = kernel_debt(text, fr_, cs_)
-        if kd_: L.append(kd_)
+        ro_ = bool(cs_) and os.path.exists(os.path.join(cs_[0], '.git', 'lens-readonly')); rw = lambda g, t: ('⚠', t + ' · ядро лише для читання — звідси не записати') if ro_ else (g, t)   # Sol, 01.01.2027: ✗, якого сесія не може закрити, — не її ✗
+        if kd_: L.append(rw(*kd_))
         sf_ = summary_fault(text, tool_names(), fr_, cs_) if os.environ.get('HC_INJECT') != 'fault' else None
-        if sf_: L.append(('✗', f'(22) самері записує ваду приладу ядра й іде далі: «{sf_[:110]}…» → виправ прилад у цій сесії, випадок — рядком журналу гачків ({FHOW}), тут — вказівник «журнал гачків»'))
+        if sf_: L.append(rw('✗', f'(22) самері записує ваду приладу ядра й іде далі: «{sf_[:110]}…» → виправ прилад у цій сесії, випадок — рядком журналу гачків ({FHOW}), тут — вказівник «журнал гачків»'))
     return name, L
 
 def summary_gap(repo, sm, st):
@@ -732,9 +733,11 @@ def strict_row(row, today=None):
     return os.environ.get('HC_INJECT') != 'loose' and bool(d) and d >= STRICT_FROM
 
 def fresh_lines(repo, rel):
-    """→ {номер рядка: сесія, що його написала ('' — ще не в коміті чи без трейлера)} — лише рядки файла, написані від STRICT_FROM."""
+    """→ {номер рядка: сесія, що його написала ('' — ще не в коміті чи без трейлера)} — лише рядки файла, написані від STRICT_FROM.
+    `-C`: рядок, перенесений зі старого самері в нове, лишається за тим, хто його написав, — інакше кожен переїзд робив би борг «новим» і чужим. 3, не типові 40:
+    git рахує лише латинські літери й цифри рядка, а наші рядки — кирилицею (замір 01.01.2027); рядок зовсім без латиниці лишиться за тим, хто переніс."""
     if os.environ.get('HC_INJECT') == 'loose': return {}
-    r = subprocess.run(['git', '-C', repo, 'blame', '--line-porcelain', '--', rel], capture_output=True, encoding='utf-8', errors='replace')
+    r = subprocess.run(['git', '-C', repo, 'blame', '-C3', '--line-porcelain', '--', rel], capture_output=True, encoding='utf-8', errors='replace')
     if r.returncode:   # файла ще нема в git — усі рядки нові
         if git(repo, 'ls-files', '--', rel) or not git(repo, 'rev-parse', '--git-dir'): return {}
         return {i: '' for i in range(1, len(open(os.path.join(repo, rel), encoding='utf-8').read().split('\n')) + 1)}
@@ -792,6 +795,8 @@ def ref_gap(line, sess, cs):
     shas = re.findall(r'lens-governance@([0-9a-f]{7,40})', line) + re.findall(r'(?i)ядр[оі][^|\n]{0,40}`([0-9a-f]{7,40})`', line)
     ids = [x.strip('`') for x in re.findall(SID_RE, line)]
     briefs = re.findall(r'Lens_([A-Za-z0-9-]+)_brief', line)
+    fake = [x for x in re.findall(r'lens-governance@([0-9a-f]{7,40})(?![0-9a-zA-Z])', line) if not has_commit(cs, x)]
+    if fake: return f'у ядрі нема `{fake[0]}`'   # прямо названий коміт ядра мусить існувати: справжній `ID` поруч його не прикриває (Sol, 01.01.2027)
     if any(has_commit(cs, x) for x in shas) or any(core_has_id(cs, x) for x in ids): return None
     if any(glob.glob(os.path.join(c, '**', f'Lens_{x}_brief*.md'), recursive=True) or glob.glob(os.path.join(c, 'archive', '**', f'*BRIEF_{x}*.md'), recursive=True) for x in briefs for c in cs): return None
     if 'Lens_governance_CHERGA' in line and not ids: return None
@@ -992,7 +997,7 @@ def hooks_journal(repos):
 # файл ≤ 24 КБ (читається точково, але §0 + свіжий §1 — за один погляд). Старше → ротація в теку journal/ поруч, лічильники — у §0.
 J_AGE, J_KB, J_ROW, J_CAND = 30, 24, 700, 7
 # C10 (QUEUE-1): кандидат з рядка від 01.01.2027 розв'язаний, коли в останній комірці є коміт, `ID` або «свідомо: …» / «відхилено: …» — не будь-які слова
-J_DONE = re.compile(r'`[0-9a-f]{7,40}`|@[0-9a-f]{7,40}|(?<!\w)(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?!\w)|'
+J_DONE = re.compile(r'`[0-9a-f]{7,40}`|@[0-9a-f]{7,40}(?!\w)|(?<!\w)(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?!\w)|'
                     r'`[A-ZА-ЯІЇЄ][A-ZА-ЯІЇЄ0-9]*-[A-ZА-ЯІЇЄ0-9]+(?:\.\d+)?`|(?i:свідомо(?: лишено)?|відхилено)\s*:\s*\S')
 
 def journal_health(k, today=None):
@@ -1908,6 +1913,7 @@ def selftest():
     rcases += [('C1: борг «до ядра» рядком списку (`-`, `1.`) без посилання → ✗; «кандидатів нема» — тиша', 'без посилання' in D('') and 'без посилання' in kd4('1. кандидат у ядро') and not kd4('- кандидатів у ядро нема')),
                ('C2: вигаданий `ID` і чужий `sha` → ✗ з назвою', 'нема `QRL-27`' in kd4('| 3 | кандидат у ядро | `QRL-27` |') and 'нема `deadbeef`' in D('`lens-governance@deadbeef`')),
                ('C2: живий, закритий (історія черги), заголовок `К-20` і справжній sha → тиша', not any(D(x) for x in ('`HOOK-7`', '`OLD-1`', '`К-20`', f'`lens-governance@{main4}`'))),
+               ('C2: вигаданий sha ядра поруч зі справжнім `ID` → ✗ (Sol, 01.01.2027); sha продукту поруч із `ID` — тиша', 'нема `deadbeef`' in D('`HOOK-7` · `lens-governance@deadbeef`') and not D('`HOOK-7`, у продукті `deadbeef`')),
                ('C3: вказівник на журнал без рядка сесії → ✗; з рядком → тиша', 'рядка цієї сесії' in kd4('- кандидат у ядро — журнал гачків, HOOK_JOURNAL', 'BBBBBBBBBBBBBBBB') and not kd4('- кандидат у ядро — HOOK_JOURNAL', 'AAAAAAAAAAAAAAAA')),
                ('C2–C3 (22): самері з вигаданим sha чи порожнім журналом → ✗; з рядком сесії → тиша', (lambda f: bool(f('- `ui-guard` хибне → `lens-governance@deadbee`', 'A' * 16)) and bool(f('- `ui-guard` хибне — журнал гачків', 'B' * 16)) and not f('- `ui-guard` хибне — журнал гачків', 'A' * 16) and not f(f'- `ui-guard` хибне → `lens-governance@{main4}`', 'A' * 16))
                 (lambda l, ses: summary_fault(l, N21, {} if os.environ.get('HC_INJECT') == 'loose' else {1: ses}, [kq])))]
@@ -1928,7 +1934,7 @@ def selftest():
     def cand(d, cell):
         f = os.path.join(kq, 'j.md'); open(f, 'w').write(f'## §1\n| {d} | s | `x` | хибне (кандидат) | {cell} |\n## §2\n'); return journal_health(f, datetime.date(2027, 1, 20))[0]
     rcases += [('C10: «чекаємо» в останній комірці нового кандидата → ✗; коміт, `ID`, «свідомо:», «відхилено:» → ні',
-                cand('05.01.2027', 'чекаємо') == '✗' and cand('05.01.2027', 'подивимось defaced') == '✗' and all(cand('05.01.2027', x) != '✗' for x in ('`abc1234`', 'ядро 1a2b3c4d', '`HOOK-7`', 'свідомо: разове', 'відхилено: не вада'))),
+                cand('05.01.2027', 'чекаємо') == '✗' and cand('05.01.2027', 'подивимось defaced') == '✗' and cand('05.01.2027', 'чекаємо @deadbeeZ') == '✗' and all(cand('05.01.2027', x) != '✗' for x in ('`abc1234`', 'ядро 1a2b3c4d', '`HOOK-7`', 'свідомо: разове', 'відхилено: не вада'))),
                ('C10: кандидат до 01.01.2027 зі словами — як раніше, не ✗', cand('31.12.2026', 'чекаємо') != '✗' and cand('31.12.2026', '—') == '✗')]
     # дата рядка самері — з git blame: старий коміт і незакомічене
     fl = mk_nl(good_nl); sf4 = 'docs/summary/P_SUMMARY_2026-10-18.md'; os.environ['GIT_COMMITTER_DATE'] = '2026-12-20T10:00:00Z'; sh(fl, 'git', 'commit', '-q', '--amend', '--no-edit', '--date=2026-12-20T10:00:00Z'); del os.environ['GIT_COMMITTER_DATE']
@@ -1936,6 +1942,15 @@ def selftest():
     os.environ['GIT_COMMITTER_DATE'] = '2027-01-05T10:00:00Z'; sh(fl, 'git', 'commit', '-qam', 'x\n\nClaude-Session: https://claude.ai/code/session_NEW4'); del os.environ['GIT_COMMITTER_DATE']
     com4 = fresh_lines(fl, sf4); tx4 = open(os.path.join(fl, sf4), encoding='utf-8').read()
     rcases += [('(20) дата рядка — з blame: старий коміт не судиться суворо, новий рядок — так, із сесією коміту', old4 == {} and list(new4.values()) == [''] and list(com4.values()) == ['NEW4'] and any('(20)' in t for _, t in check_repo(fl)[1]) and not kernel_debt(tx4))]
+    # перенесений рядок (Konst 01.01: сторож мусить мовчати на правильному): нове самері бере рядок зі старого — сесія лишається авторова
+    cp_ = mk_nl(good_nl); osf = 'docs/summary/P_SUMMARY_2026-10-18.md'; nsf = 'docs/summary/P_SUMMARY_2027-01-06.md'; ln_ = '- кандидат у ядро: прилад звірки екрана й стенда бачить лише перший кадр — HOOK_JOURNAL'
+    open(os.path.join(cp_, osf), 'a').write(ln_ + '\n'); os.environ['GIT_COMMITTER_DATE'] = '2027-01-05T10:00:00Z'; sh(cp_, 'git', 'commit', '-qam', 'x\n\nClaude-Session: https://claude.ai/code/session_AUTH')
+    open(os.path.join(cp_, osf), 'a').write('кінець\n'); open(os.path.join(cp_, nsf), 'w').write('# нове самері\n' + ln_ + '\n'); sh(cp_, 'git', 'add', '-A'); sh(cp_, 'git', 'commit', '-qm', 'y\n\nClaude-Session: https://claude.ai/code/session_NEXT'); del os.environ['GIT_COMMITTER_DATE']
+    mv_ = fresh_lines(cp_, nsf); rcases += [('C3: рядок, перенесений у нове самері, — сесії автора, не тієї, що перенесла', mv_.get(1) == 'NEXT' and mv_.get(2) == 'AUTH')]
+    # ядро лише для читання: борг (20) і вада (22) — ⚠ з причиною, не ✗, якого ця сесія закрити не може
+    rk4 = mk_nl(good_nl); kk4 = os.path.join(os.path.dirname(rk4), 'lens-governance'); os.makedirs(os.path.join(kk4, 'kernel')); sh(kk4, 'git', 'init', '-q'); open(os.path.join(rk4, osf), 'a').write('- кандидат у ядро: без дому\n- `ui-guard` хибне на рівному місці\n')
+    sg4 = lambda: {k: g for g, x in check_repo(rk4)[1] for k in ('(20)', '(22)') if x.startswith(k)}; a4 = sg4(); open(os.path.join(kk4, '.git/lens-readonly'), 'w').write(''); b4 = sg4()
+    rcases += [('(20) · (22): ядро лише для читання → ⚠ замість ✗ (Sol, 01.01.2027)', a4 == {'(20)': '✗', '(22)': '✗'} and b4 == {'(20)': '⚠', '(22)': '⚠'})]
     # QUEUE-1 п.3: черга ядра в ревізії сесії продукту — ядро поруч (як /home/user/lens-governance: є sessions/ і env_check), коміти сесії лише в продукті
     pq = mk_nl(good_nl); dq = os.path.dirname(pq); cq_ = os.path.join(dq, 'lens-governance')
     for x in ('kernel', 'sessions/Lens_gov', 'tools'): os.makedirs(os.path.join(cq_, x))

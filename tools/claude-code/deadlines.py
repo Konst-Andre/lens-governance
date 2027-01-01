@@ -23,7 +23,7 @@
 #   Не беремо: пропуск дат у CI / «лише лог у проді» — у нас нагадування і є старт сесії.
 # Запуск:  python3 tools/claude-code/deadlines.py check [<репо>] [--today ДД.ММ.РРРР] [--inject]   · queue [<ядро>] [--today …]   · selftest
 #          зуб — DL_INJECT=blind … selftest (сліпий суд → червоніє) · idle (рух черги не судиться) · norun (доказ роботи не потрібен) · vague («⏸» на будь-що). Вихід: 0 — прострочених нема · 1 — є ✗ · 2 — виклик неправильний.
-import datetime, os, re, subprocess, sys, tempfile
+import datetime, os, re, subprocess, sys, tempfile, time
 
 WINDOW = 7
 D = r'(\d{2})\.(\d{2})\.(\d{4})'
@@ -75,8 +75,8 @@ OPEN = re.compile(r'(?m)^## Відкрите[^\n]*$')
 DOING = re.compile(rf'▶\ufe0f?\s*([^|·]*?)\s*·\s*{D}')
 WAITS = re.compile(rf'⏸\ufe0f?\s*чекає:\s*([^|]*?)\s*·\s*до {D}')
 FENCE = re.compile(r'(?ms)^\s*```.*?^\s*```\s*$')
-# «⏸» — на назване (QUEUE-1): шматок у бектиках, посилання чи власна назва латиницею (Konst, iPhone, CI, GitHub); «колись зробимо» — ні
-NAMED = re.compile(r'`[^`]+`|https?://\S+|\]\([^)\s]+\)|(?<![\w-])(?:[A-Z][A-Za-z0-9]+|[a-z]+[A-Z][A-Za-z0-9]*)(?!\w)')
+# «⏸» — на назване (QUEUE-1): шматок у бектиках, посилання, власна назва латиницею (Konst, iPhone, CI, GitHub) чи велика абревіатура (УЗ); «колись зробимо» — ні
+NAMED = re.compile(r'`[^`]+`|https?://\S+|\]\([^)\s]+\)|(?<![\w-])(?:[A-Z][A-Za-z0-9]+|[a-z]+[A-Z][A-Za-z0-9]*|[А-ЯІЇЄҐ]{2,})(?!\w)')
 DO_DAYS, WAIT_DAYS = 3, 31
 
 
@@ -102,6 +102,11 @@ def day(ts):
     except Exception: return datetime.datetime.fromtimestamp(int(ts) + 7200, datetime.timezone.utc).date()
 
 
+def kyiv():
+    """Сьогодні за Києвом: контейнер живе в UTC, і після опівночі київський «▶» сьогодні виходив «завтрашнім» (Sol, 01.01.2027)."""
+    return day(time.time())
+
+
 def moves(repo, f):
     """Історія стану пунктів: {id: [('▶' | '⏸', дата), …]} від найстарішого коміту, крізь перейменування файла · None — історії нема чи вона обрізана."""
     g = lambda *a: subprocess.run(['git', '-C', repo, *a], capture_output=True, encoding='utf-8', errors='replace')
@@ -124,14 +129,14 @@ def earlier_do(seq, d):
 
 
 def worked(repo, f, i, since):
-    """Чи є від дня since коміт, у повідомленні якого стоїть `i` і який міняє хоч один файл, крім самої черги f."""
+    """Чи є від дня since коміт, у повідомленні якого стоїть `i` і який міняє хоч один файл, крім черг (f могла зватись інакше — перейменована черга теж не робота); файли злиття — проти першого предка."""
     if os.environ.get('DL_INJECT') == 'norun': return True   # зуб selftest: стара поведінка — досить нової дати
-    r = subprocess.run(['git', '-C', repo, '-c', 'core.quotepath=off', 'log', '-F', f'--grep={i}', '--no-color', '--format=%x00%ct%x01%B%x01', '--name-only'],
+    r = subprocess.run(['git', '-C', repo, '-c', 'core.quotepath=off', 'log', '-F', f'--grep={i}', '--no-color', '--diff-merges=first-parent', '--format=%x00%ct%x01%B%x01', '--name-only'],
                        capture_output=True, encoding='utf-8', errors='replace')
     rx = re.compile(r'(?<![\w-])' + re.escape(i) + r'(?![\w-]|\.\d)')   # `UI-1` — не `UI-10` і не `UI-1.2`
     for c in r.stdout.split('\0')[1:]:
         ts, msg, names = c.split('\x01', 2)
-        if rx.search(msg) and day(ts) >= since and any(n and n != f for n in names.split('\n')): return True
+        if rx.search(msg) and day(ts) >= since and any(n.strip() and n != f and not n.endswith('CHERGA.md') for n in names.split('\n')): return True
     return False
 
 
@@ -173,13 +178,13 @@ def idle(repo, today):
 
 def core_queue(core, today=None):
     """Черга ядра для сесії продукту (старт — гачок, ревізія — handoff_check) → рядки; клон лише для читання — ⚠ замість ✗."""
-    out = idle(core, today or datetime.date.today())
+    out = idle(core, today or kyiv())
     if not os.path.exists(os.path.join(core, '.git', 'lens-readonly')): return out
     return ['⚠' + l[1:] + ' · ядро лише для читання — звідси не полагодити' if l.startswith('✗') else l for l in out]
 
 
 def check(repo='.', today=None, inject=False):
-    today = today or datetime.date.today()
+    today = today or kyiv()
     items = scan(repo)
     if inject: items.append((today - datetime.timedelta(days=1), 'підкинутий прострочений строк (зуб)', 'inject:0'))
     lines, bad, near, later = [], 0, 0, []
@@ -257,6 +262,11 @@ def selftest():
          ('рух: `ID` у другій клітинці — теж пункт; карта кроків «###» і «закрито» — ні', (lambda b: '`M-20`' in b and 'M-21' not in b and 'M-22' not in b)(J([], more='| `M-22` | закрито 01.12.2026 | x |\n| 1 | `M-20` | текст |\n### M-20 · карта кроків\n| `M-21` | крок |\n'))),
          ('рух: сам check() показує ✗ і виходить 1', blind or (lambda a: a[1] == 1 and 'черга без руху 1' in a[0])((q([('M-23', 'текст')]), check(Q, today))[1]))]
     # QUEUE-1 (01.01.2027): доказ руху «▶» і «⏸» на назване
+    def merged():   # робота без `ID` на гілці, `ID` — лише в повідомленні злиття
+        q([('P-11', '▶ агент · 05.12.2026')], when='2026-12-05T10:00:00Z'); main = g('rev-parse', '--abbrev-ref', 'HEAD').stdout.decode().strip()
+        g('checkout', '-qb', 'side'); work('виправлено', 'app.py', '2026-12-06T10:00:00Z'); g('checkout', '-q', main)
+        before = NW in q([('P-11', '▶ агент · 07.12.2026')], when='2026-12-06T11:00:00Z'); at('2026-12-06T12:00:00Z', 'merge', '-q', '--no-ff', '-m', 'P-11: влито', 'side')
+        return blind or os.environ.get('DL_INJECT') == 'norun' or before and NW not in '\n'.join(idle(Q, today))
     do = lambda i, d: q([(i, f'▶ агент · {d}.12.2026')])
     NW = 'оновлено без роботи'
     c += [('доказ: перший «▶» — без доказу; та сама дата знову — теж', not do('P-1', '05') and not do('P-1', '05')),
@@ -270,11 +280,18 @@ def selftest():
           ('«⏸»: «колись зробимо» → ✗ (зуб DL_INJECT=vague)', 'не каже, кого чи чого' in J([('P-4', '⏸ чекає: колись зробимо · до 10.12.2026')])),
           ('«⏸»: бектики, посилання, Konst / iPhone / CI / EquipLens → тиша', all(not q([('P-5', f'⏸ чекає: {w} · до 10.12.2026')]) for w in ('вирок `recipe-plan`', 'https://example.com/x', '[лист](docs/a.md)', 'вирок Konst', 'запис iPhone', 'CI', 'крок EquipLens'))),
           ('«⏸»: одна латинська літера чи малі слова — не назва', 'не каже, кого чи чого' in J([('P-6', '⏸ чекає: колись a b todo · до 10.12.2026')])),
+          ('«⏸»: «УЗ» — назва; велика літера на початку речення — ні', not q([('P-8', '⏸ чекає: повний день журналу УЗ · до 10.12.2026')]) and 'не каже, кого чи чого' in J([('P-8', '⏸ чекає: Колись зробимо · до 10.12.2026')])),
+          ('доказ: `ID` лише в коміті злиття — теж доказ (Sol, 01.01.2027)', merged()),
+          ('сьогодні — за Києвом: 22:30 UTC — уже наступний день', day(1798756200) == datetime.date(2027, 1, 1)),
           ('черга ядра: ✗ рядком; клон лише для читання → ⚠ з причиною', (lambda ro: bool(q([('P-7', 'текст')])) and any(l.startswith('✗ черга стоїть: `P-7`') for l in core_queue(Q, today))
               and (open(ro, 'w').close() or all(not l.startswith('✗') for l in core_queue(Q, today)) and any(l.startswith('⚠ черга стоїть: `P-7`') and 'лише для читання' in l for l in core_queue(Q, today))) and (os.remove(ro) or True))(os.path.join(Q, '.git', 'lens-readonly')))]
     for x in ('08', '15'): q([('M-24', f'⏸ чекає: тінь `id-note` · до {x}.12.2026')])
     g('mv', 'K_CHERGA.md', 'L_CHERGA.md'); g('commit', '-qm', 'mv'); W2 = os.path.join(Q, 'L_CHERGA.md'); t2 = open(W2, encoding='utf-8').read().replace('до 15.12', 'до 20.12'); open(W2, 'w', encoding='utf-8').write(t2); g('commit', '-qam', 'x')
     c.append(('рух: перейменування черги лічильника не обнуляє', blind or 'переносили 2' in '\n'.join(idle(Q, today))))
+    R2 = tempfile.mkdtemp(); g2 = lambda *a: subprocess.run(['git', '-C', R2, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], capture_output=True); g2('init', '-q')
+    def qq(n, d, m): open(os.path.join(R2, n), 'w', encoding='utf-8').write(f"рух: обов'язковий\n## Відкрите\n| `P-12` | x · ▶ агент · {d}.12.2026 | 01.12.2026 | y |\n"); g2('add', '-A'); g2('commit', '-qm', m)
+    qq('K_CHERGA.md', '05', 'P-12: беру'); g2('mv', 'K_CHERGA.md', 'L_CHERGA.md'); g2('commit', '-qm', 'mv'); qq('L_CHERGA.md', '07', 'x')
+    c.append(('доказ: зміна черги під старою назвою — не робота (Sol, 01.01.2027)', blind or 'оновлено без роботи' in '\n'.join(idle(R2, today))))
     S_ = tempfile.mkdtemp(); subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + Q, S_], capture_output=True); c.append(('рух: обрізана історія → ⚠, не тиша', blind or '⚠ перенесення строків не пораховано' in '\n'.join(idle(S_, today))))
     out2, rc2 = check(tempfile.mkdtemp(), today, inject=True); c.append(('--inject: підкинутий прострочений → ЗЛОВИВ, вихід 0', '· --inject ЗЛОВИВ' in out2 and rc2 == 0))   # порожня тека: своїх прострочених нема, ловить лише підкинутий
     do('P-9', '05'); do('P-9', '07'); S2 = tempfile.mkdtemp(); subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + Q, S2], capture_output=True)

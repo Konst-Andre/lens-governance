@@ -160,7 +160,7 @@ env_all() {   # $1 — ідентифікатор сесії
     elif [ -z "${LENS_REPOS_ROOT:-}" ]; then core="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"; fi
   fi
   if [ -n "$core" ] && [ "${LENS_INJECT:-}" != corequeue ]; then
-    [ "$(git -C "$core" rev-parse --is-shallow-repository 2>/dev/null)" = true ] && timeout 30 git -C "$core" fetch -q --unshallow origin >/dev/null 2>&1
+    [ "$(git -C "$core" rev-parse --is-shallow-repository 2>/dev/null)" = true ] && [ "$(left 15)" -gt 0 ] && timeout "$(left 15)" git -C "$core" fetch -q --unshallow origin >/dev/null 2>&1
     bad="$(check "черга ядра" 20 '^(⚠|✗) ' "✗ чергу ядра не перевірено — python3 <ядро>/tools/claude-code/deadlines.py queue <ядро>" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deadlines.py" queue "$core" | cut -c1-400 | while IFS= read -r l; do grep -qF -- "$l" "$o" || printf '%s\n' "$l"; done)"
     [ -n "$bad" ] && printf '── черга ядра ──\n%s\n' "$bad" >> "$o"
   fi
