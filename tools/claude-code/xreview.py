@@ -818,10 +818,11 @@ def selftest(_a):
         sent_in = Path(str(argsf) + '.in').read_text()
         check('--evidence: файл заміру в запиті Sol і рядок «Замір приладу»', c == 0 and 'круглість 0,68' in sent_in and 'Замір приладу' in sent_in)
         c, o = go({'no_own': None}); check('П10: без своєї картини й без причини — 2, викликом не рахується', c == 2 and 'нема своєї картини' in o and len(load_state()['calls']) == n0 + 1)
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         check('П10: 22:51 UTC 24.12 — приймає 24.12 і київське 25.12; удень — одна дата (зуб XREVIEW_INJECT=utcday)', own_days(datetime(2026, 12, 24, 22, 51, tzinfo=timezone.utc)) == ['24.12', '25.12'] and own_days(datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)) == ['24.12'])
         dm = own_days()[-1]; ownf = Path(td, 'review.md')
-        ownf.write_text(f'## Своя картина · 01.01\n' + 'стара ' * 80, encoding='utf-8')
+        alien = (datetime.now(timezone.utc) - timedelta(days=40)).strftime('%d.%m')   # не вписана дата: «01.01» 01.01.2027 була сьогоднішньою
+        ownf.write_text(f'## Своя картина · {alien}\n' + 'стара ' * 80, encoding='utf-8')
         c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: картина з чужою датою — 2', c == 2 and f'«Своя картина · {dm}»' in o)
         ownf.write_text(f'## Своя картина · {dm}\nкоротко\n## Інше\n' + 'x' * 400, encoding='utf-8')
         c, o = go({'no_own': None, 'own': str(ownf)}); check('П10: заглушка < 300 знаків (наступний заголовок — межа) — 2', c == 2 and 'заглушка' in o)
