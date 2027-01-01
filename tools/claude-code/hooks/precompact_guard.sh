@@ -72,7 +72,7 @@ Claude-Session: https://claude.ai/code/session_TESTSID" && git push -q origin HE
   say() { [ $# = 1 ] && set -- "" "$1"; [ "$1" = 1 ] && echo "✓ $2" || { echo "✗ $2"; bad=1; }; }   # $# = 1: порожній $(…) без лапок — провал тесту, не «unbound variable» (AE S155)
   sealed() { local h; h="$(git -C "$t/w/repoA" rev-parse HEAD)"; printf '1 %s\nревізія ✓ · HEAD repoA · ✗ 0\n' "$h" > "$t/rev"; printf '%s\nіспит · незрозуміло 0\n' "$h" > "$t/exam"; }   # REV-8: печатка ✓ + іспит на HEAD
   export LENS_EXAM_MARK="$t/exam"   # S87: фікстура без Terra (LENS_EXAM_DUO=0 у run) і без справжнього журналу selftest — інакше codex у контейнері → печатки нема
-  mkdir -p "$t/hooks"; cp "$(dirname "$me")/../handoff_check.py" "$(dirname "$me")/../handoff_exam.py" "$(dirname "$me")/../exam_stop.py" "$t/"; cp "$(dirname "$me")/../doc_health.py" "$t/" 2>/dev/null; cp "$(dirname "$me")/ctx_watch.py" "$t/hooks/"
+  mkdir -p "$t/hooks"; cp "$(dirname "$me")/../handoff_check.py" "$(dirname "$me")/../handoff_exam.py" "$(dirname "$me")/../exam_stop.py" "$t/"; cp "$(dirname "$me")/../doc_health.py" "$(dirname "$me")/../deadlines.py" "$t/" 2>/dev/null; cp "$(dirname "$me")/ctx_watch.py" "$t/hooks/"
   e=$(run manual); say $([ "$e" = 2 ] && grep -q "ревізію-не-завершено" "$t/err" && echo 1) "REV-1: чисте, але ревізії після стиснення не було + manual → 2"
   e=$(run auto); say $([ "$e" = 2 ] && grep -q "tries=1" "$t/held" && grep -q "ревізії" "$t/held" && echo 1) "В-373: без ревізії + auto, контекст 300 тис. < стелі 430 → 2 (відкладено), позначка для агента"
   e=$(run auto); say $([ "$e" = 2 ] && grep -q "tries=2" "$t/held" && echo 1) "В-373: друга спроба — лік спроб 2"
