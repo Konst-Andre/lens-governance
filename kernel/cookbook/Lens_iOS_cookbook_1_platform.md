@@ -1183,14 +1183,14 @@ hit('load'); document.addEventListener('visibilitychange', function(){ if(docume
 
 ### Мить сигналу: клич iOS, коли кадр готовий (крок 1-а)
 
-Світло УЗ, 01.01.2027; замір у рушії Safari ✅, запис iPhone 🧪. До сигналу «сторінка не порожня» WebKit не малює нічого й не кличе `requestAnimationFrame`; сигнал дають > 200 знаків тексту, розпакована картинка > 32 × 32, кінець завантажень або розбору без стилів у черзі. Кадр іде аж тоді, коли потік вільний: усе, що він робить між сигналом і кадром, людина бачить білим.
+Світло УЗ, 01–02.01.2027; замір у рушії Safari ✅, запис iPhone XS ✅ (шість відкриттів, дві теми: було 3 кадри з піком 80 із 255; стало — один кадр 30–38 за тла 25, на око не видно; перше після оновлення — ще 2 кадри, пік 59). До сигналу «сторінка не порожня» WebKit не малює нічого й не кличе `requestAnimationFrame`; сигнал дають > 200 знаків тексту, розпакована картинка > 32 × 32, кінець завантажень або розбору без стилів у черзі. Кадр іде аж тоді, коли потік вільний: усе, що він робить між сигналом і кадром, людина бачить білим.
 - **Сторінка одним файлом (QR Lens):** вбудована `<img>` сцени дає сигнал, коли важкого вже нема, — більше нічого не треба, код нижче не бери.
-- **Застосунок окремими файлами (модулі, css):** сигнал притримай. **Готовий код** — три блоки, дослівно; чуже лише `#zavisa`, її колір (той самий, що на екрані запуску iOS) і `play`.
+- **Застосунок окремими файлами (модулі, css):** сигнал притримай. **Готовий код** — три блоки, дослівно; без сцени досить цього розділу. Чуже лише `#zavisa`, її колір (той самий, що на екрані запуску iOS) і `play`.
 
 У голові, вбудовано; вище — жодного css чи скрипта файлом:
 ```css
-html{background:#000}
-#zavisa{position:absolute;left:0;top:0;width:100%;height:100vh;z-index:2147483000;overflow:hidden;background:#000;color:transparent}
+:root[data-hold]{background:#000!important}
+#zavisa{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2147483000;overflow:hidden;background:#000;color:transparent}
 #zavisa[hidden]{display:none}
 :root[data-hold=all] body,:root[data-hold=app] body>:not(#zavisa){visibility:hidden}
 :root[data-hold] #zavisa{visibility:visible}
@@ -1203,24 +1203,28 @@ html{background:#000}
   if(navigator.standalone!==true)return;
   function loose(){var s=navigator.serviceWorker;if(s&&s.controller)s.controller.postMessage({type:'DRAWN'})}
   function off(){clearTimeout(late);loose();delete R.dataset.hold;z.hidden=true;z.textContent=''}
+  z.style.height=screen.height+'px';                                 // вікно на старті буває коротше за екран
   R.dataset.hold='all';z.hidden=false;                               // невидиме тіло сигналу не дає
   new Image().src='/hold.svg';                                       // скінчились завантаження — теж сигнал: один запит тримає service worker
   late=setTimeout(off,4000);                                         // застосунок упав — показуємо, що є
   window.zavisaReady=function(play){window.zavisaReady=function(){};setTimeout(function(){   // своя черга: робота застосунку вже скінчилась
-    if(z.hidden)return;clearTimeout(late);
+    if(z.hidden)return;clearTimeout(late);late=setTimeout(off,8000);   // сцена зависла — завіса однаково сходить
     void R.offsetHeight;R.dataset.hold='app';z.textContent='·'.repeat(240);void z.offsetHeight;loose();   // сигнал; видно лише завісу — кадр легкий
-    requestAnimationFrame(function(){requestAnimationFrame(function(){delete R.dataset.hold;Promise.resolve(play&&play()).then(off,off)})});   // кадр уже в iOS — аж тепер важке
+    requestAnimationFrame(function(){requestAnimationFrame(function(){delete R.dataset.hold;new Promise(function(ok){ok(play&&play())}).then(off,off)})});   // кадр уже в iOS — аж тепер важке
   })};
 })();
 ```
-У service worker (файли застосунку — у його кеші):
+У service worker (файли застосунку — у його кеші). Твій обробник кешу `/hold.svg` пропускає: друга відповідь на той самий запит — помилка. Самого файла не треба: без service worker буде 404, це нешкідливо.
 ```js
 const holds=new Set();
 self.addEventListener('message',e=>{if(e.data&&e.data.type==='DRAWN')for(const go of [...holds])go()});
 self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname!=='/hold.svg')return;
   e.respondWith(new Promise(done=>{const go=()=>{clearTimeout(t);holds.delete(go);done(new Response(null,{status:204}))},t=setTimeout(go,4000);holds.add(go)}))});
 ```
-- **З'єднання:** застосунок намалював екран зі **збережених** даних → `zavisaReady(play)`; `play` повертає Promise сцени (без сцени — нічого не передавай). Мережі не чекати.
+- **З'єднання:** застосунок намалював екран зі **збережених** даних (css лягли, вміст у DOM) → `zavisaReady(play)`; `play` повертає Promise сцени (без сцени — нічого не передавай). Мережі не чекати (каркас `A140-а` чекає `fetch` — він для сторінки одним файлом).
+- **Перший запуск і відступ зверху:** до `zavisaReady` кадрів нема, тож чекання «однакові два кадри» з кроку 1 став **усередину** `play`, не перед ним, — інакше чекатимеш до запасного виходу. Без сцени `play` і потрібен лише для цього; далі, з відступом у пам'яті, — `zavisaReady()` без нього.
+- **Ще потрібно:** `viewport` з `viewport-fit=cover`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` = `black-translucent`.
+- **Без сцени не треба:** спокою 0,2 с, зняття дотиком, картинок, ефектів, CSS-запасу на 7 с (його роблять таймери 4 і 8 с у коді). Замок `A139` на блим не впливає — він про масштаб.
 - **Часу не додає:** доти стоїть екран iOS того самого кольору, що перший кадр; раніше цю мить стояла завіса. Перше відкриття після встановлення чи оновлення ще без нового service worker — запит не тримається, суди з другого.
 - **Холодне** відкриття з пуша й «Менше руху» — той самий шлях без сцени: темне тло, тоді застосунок; уже відкритий (позначка в `sessionStorage`) — без завіси.
 - **Анти:** 200 знаків на початку сторінки «щоб з'явилась швидше» — кличемо iOS до порожнього вікна (50 мс білого, пік 80) · судити знімком (`screenshot` змушує малювати) чи з підміненим годинником (він підміняє й `requestAnimationFrame`).
@@ -1240,7 +1244,7 @@ self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname!=='/hold.sv
 
 **Джерела (26.12.2026):** записи iPhone Konst, 23–26.12 · developer.apple.com/design/human-interface-guidelines/launching · висоти — bugs.webkit.org 254868, 301994, 313800 · firebase.google.com/docs/remote-config/loading.
 
-**Іспит рецепту:** 24.12.2026 · Haiku і Sol · прийнято 12 з 12; 25.12.2026, після переписування · Haiku і Terra · прийнято 5 з 8 (старі іконки назвали обидві). 01.01.2027, крок 1-а · Haiku · назвав крок і порядок правильно, прийнято 3 з 6 (код service worker, час таймера, холодний пуш ⟂ теплий); решту лишено: старі іконки й `--plain` описано в розділі, дотики за масштабу — `A139`.
+**Іспит рецепту:** 24.12.2026 · Haiku і Sol · прийнято 12 з 12; 25.12.2026, після переписування · Haiku і Terra · прийнято 5 з 8 (старі іконки назвали обидві). 01.01.2027, крок 1-а · Haiku · назвав крок і порядок правильно, прийнято 3 з 6 (код service worker, час таймера, холодний пуш ⟂ теплий); решту лишено: старі іконки й `--plain` описано в розділі, дотики за масштабу — `A139`. 02.01.2027, «Мить сигналу» · Sonnet, сліпа збірка (порожня тека, лише цей текст) · застосунок працює за виміром, прийнято 8 з 10 (висота, тло, межа сцени, кеш, перший запуск, `meta`, приклад, зняття); лишено: `A139` — окремий рецепт, зайві для завдання частини потрібні сторінці одним файлом. Друга збірка на виправленому тексті · Sonnet · прийнято 6 з 10; ✗ дав тест, не збірка (тикав у заокруглений кут).
 
 ### A140-а. З'єднання: скопійований код ⟂ твій застосунок
 

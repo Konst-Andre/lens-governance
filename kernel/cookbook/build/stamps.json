@@ -1,17 +1,29 @@
 {
  "A140": {
+  "blind": {
+   "date": "01.01.2027",
+   "model": "claude-sonnet-5-6",
+   "ok": true,
+   "text": "418b50253a3f"
+  },
   "code": "8926969dde42",
   "date": "01.01.2027",
-  "teeth": 16,
-  "test": "bff20b9e2261",
-  "text": "594f907a4eb2"
+  "teeth": 18,
+  "test": "7788245edd20",
+  "text": "418b50253a3f"
  },
  "A141": {
-  "code": "7efaf1148935",
-  "date": "27.12.2026",
-  "teeth": 17,
-  "test": "0e92e9cce440",
-  "text": "af02daacdd5c"
+  "blind": {
+   "date": "01.01.2027",
+   "model": "claude-sonnet-5-6",
+   "ok": true,
+   "text": "49d854b81321"
+  },
+  "code": "6350c6346bca",
+  "date": "01.01.2027",
+  "teeth": 19,
+  "test": "761dfb977ee0",
+  "text": "49d854b81321"
  },
  "A142": {
   "code": "267e5c21e36a",

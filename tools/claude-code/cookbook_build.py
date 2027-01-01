@@ -115,7 +115,7 @@ def run(root, k):
     if blind: sys.exit(f'✗ {k}: тест не бачить вад: {", ".join(blind)}')
     S = stamps(root); S[k] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'text': text_hash(R[k]), 'test': h(T[k]), 'code': code, 'teeth': len(teeth), **({'blind': S[k]['blind']} if S.get(k, {}).get('blind') else {})}
     open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
-    print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}\nⓘ рецепт для іншого продукту: незалежної збірки в теці-копії печатка не засвідчує — зроби її окремо (кукбук INDEX «Як читати» п. 7)')
+    print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}\nⓘ далі — сліпа збірка: cookbook_build.py blind {k} (кукбук INDEX «Як читати» п. 7)')
 
 def blind_word(k, text, s, test):
     """Сліпа збірка ⟂ теперішній текст → слово для check."""
