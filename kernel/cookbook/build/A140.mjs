@@ -3,7 +3,7 @@
 // --recipe=<файл з текстом рецепту> --src=<корінь QR-Lens> · --teeth — перелік вад · --drop=<вада> — мусить почервоніти · --code — хеш узятого коду
 // pause-ok: міряємо справжній час завіси.
 import {createRequire} from 'module';import http from 'http';import fs from 'fs';import path from 'path';import crypto from 'crypto';
-const arg=k=>(process.argv.find(a=>a.startsWith('--'+k+'='))||'').slice(k.length+3),DROP=arg('drop'),SRC=arg('src'),TEETH={sharp:2,keep:2,ready:4,sat:3,mark:6,data:9,edit0:11,edit400:8,place:5,aph:10,z:10,zw:12};   // вада → перевірка, що мусить почервоніти
+const arg=k=>(process.argv.find(a=>a.startsWith('--'+k+'='))||'').slice(k.length+3),DROP=arg('drop'),SRC=arg('src'),TEETH={sharp:2,keep:2,ready:4,sat:3,mark:6,data:9,edit0:11,edit400:8,place:5,aph:10,z:10,zw:12,sig_hold:13,sig_zapyt:13,sig_rano:13,sig_gotovo:14};   // вада → перевірка, що мусить почервоніти
 if(process.argv.includes('--teeth')){console.log(Object.entries(TEETH).map(x=>x.join(':')).join(' '));process.exit(0)}
 const t=fs.readFileSync(path.join(SRC,'tools/QR_Lens_template_v2.html'),'utf8'),md=fs.readFileSync(arg('recipe'),'utf8');
 const need=(s,a)=>{const i=s.indexOf(a);if(i<0)throw Error('нема в джерелі: '+a);return i},blk=(a,b)=>{const s=t.slice(need(t,a));return s.slice(0,need(s,b)+b.length)};
@@ -21,6 +21,20 @@ function page(slow){let s=sk;const rep=(a,b)=>{need(s,a);s=s.replace(a,()=>b)};
  {const a="H.setAttribute('data-zw','')";if(g.split(a).length!==2)throw Error('у коді QR нема позначки data-zw (B69.3)');if(DROP==='zw')g=g.replace(a,()=>'0')}
  if(DROP==='aph')rep('var(--aph,calc(100dvh/var(--z,1)))','calc(100dvh/var(--z,1))');if(DROP==='z')rep('calc(100dvh/var(--z,1))','100dvh');page.sk=s;rep('<!-- блоки qr-zav-css, qr-zav-geo -->',css+g);rep('<!-- від <div id="zav"> до qr-zav-end -->',zv.replace(/(<img class="zm"[^>]*src=")[^"]*/,(_,a)=>a+CLEAR));
  return ('<!DOCTYPE html><html>'+s+'</html>').replaceAll('env(safe-area-inset-top,0px)','var(--ios,0px)')}
+// 13–14 (S32 Світло УЗ, 02.01.2027): «Мить сигналу» — три блоки з тексту рецепту в застосунку з окремих файлів; рушій Safari, справжній service worker. До сигналу WebKit кадрів не дає, тож перший rAF = перший кадр.
+async function signal(ok){
+ const s=md.slice(need(md,'### Мить сигналу')),f=[...s.matchAll(/```(css|js)\n([\s\S]*?)```/g)].map(m=>m[2]);if(f.length<3)throw Error('у «Миті сигналу» блоків '+f.length+' із 3');let [st,js,sw]=f;
+ const cut=(x,a,b)=>{if(x.split(a).length!==2)throw Error('вада не лягає: '+a);return x.replace(a,()=>b)};
+ if(DROP==='sig_hold')js=cut(js,"R.dataset.hold='all';",'');if(DROP==='sig_zapyt')js=cut(js,"new Image().src='/hold.svg';",'');if(DROP==='sig_rano')js=cut(js,"R.dataset.hold='all';","z.textContent='·'.repeat(240);");
+ const mod=i=>`${i<11?`import './m${i+1}.mjs';`:''}const t=performance.now();while(performance.now()-t<${i?4:25});${i?'':"document.getElementById('dani').textContent='дані';window.D=performance.now();"+(DROP==='sig_gotovo'?'':'zavisaReady();')}`;
+ const F={'/':`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${st}</style></head><body><div id="zavisa" aria-hidden="true" hidden></div><script>${js}</script>${[0,1,2,3].map(i=>`<link rel="stylesheet" href="/s${i}.css">`).join('')}<main id="dani"></main><script type="module" src="/m0.mjs"></script></body></html>`,'/sw.js':`self.addEventListener('install',e=>e.waitUntil(caches.open('a').then(c=>c.addAll(${JSON.stringify(['/',...[0,1,2,3].map(i=>`/s${i}.css`),...Array.from({length:12},(_,i)=>`/m${i}.mjs`)])})).then(()=>skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(clients.claim()));${sw}self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.pathname!=='/hold.svg')e.respondWith(caches.match(u.pathname).then(r=>r||fetch(e.request)))});`};
+ for(let i=0;i<4;i++)F[`/s${i}.css`]=`#dani{padding:${i}px}`;for(let i=0;i<12;i++)F[`/m${i}.mjs`]=mod(i);
+ const s2=http.createServer((q,r)=>{const u=q.url.split('?')[0],b=F[u];r.writeHead(b?200:404,{'content-type':u==='/'?'text/html':/\.css$/.test(u)?'text/css':'text/javascript'});r.end(b||'')});await new Promise(r=>s2.listen(0,r));
+ const w=await createRequire('/opt/node-tools/')('playwright').webkit.launch(),c=await w.newContext({viewport:{width:375,height:812}}),U=`http://localhost:${s2.address().port}/`;
+ const q=await c.newPage();await q.goto(U);await q.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');while(!navigator.serviceWorker.controller)await new Promise(r=>setTimeout(r,30))});await q.close();
+ const p=await c.newPage();await p.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{get:()=>true});requestAnimationFrame(()=>{window.F1=performance.now();window.D1=window.D})});await p.goto(U,{waitUntil:'commit'});
+ await p.waitForFunction(()=>window.F1&&document.getElementById('zavisa').hidden,null,{timeout:3000,polling:30}).catch(()=>{});const r=await p.evaluate(()=>({f:window.F1,d:window.D1,all:window.D,gone:document.getElementById('zavisa').hidden,hold:document.documentElement.dataset.hold||''}));
+ ok('13 перший кадр — лише коли застосунок намальовано',r.f&&r.d&&r.f-r.d<120,`кадр ${Math.round(r.f)} мс, дані ${Math.round(r.all)} мс`);ok('14 завіса сходить, сторінку відкрито',r.gone&&!r.hold,JSON.stringify(r));await w.close();s2.close()}
 const pages={},srv=http.createServer((q,r)=>{const u=q.url.split('?')[0];if(u.endsWith('dani.json'))return setTimeout(()=>{r.setHeader('content-type','application/json');r.end('{"text":"дані"}')},/fast|late/.test(u)?0:300);if(pages[u]){r.setHeader('content-type','text/html; charset=utf-8');return r.end(pages[u])}const f=path.join(SRC,DIR,u.replace(/^\/\w+\/start\//,''));if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.statusCode=404;return r.end()}r.setHeader('content-type','image/webp');r.end(fs.readFileSync(f))}).listen(0);
 const {chromium}=createRequire('/opt/node-tools/')('playwright'),b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}),B=`http://localhost:${srv.address().port}`;
 let no=0;const ok=(n,c,x='')=>{if(!c)no++;console.log((c?'✓ ':'✗ ')+n+(c?'':' — '+x))};
@@ -35,6 +49,7 @@ async function twice(name,q=''){const u='/'+name+'/';pages[u]=page(name==='slow'
   if(!i)await p.waitForFunction(()=>localStorage.getItem('qr-start-lo'),null,{timeout:2500}).catch(()=>{});R.push({...await p.evaluate(()=>({S,Y,G,D:window.D,E:window.E||0,zero:window.ZERO||0,icon:window.I||0})),er,p});if(!i)await p.close()}
  R.c=c;return R}
 try{
+ if(!DROP||DROP.startsWith('sig_'))await signal(ok);if(DROP.startsWith('sig_'))throw Error('далі не женемо: вада миті сигналу');
  await Promise.all([
  (async()=>{const [a,z]=await twice('new','?z=tma1'),s=z.S.join(' → ');
   ok('1 завіса стоїть і йде, помилок нема',a.S.length&&a.E&&z.E&&!a.er.length&&!z.er.length,a.er.concat(z.er).join()||s);
@@ -47,5 +62,5 @@ try{
  (async()=>{const [,z]=await twice('slow','?z=tma1');ok('12 копія сцени запізнилась на 90 мс — іконки без сцени нема ні на кадр',z.S.at(-1)==='ефект:syaivo'&&!z.icon,z.icon+' кадрів, '+z.S.join(' → '))})(),
  (async()=>{pages['/pc/']=page();const p=await (await b.newContext()).newPage();await p.goto(B+'/pc/');const d=()=>p.evaluate(()=>getComputedStyle(document.getElementById('zav')).display),x=await d();await p.evaluate(()=>QRZ.play(5));ok('7 на ПК завіси нема, QRZ.play(5) її показує',x==='none'&&await d()==='block');
   const T=md.slice(md.indexOf('| з\'єднання |'));const W=[...T.slice(0,T.search(/\n\n/)).matchAll(/^\| ([^|]+) \|/gm)].flatMap(m=>[...m[1].matchAll(/`(QRZ\.(?:sharp|keep|ready)|--\w+|\/var\(--z,1\))/g)].map(x=>x[1])),L=W.filter(w=>!page.sk.includes(w)).concat([...page.sk.matchAll(/(?:\d+[dsl]?v[hw]\b|env\([^)]*\))(?!\/var\(--z,1\))/g)].map(x=>x[0]+' без /var(--z,1)'));ok('10 каркас має кожне обов\'язкове з\'єднання з таблиці',W.length>=6&&!L.length,L.join()||'у таблиці лише '+W.length)})()]);
-}catch(e){ok('збірка не склалась',0,String(e))}
+}catch(e){if(!/далі не женемо/.test(e))ok('збірка не склалась',0,String(e))}
 await b.close();srv.close();process.exit(no?1:0);

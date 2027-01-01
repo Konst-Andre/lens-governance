@@ -1183,14 +1183,49 @@ hit('load'); document.addEventListener('visibilitychange', function(){ if(docume
 
 ### Мить сигналу: клич iOS, коли кадр готовий (крок 1-а)
 
-Світло УЗ, 01.01.2027; замір у рушії Safari ✅, запис iPhone 🧪. До сигналу «сторінка не порожня» WebKit не малює нічого й не кличе `requestAnimationFrame`; сигнал дають > 200 знаків тексту, розпакована картинка > 32 × 32, кінець завантажень або розбору без стилів у черзі. Кадр іде аж тоді, коли потік вільний.
-- **Сторінка одним файлом (QR Lens):** вбудована `<img>` сцени дає сигнал, коли важкого вже нема, — більше нічого не треба.
-- **Застосунок окремими файлами (модулі, css):** сигнал притримай. ① Скрипт завіси ставить `data-hold=all`: `body{visibility:hidden}`, сама завіса `visible` — невидиме тіло сигналу не дає. ② `new Image().src='/hold.svg'` — запит, який `sw.js` тримає (`respondWith` з обіцянкою, сам відпускає за 4 с): без нього сигнал іде, щойно скінчились завантаження, за мить до запуску модулів. ③ Застосунок намалював себе → окрема черга (`setTimeout`): видно лише завісу, в ній 240 прозорих знаків, `offsetHeight` → `postMessage` до `sw.js` «відпусти» → два `requestAnimationFrame` → аж тоді решта сторінки й сцена. ④ Запасні виходи прибирають `data-hold` разом із завісою; час у `sw.js` — той самий, що в аварійного таймера завіси (4 с: файли йдуть із кешу, не з мережі). Перше відкриття після встановлення чи оновлення ще без нового `sw.js` — запит не тримається, суди з другого.
-  У `sw.js`: `const holds=new Set()` · у `fetch`: `if(u.pathname==='/hold.svg'){e.respondWith(new Promise(done=>{const go=()=>{clearTimeout(late);holds.delete(go);done(new Response(null,{status:204}));},late=setTimeout(go,4000);holds.add(go);}));return;}` · у `message`: `if(e.data?.type==='SVITLO_DRAWN')for(const go of [...holds])go();`
-- **Часу не додає:** доти стоїть екран iOS того самого кольору, що перший кадр; раніше цю саму мить стояла завіса.
-- **Анти:** 200 знаків тексту на початку сторінки «щоб з'явилась швидше» — iOS кличемо до порожнього вікна (50 мс білого, пік 80) · судити знімком (`screenshot` змушує малювати) чи з підміненим годинником (він підміняє й `requestAnimationFrame`).
-- **Код і суддя:** `svitlo-uz:site/public/releases/0.1.130/veil-boot.js` (`shown`), `svitlo-uz:site/public/sw.js` (`holds`), `svitlo-uz:tools/shots/veil.mjs` «сигнал iOS». **Холодне** відкриття з пуша й «Менше руху» — той самий шлях без сцени: темне тло, тоді застосунок проступає; застосунок уже відкритий (позначка в `sessionStorage`) — ні тла, ні завіси.
-- **Джерела (01.01.2027):** код WebKit `LocalFrameView.cpp` (`qualifiesAsVisuallyNonEmpty`), `WebLocalFrameLoaderClient.cpp` (`completePageTransitionIfNeeded`), `RemoteLayerTreeDrawingArea.mm`; bugs.webkit.org 215479, 311569 — ліків там нема.
+Світло УЗ, 01.01.2027; замір у рушії Safari ✅, запис iPhone 🧪. До сигналу «сторінка не порожня» WebKit не малює нічого й не кличе `requestAnimationFrame`; сигнал дають > 200 знаків тексту, розпакована картинка > 32 × 32, кінець завантажень або розбору без стилів у черзі. Кадр іде аж тоді, коли потік вільний: усе, що він робить між сигналом і кадром, людина бачить білим.
+- **Сторінка одним файлом (QR Lens):** вбудована `<img>` сцени дає сигнал, коли важкого вже нема, — більше нічого не треба, код нижче не бери.
+- **Застосунок окремими файлами (модулі, css):** сигнал притримай. **Готовий код** — три блоки, дослівно; чуже лише `#zavisa`, її колір (той самий, що на екрані запуску iOS) і `play`.
+
+У голові, вбудовано; вище — жодного css чи скрипта файлом:
+```css
+html{background:#000}
+#zavisa{position:absolute;left:0;top:0;width:100%;height:100vh;z-index:2147483000;overflow:hidden;background:#000;color:transparent}
+#zavisa[hidden]{display:none}
+:root[data-hold=all] body,:root[data-hold=app] body>:not(#zavisa){visibility:hidden}
+:root[data-hold] #zavisa{visibility:visible}
+```
+Перше в `<body>` — `<div id="zavisa" aria-hidden="true" hidden></div>` і одразу скрипт, вбудовано; після нього — css і модулі застосунку:
+```js
+(function(){
+  var R=document.documentElement,z=document.getElementById('zavisa'),late;
+  window.zavisaReady=function(){};                                   // не з іконки — завіси нема, виклик застосунку нічого не робить
+  if(navigator.standalone!==true)return;
+  function loose(){var s=navigator.serviceWorker;if(s&&s.controller)s.controller.postMessage({type:'DRAWN'})}
+  function off(){clearTimeout(late);loose();delete R.dataset.hold;z.hidden=true;z.textContent=''}
+  R.dataset.hold='all';z.hidden=false;                               // невидиме тіло сигналу не дає
+  new Image().src='/hold.svg';                                       // скінчились завантаження — теж сигнал: один запит тримає service worker
+  late=setTimeout(off,4000);                                         // застосунок упав — показуємо, що є
+  window.zavisaReady=function(play){window.zavisaReady=function(){};setTimeout(function(){   // своя черга: робота застосунку вже скінчилась
+    if(z.hidden)return;clearTimeout(late);
+    void R.offsetHeight;R.dataset.hold='app';z.textContent='·'.repeat(240);void z.offsetHeight;loose();   // сигнал; видно лише завісу — кадр легкий
+    requestAnimationFrame(function(){requestAnimationFrame(function(){delete R.dataset.hold;Promise.resolve(play&&play()).then(off,off)})});   // кадр уже в iOS — аж тепер важке
+  })};
+})();
+```
+У service worker (файли застосунку — у його кеші):
+```js
+const holds=new Set();
+self.addEventListener('message',e=>{if(e.data&&e.data.type==='DRAWN')for(const go of [...holds])go()});
+self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname!=='/hold.svg')return;
+  e.respondWith(new Promise(done=>{const go=()=>{clearTimeout(t);holds.delete(go);done(new Response(null,{status:204}))},t=setTimeout(go,4000);holds.add(go)}))});
+```
+- **З'єднання:** застосунок намалював екран зі **збережених** даних → `zavisaReady(play)`; `play` повертає Promise сцени (без сцени — нічого не передавай). Мережі не чекати.
+- **Часу не додає:** доти стоїть екран iOS того самого кольору, що перший кадр; раніше цю мить стояла завіса. Перше відкриття після встановлення чи оновлення ще без нового service worker — запит не тримається, суди з другого.
+- **Холодне** відкриття з пуша й «Менше руху» — той самий шлях без сцени: темне тло, тоді застосунок; уже відкритий (позначка в `sessionStorage`) — без завіси.
+- **Анти:** 200 знаків на початку сторінки «щоб з'явилась швидше» — кличемо iOS до порожнього вікна (50 мс білого, пік 80) · судити знімком (`screenshot` змушує малювати) чи з підміненим годинником (він підміняє й `requestAnimationFrame`).
+- **Суддя-зразок:** `svitlo-uz:tools/shots/veil.mjs` «сигнал iOS» (код лише зразок).
+- **Джерела (01.01.2027):** код WebKit — `qualifiesAsVisuallyNonEmpty` (LocalFrameView), `completePageTransitionIfNeeded` (WebLocalFrameLoaderClient), RemoteLayerTreeDrawingArea; bugs.webkit.org 215479, 311569 — ліків там нема.
 
 ### Перевірка завіси, наші помилки, джерела
 
@@ -1205,7 +1240,7 @@ hit('load'); document.addEventListener('visibilitychange', function(){ if(docume
 
 **Джерела (26.12.2026):** записи iPhone Konst, 23–26.12 · developer.apple.com/design/human-interface-guidelines/launching · висоти — bugs.webkit.org 254868, 301994, 313800 · firebase.google.com/docs/remote-config/loading.
 
-**Іспит рецепту:** 24.12.2026 · Haiku і Sol · прийнято 12 з 12; 25.12.2026, після переписування · Haiku і Terra · прийнято 5 з 8 (старі іконки назвали обидві). 01.01.2027, крок 1-а · Haiku · назвав крок і порядок правильно, прийнято 3 з 6 (код `sw.js`, час таймера, холодний пуш ⟂ теплий); решту лишено: старі іконки й `--plain` описано в розділі, дотики за масштабу — `A139`.
+**Іспит рецепту:** 24.12.2026 · Haiku і Sol · прийнято 12 з 12; 25.12.2026, після переписування · Haiku і Terra · прийнято 5 з 8 (старі іконки назвали обидві). 01.01.2027, крок 1-а · Haiku · назвав крок і порядок правильно, прийнято 3 з 6 (код service worker, час таймера, холодний пуш ⟂ теплий); решту лишено: старі іконки й `--plain` описано в розділі, дотики за масштабу — `A139`.
 
 ### A140-а. З'єднання: скопійований код ⟂ твій застосунок
 
