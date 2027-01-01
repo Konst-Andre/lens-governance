@@ -43,7 +43,20 @@ def rotate(root, dry=False, today=None):
         open(ap, 'w', encoding='utf-8').write(old + f'\n\n## Рядки з §1 — ротація {d:%d.%m.%Y} (машиною, journal_rotate)\n\n'
                                               '| дата | сесія · репо | перевірка | вердикт | що змінено (коміт · тест) |\n|---|---|---|---|---|\n' + '\n'.join(rows) + '\n')
         open(jp, 'w', encoding='utf-8').write(out)
+        index_name(root, os.path.relpath(ap, root))
     return f'ротація: перенесено {len(rows)} · лишилось {len(keep)} · {was / 1024:.1f} → {len(out.encode()) / 1024:.1f} КБ → {os.path.relpath(ap, root)}', 0
+
+
+INDEX = 'kernel/Lens_INDEX.md'
+
+
+def index_name(root, rel):
+    """Новий місяць — новий файл, а гейт (К2) вимагає його назву в індексі: дописуємо поруч з останнім місяцем (01.01.2027 коміт стояв)."""
+    ip = os.path.join(root, INDEX)
+    if not os.path.isfile(ip): return
+    t = open(ip, encoding='utf-8').read(); had = re.findall(r'`tools/claude-code/hooks/journal/HOOK_JOURNAL_\d{4}-\d\d\.md`', t)
+    if not had or f'`{rel}`' in t: return
+    k = t.rindex(had[-1]) + len(had[-1]); open(ip, 'w', encoding='utf-8').write(t[:k] + f' · `{rel}`' + t[k:])
 
 
 def selftest():
@@ -56,6 +69,8 @@ def selftest():
                 '| 04.11 | EquipLens S41 `session_dddddddd0000` | `w` | **справжній** | `def` |',
                 '| 05.11 | EquipLens S40 `session_dddddddd` | `v` | **справжні:** відкриття панелі, не зроблено в прозі | — |']
         open(os.path.join(tmp, J), 'w').write('# Журнал\n\n## §1 Журнал\n\n| дата | сесія | перевірка | вердикт | що |\n|---|---|---|---|---|\n' + '\n'.join(rows) + '\n')
+        os.makedirs(os.path.join(tmp, 'kernel')); ix = os.path.join(tmp, INDEX); name = '`tools/claude-code/hooks/journal/HOOK_JOURNAL_2026-%s.md`'
+        open(ix, 'w').write(f'| журнал (архів — {name % 10}) | далі |\n')
         os.environ['CLAUDE_CODE_REMOTE_SESSION_ID'] = 'session_dddddddd0000'
         msg, _ = rotate(tmp, today=datetime.date(2026, 11, 22))
         live = open(os.path.join(tmp, J)).read(); arc = open(os.path.join(tmp, 'tools/claude-code/hooks/journal/HOOK_JOURNAL_2026-11.md')).read()
@@ -68,6 +83,7 @@ def selftest():
                  ('зведення каже, скільки перенесено й лишилось', 'перенесено 3 · лишилось 2' in msg)]
         msg2, _ = rotate(tmp, today=datetime.date(2026, 11, 22))
         cases.append(('повтор — закритих нема, нічого не міняє', 'закритих рядків нема' in msg2))
+        cases.append(('новий місяць названо в індексі раз, поруч з попереднім', open(ix).read() == f'| журнал (архів — {name % 10} · {name % 11}) | далі |\n'))
         for n, ok in cases: bad += not ok; print(f'{"✓" if ok else "✗"} {n}')
     finally:
         shutil.rmtree(tmp, ignore_errors=True); os.environ.pop('CLAUDE_CODE_REMOTE_SESSION_ID', None)
