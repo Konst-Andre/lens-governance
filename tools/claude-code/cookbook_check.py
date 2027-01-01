@@ -7,6 +7,7 @@
 #   · (5) файли-джерела, яких у репо нема (ⓘ, число — FAB-1 Н1, борг) · (6) мітки «pending / не перевірено» (ⓘ, число).
 # Не перевіряє (свідомо): шапку «Записи тому» і вагу тому в індексі — обидві прибрано з тексту 18.11.2026 (брехали; мапу тримає §3).
 #   · (7) рецепт, новіший за A133 / B5 / T16, без рядка «Іспит рецепту: ДД.ММ.РРРР» (⚠) — його ще ніхто не читав очима нового агента.
+#     Запис лотка К-18 і новіший — так само.
 #   · (8) рецепт із готовим кодом продукту ⟂ збірка за його текстом (cookbook_build.py check; ⚠ — тесту ще нема, ✗ — текст, тест чи код змінились після збірки).
 # --quiet — лише ⚠ / ✗ і підсумок (для env_check). Вихід 1, коли є ✗.
 # find "що на екрані: фраза Konst" — які рецепти відкрити (Haiku читає §2 індексу; ≈ 5 с); find --exam [--old <коміт>] [--runs 3] — чи знаходяться рецепти за
@@ -34,9 +35,13 @@ for v, f in vols.items():
     for i, l in enumerate(L, 1):
         m = re.match(r'^#{2,3}\s+((?:A|B|T)\d+(?:\.\d+)?(?:-б)?)[. ·]', l) or re.match(r'^\*\*((?:A|B)\d+\.\d+)\.', l)
         if m: heads[m.group(1)] = (v, i); mine.append(m.group(1))
+TRAY = cb + '/Lens_cookbook_delta_running.md'; vols['лоток'] = TRAY; trayh = {}   # записи лотка К-N: іспит їм — у тій самій сесії, не при мерджі (Konst 01.01.2027: «треба, щоб це працювало як машина»)
+for i, l in enumerate(open(TRAY, encoding='utf-8').read().split('\n') if os.path.isfile(TRAY) else [], 1):
+    m = re.match(r'^#{2,3}\s+[КK]-(\d+)(?![\w-])', l)
+    if m: trayh['К-' + m.group(1)] = ('лоток', i)
 def section(k):                              # текст рецепта: від заголовка до наступного того ж рівня → (файл, від, до, текст)
-    v, i = heads[k]; L = open(vols[v], encoding='utf-8').read().split('\n')
-    e = next((j for j in range(i, len(L)) if re.match(r'^#{1,2} ', L[j])), len(L))
+    v, i = heads.get(k) or trayh[k]; L = open(vols[v], encoding='utf-8').read().split('\n')
+    e = next((j for j in range(i, len(L)) if re.match(r'^#{1,3} ' if k in trayh else r'^#{1,2} ', L[j])), len(L))
     return vols[v], i, e, '\n'.join(L[i - 1:e])
 EXAMINED = re.compile(r'Іспит рецепту:\*{0,2} \d\d\.\d\d\.\d{4}')
 def exam():
@@ -44,7 +49,7 @@ def exam():
     a = args[1:]; task = ''
     if '--task' in a: j = a.index('--task'); task = a[j + 1] if j + 1 < len(a) else ''; del a[j:j + 2]
     sol = '--no-sol' not in a; ks = [x for x in a if x != '--no-sol']
-    miss = [k for k in ks if k not in heads]
+    ks = [re.sub(r'^K-', 'К-', k) for k in ks]; miss = [k for k in ks if k not in heads and k not in trayh]
     if not ks or miss or len(task) < 20: sys.exit(f'✗ exam: треба номер рецепта і --task "…" (≥ 20 знаків); нема в кукбуці: {miss or "—"}')
     S = [section(k) for k in ks]
     q = ('Ти — новий агент, нічого не знаєш про попередню роботу. Власник просить: «' + task + '».\nПрочитай лише рецепти ' +
@@ -128,6 +133,9 @@ for k in heads:                              # 7. новий рецепт без
     m = re.fullmatch(r'([ABT])(\d+)', k)
     if m and int(m.group(2)) > {'A': 133, 'B': 5, 'T': 16}[m.group(1)] and not EXAMINED.search(section(k)[3]):
         out('⚠', f'{k}: рецепт без іспиту — python3 tools/claude-code/cookbook_check.py exam {k} --task "…", тоді рядок «**Іспит рецепту:** ДД.ММ.РРРР · …»')
+for k in trayh:                              # 7-б. запис лотка — так само (К-17 і старші — на мерджі)
+    if int(k[2:]) > 17 and not EXAMINED.search(section(k)[3]):
+        out('⚠', f'{k}: запис лотка без іспиту — python3 tools/claude-code/cookbook_check.py exam {k} --task "…", тоді рядок «**Іспит рецепту:** ДД.ММ.РРРР · …»')
 I = open(cb + '/Lens_cookbook_INDEX.md', encoding='utf-8').read().split('\n')
 idx = {}
 for i, l in enumerate(I, 1):                 # 3. мапа §3 ↔ заголовки

@@ -690,6 +690,9 @@ def selftest():
         say(any('A9: новий' in x for x in cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б')))), 'п. 18: новий рецепт без іспиту → ✗')
         say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б', x18))) == [], 'п. 18: новий з рядком іспиту → тиша; старий без іспиту, не чіпаний → тиша')
         say(any('A9: новий' in x for x in cb_exam(C(r18(1, 'а')), C(r18(1, 'а') + r18(9, 'б', '\n```\n' + x18 + '\n```\n')))), 'п. 18: рядок іспиту лише в блоці коду → ✗')
+        k18 = '### К-20 (cand.) · Запис\n' + ' '.join(f'в{i} крок' for i in range(90)) + '\n'
+        say(len(x := cb_exam(C(r18(1, 'а')), {**C(r18(1, 'а')), **C('# Л\n' + k18)})) == 1 and 'К-20: новий' in x[0], 'п. 18: новий запис лотка без іспиту → ✗, частин не вимагає (К-20, 01.01.2027)')
+        say(cb_exam({}, C(k18 + x18 + '\n')) == [] and C('### A1 x\n') != None and 'К-20' in C('### K-20 · латинська K\n'), 'п. 18: запис лотка з іспитом → тиша')
         say(any('переписано' in x for x in cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18)))), 'п. 18: переписано, дата іспиту стара → ✗')
         say(cb_exam(C(r18(1, 'а', x18)), C(r18(1, 'в', x18.replace('22', '23')))) == [], 'п. 18: переписано й іспит новий → тиша')
         say(cb_exam(C(r18(1, 'а')), C(r18(1, 'а').replace('а5 крок', 'а5 інший крок'))) == [], 'п. 18: дрібна правка → тиша')
@@ -873,6 +876,7 @@ def squeezed(top):
 
 CB_VOL = re.compile(r'^kernel/cookbook/Lens_[^/]*cookbook_[1-6]_[^/]*\.md$')
 CB_HEAD = re.compile(r'^#{2,3}\s+([ABT]\d+)[. ·]')
+CB_TRAY = re.compile(r'^#{2,3}\s+[КK](-\d+)(?![\w-])')   # запис лотка: іспит — так само (Konst 01.01.2027; `К-20` лишився без нього)
 CB_EXAM = re.compile(r'Іспит рецепту:\*{0,2} (\d\d\.\d\d\.\d{4}[^\n]*)')
 # RECIPE-1 крок 5: дві частини рецепта — підзаголовок «### …» або жирний рядок «**…:**»
 CB_TAKE = re.compile(r'(?m)^(?:#{3,6}[ \t]+|\*\*)Брати(?=[ \t]*(?:[:*(—]|$))')
@@ -884,8 +888,8 @@ def cb_recipes(text):
     out, cur, code = {}, None, False
     for l in text.splitlines():
         if l.startswith('```'): code = not code
-        m = None if code else CB_HEAD.match(l)
-        if m: cur = m.group(1); out.setdefault(cur, [])
+        m = None if code else CB_HEAD.match(l) or CB_TRAY.match(l)
+        if m: cur = m.group(1) if m.group(1)[0] != '-' else 'К' + m.group(1); out.setdefault(cur, [])
         elif not code and re.match(r'^#{1,2} ', l): cur = None
         if cur: out[cur].append(l)
     return {k: '\n'.join(v) for k, v in out.items()}
@@ -902,9 +906,9 @@ def cb_exam(old, new):
             a, b = set(sq_tri(was)), sq_tri(CB_EXAM.sub('', t)); z = [x for x in b if x not in a]
             if len(z) < max(60, .3 * len(b)):
                 continue
-        miss = [] if CB_TAKE.search(nf(t)) else ['«**Брати:**» (межі платформи, пастки, заміри)']
+        miss = [] if CB_TAKE.search(nf(t)) or k[0] == 'К' else ['«**Брати:**» (межі платформи, пастки, заміри)']
         m = CB_SAMPLE.search(nf(t))
-        if not m or re.match(r'(?i)[\s:*]*нема(?!\w)(?!\s*[—–-]\s*\S.{3,})', m.group(1)):
+        if k[0] != 'К' and (not m or re.match(r'(?i)[\s:*]*нема(?!\w)(?!\s*[—–-]\s*\S.{3,})', m.group(1))):
             miss.append('«**Приклад, не копіювати:**» (вигляд того продукту; вигляду нема — «Приклад, не копіювати: нема — чому»)')
         if miss: bad.append(f'{k}: у рецепті нема частини — допиши рядком чи підзаголовком: ' + ' і '.join(miss))
         if was is None:
@@ -973,13 +977,13 @@ def cb_hint(top, old, new):
 
 
 def cb_examined(top):
-    vols = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_VOL.match(f)]
+    vols = [f for f in zlist(top, 'ls-files', '--', 'kernel/cookbook') if CB_ALL.match(f)]
     if not set(vols) & set(zlist(top, 'diff', '--cached', '--name-only')): return []
     def allr(ref, fs):
         out = {}
         for f in fs: out.update(cb_recipes(git(top, 'show', ref + f) or ''))
         return out
-    return cb_exam(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_VOL.match(f)]), allr(':', vols))
+    return cb_exam(allr('HEAD:', [f for f in zlist(top, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'kernel/cookbook') if CB_ALL.match(f)]), allr(':', vols))
 
 
 def cb_built(top):
