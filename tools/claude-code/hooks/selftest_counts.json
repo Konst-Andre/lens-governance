@@ -5,7 +5,7 @@
  "audit_class.py selftest": 53,
  "audit_prompts.sh selftest": 10,
  "brief-guard.sh selftest": 20,
- "brief_sources.py selftest": 12,
+ "brief_sources.py selftest": 13,
  "clip.py selftest": 15,
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,

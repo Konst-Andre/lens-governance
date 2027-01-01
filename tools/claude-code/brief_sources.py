@@ -115,8 +115,11 @@ def check_brief(repo, rel):
 def orphans(repo):
     revs = sorted(glob.glob(os.path.join(repo, 'reviews', '*', '*.md')))
     if not revs: return []
-    blob = []
-    for p in glob.glob(os.path.join(repo, '**', '*.md'), recursive=True):
+    blob = []; own = glob.glob(os.path.join(repo, '**', '*.md'), recursive=True); up = os.path.dirname(os.path.abspath(repo))
+    # Звіт ядра з сесії продукту названо в самері продукту (її хід — там), а ядро про це не знало: ⚠ на справжньому сліді (Світло УЗ S30, 01.01.2027)
+    if os.path.basename(os.path.abspath(repo)) == 'lens-governance':
+        own += [p for d in ('sessions', 'docs', 'archive/summaries') for p in glob.glob(os.path.join(up, '*', d, '**', '*SUMMARY*.md'), recursive=True) + glob.glob(os.path.join(up, '*', d, '**', '*session_summary*.md'), recursive=True)]
+    for p in own:
         if os.path.relpath(p, repo).replace(os.sep, '/').startswith('reviews/'): continue
         try: blob.append(open(p, encoding='utf-8', errors='replace').read())
         except OSError: pass
@@ -174,6 +177,10 @@ def selftest():
     c('звіт прибрано prune — читається з історії git, пропуски №2 · №4 видно', sum(1 for x in check(R) if x[0] == '✗' and 'Z_brief' in x[1]) == 2)
     c('бриф без «джерела:» → ⓘ лічильник (💡 S83)', any(x[0] == 'ⓘ' and 'без рядка «джерела:»' in x[1] for x in check(R)) is False and (W('kernel/Lens_N_brief.md', '# N\n## §3 Рішення\n') or True) and any('без рядка «джерела:»' in x[1] for x in check(R)))
     c('archive/ і шаблони — не живі брифи', not live_brief('archive/a_brief.md') and not live_brief('tools/claude-code/templates/BRIEF_template.md'))
+    K = os.path.join(d, 'lens-governance'); os.makedirs(os.path.join(K, 'reviews/xreview')); os.makedirs(os.path.join(d, 'Prod/docs/summary'))
+    for f in ('named', 'lone'): open(os.path.join(K, f'reviews/xreview/2027-01-01_{f}.md'), 'w', encoding='utf-8').write(rv)
+    open(os.path.join(d, 'Prod/docs/summary/P_SUMMARY_0101.md'), 'w', encoding='utf-8').write('| 4 | `lens-governance:reviews/xreview/2027-01-01_named.md` |\n')
+    o = ' '.join(x[1] for x in orphans(K)); c('звіт ядра, названий у самері продукту поруч, — не сирота; неназваний — сирота', '_lone.md' in o and '_named.md' not in o)
     subprocess.run(['rm', '-rf', d])
     for n, v in ok: print(('✓ ' if v else '✗ ') + n)
     bad = sum(1 for _, v in ok if not v); print(f'─── brief_sources selftest: {len(ok) - bad}/{len(ok)} ───'); return 1 if bad else 0
