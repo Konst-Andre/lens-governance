@@ -5,6 +5,10 @@
 текстом не показувало обраної сцени — двох викликів у рецепті не було. Світ: блок коду зветься перевіреним, лише коли його виконує машина (docs.ray.io «How to write code snippets»; temporal.io «how to keep docs code examples from breaking», 25.12.2026).
   python3 tools/claude-code/cookbook_build.py run A140    → збірка + кожна вада мусить почервоніти → печатка в kernel/cookbook/build/stamps.json
   python3 tools/claude-code/cookbook_build.py check [A140] [--quiet]  → печатка ≡ тексту рецепту, тесту й коду продукту (продукту поруч нема — «код не звірено»)
+  python3 tools/claude-code/cookbook_build.py blind A140 [--model claude-sonnet-5-6] [--effort high]  → сліпа збірка: модель у порожній теці має лише текст рецепту й завдання
+      (тест --task), складає сама; готове міряє той самий тест (--app=<тека>), не її звіт. Вислід — у печатці поруч (blind). Konst 02.01.2027: «механізм, який імітує
+      самостійне збирання рецепту… щоб інший проєкт зміг його дійсно перевикористати». Світ: агент як «синтетичний користувач» документації — Drasi; суддя окремий від
+      складача — vercel.com/academy «Verify in fresh context» (02.01.2027). Запуск іншої моделі — рядком у чат наперед (MODELS.md П1)
   python3 tools/claude-code/cookbook_build.py selftest    → зуби без браузера
 Тест рецепта — kernel/cookbook/build/<номер>.mjs: бере каркас І правила з тексту рецепту (--recipe=), код — з продукту (--src=), знає --teeth, --drop=<вада>, --code (хеш узятого коду);
 перший рядок з «// продукт: <Репо>» — звідки код (типово QR-Lens). Стережуть: commit_files.py п. 23 (коміт) · promise-guard.sh ⑪ (заява «рецепт готовий») · cookbook_check.py п. 8 (старт)."""
@@ -87,7 +91,7 @@ def state(root, k, R=None):
     try: now = code_hash(root, k, R[k], src)
     except (OSError, subprocess.SubprocessError) as e: return 'ⓘ', f'{d}; код {n} не звірено — {type(e).__name__}'
     if now != S[k].get('code'): return '✗', f'код {n} змінився після збірки — run {k}'
-    return '✓', d
+    return '✓', d + '; ' + blind_word(k, R[k], S[k], T[k])
 
 def run(root, k):
     R, T = recipes(root), tests(root)
@@ -109,9 +113,37 @@ def run(root, k):
                 if x in blind: res[i] = go('--drop=' + x); blind = [y for y in blind if y != x] if res[i].returncode == 1 and hit(x, res[i]) and 'збірка не склалась' not in res[i].stdout else blind
     for x, r in zip(teeth, res): print(f'вада «{x}»: ' + ('✗ як і треба — ' + hit(x, r)[2:90] if x not in blind else 'НЕ спіймано ' + (r.stdout + r.stderr)[-200:]))
     if blind: sys.exit(f'✗ {k}: тест не бачить вад: {", ".join(blind)}')
-    S = stamps(root); S[k] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'text': text_hash(R[k]), 'test': h(T[k]), 'code': code, 'teeth': len(teeth)}
+    S = stamps(root); S[k] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'text': text_hash(R[k]), 'test': h(T[k]), 'code': code, 'teeth': len(teeth), **({'blind': S[k]['blind']} if S.get(k, {}).get('blind') else {})}
     open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
     print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}\nⓘ рецепт для іншого продукту: незалежної збірки в теці-копії печатка не засвідчує — зроби її окремо (кукбук INDEX «Як читати» п. 7)')
+
+def blind_word(k, text, s, test):
+    """Сліпа збірка ⟂ теперішній текст → слово для check."""
+    if b'--task' not in (test or b''): return 'сліпої збірки тест ще не вміє (--task, --app; зразок — A140.mjs)'
+    b = (s or {}).get('blind')
+    if not b: return f'сліпої збірки не було — cookbook_build.py blind {k}'
+    w = f'сліпа збірка {b["date"]} · {b["model"]}: ' + ('✓' if b['ok'] else '✗ НЕ ВИЙШЛО')
+    return w if b['text'] == text_hash(text) else w + ' — на старішому тексті, повтори'
+
+def blind(root, k, model, effort):
+    R, T = recipes(root), tests(root); n, src = product(root, T.get(k))
+    if k not in R or b'--task' not in T.get(k, b''): sys.exit(f'✗ {k}: ' + ('рецепта нема в томах' if k not in R else 'тест не вміє --task / --app — допиши (зразок — A140.mjs)'))
+    d = tempfile.mkdtemp(prefix=f'blind-{k}-'); app = os.path.join(d, 'app'); os.mkdir(app); rf = os.path.join(d, 'RECIPE.md'); open(rf, 'w', encoding='utf-8').write(R[k]); js = os.path.join(root, DIR, k + '.mjs')
+    task = subprocess.run(['node', js, '--task'], capture_output=True, text=True, timeout=30).stdout.strip()
+    if len(task) < 80: sys.exit(f'✗ {k}: --task нічого не сказав')
+    q = ('Ти — агент іншого продукту. У теці — лише RECIPE.md; ні ядра, ні продукту, де це вже зроблено, у тебе нема й не шукай їх. Прочитай рецепт і збери за ним у теці app/ те, що просить завдання. '
+         'Чого рецепт не каже — зроби на свій розсуд і запиши.\n\nЗАВДАННЯ:\n' + task + '\n\nНаприкінці відповідай українською, коротко: (1) де рецепт змусив здогадуватись чи суперечив собі — рядок рецепта · що ти вирішив · що дописати; '
+         '(2) що в рецепті зайве для цього завдання; (3) чого боїшся у своїй збірці.')
+    r = subprocess.run(['claude', '-p', q, '--model', model, '--effort', effort, '--allowedTools', 'Read', 'Write', 'Edit', 'Glob', 'Grep', '--permission-mode', 'dontAsk', '--max-budget-usd', '3',
+                        '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence'], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1500)
+    open(os.path.join(d, 'REPORT.md'), 'w', encoding='utf-8').write(r.stdout + r.stderr); print(f'===== {model} · {effort} · вихід {r.returncode} · {d}\n' + r.stdout.strip())
+    if r.returncode: sys.exit('✗ модель не закінчила — вироку нема')
+    m = subprocess.run(['node', js, '--recipe=' + rf, '--src=' + (src or ''), '--app=' + app], capture_output=True, text=True, timeout=120); print('===== прилад\n' + m.stdout + m.stderr[-600:], end='')
+    good = m.returncode == 0 and '✓ ' in m.stdout   # мовчазний прилад — не ✓
+    S = stamps(root); S.setdefault(k, {})['blind'] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'model': model, 'ok': good, 'text': text_hash(R[k])}
+    open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
+    print(('✓' if good else '✗') + f' {k}: сліпа збірка ' + ('працює за виміром приладу' if good else 'НЕ працює — правити рецепт (чи тест, якщо винен він)') + '; зауваження моделі — кандидати, вирок кожному')
+    return 0 if good else 1
 
 def selftest():
     A = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n'; P = '## A8. Y\nпроза\n'; t = b'test'; s = lambda x: {'A9': {'text': text_hash(x), 'test': h(t), 'code': 'c', 'date': '25.12.2026', 'teeth': 2}}
@@ -136,6 +168,8 @@ def selftest():
          ('новий рецепт з адресою коду й без слова, що з ним робити → ✗', 'не каже' in ''.join(judge({}, {'A9': '## A9. X\nЗразок — `QR-Lens:a.js`\n'}, {}, {})))]
     C += [('«**Готовий код:** каркас нижче» без адреси → збірка потрібна (Sol 29.12)', takes('**Готовий код:** каркас нижче\n```html\n<p>\n```') and not takes('```\n**Готовий код:** x\n```')),
           ('«код лише зразок» у коментарі коду — не виняток (Sol 29.12)', takes('```css\n/* код лише зразок */\n```\nСкопіюй `QR-Lens:a.css`'))]
+    bt, bs = b'--task', {'blind': {'date': '02.01.2027', 'model': 'm', 'ok': True, 'text': text_hash(A)}}
+    C += [('сліпа збірка: тест не вміє · не було · на старому тексті · чинна — чотири різні слова', 'не вміє' in blind_word('A9', A, bs, b'x') and 'не було' in blind_word('A9', A, {}, bt) and 'повтори' in blind_word('A9', A + 'y', bs, bt) and blind_word('A9', A, bs, bt).endswith('✓'))]
     if os.environ.get('CB_INJECT') == '1': C = [(n, False) for n, _ in C[:1]] + C[1:]
     for n, ok in C: print('✓' if ok else '✗', n)
     print(f'пунктів ✓ {sum(o for _, o in C)} з {len(C)}'); return 0 if all(o for _, o in C) else 1
@@ -144,6 +178,9 @@ if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if x != '--quiet']; quiet = '--quiet' in sys.argv; cmd = a[0] if a else ''
     if cmd == 'selftest': sys.exit(selftest())
     if cmd == 'run' and len(a) == 2: run(ROOT, a[1]); sys.exit(0)
+    if cmd == 'blind' and len(a) >= 2:
+        o = lambda n, d: a[a.index(n) + 1] if n in a else d
+        sys.exit(blind(ROOT, a[1], o('--model', 'claude-sonnet-5-6'), o('--effort', 'high')))
     if cmd == 'check':
         R = recipes(ROOT); T = tests(ROOT); rc = 0
         for k in a[1:] or [k for k in R if k in T or takes(R[k])]:
