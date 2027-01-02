@@ -267,6 +267,52 @@ const CHECKS = [
     }
     return n ? verdict(bad, `натиснуто ${n}`) : na('нема видимих кнопок');
   }],
+  ['hover', 'наведення не липне під пальцем: :hover — лише миші (NATIVE-1, крок 4)', async env => {
+    const page = await open(env);
+    const { stuck, loose, closed, n } = await page.evaluate(() => {
+      const HOVER = /:hover(?![\w-])/, out = { stuck: [], loose: [], closed: 0, n: 0 };
+      /* телефон очима CSS: справжнього пальця рушії підробляють по-різному, тож умови про палець і мишу підставляємо самі.
+         samsung — телефони, що звуть палець мишею в hover:hover (ctrl.blog/entry/css-media-hover-samsung.html) */
+      const ON = '(min-width:0px)', OFF = '(max-width:0px)';
+      const live = (text, samsung) => !text || matchMedia(text
+        .replace(/\(\s*any-hover\s*(:\s*hover\s*)?\)|\(\s*any-pointer\s*:\s*fine\s*\)|\(\s*hover\s*(:\s*hover\s*)?\)/g, samsung ? ON : OFF)
+        .replace(/\(\s*pointer\s*:\s*fine\s*\)/g, OFF)
+        .replace(/\(\s*hover\s*:\s*none\s*\)/g, samsung ? OFF : ON)
+        .replace(/\(\s*pointer\s*(:\s*coarse\s*)?\)/g, ON)).matches;
+      const parts = text => { const list = ['']; let deep = 0; for (const c of text) { if (c === '(') deep++; if (c === ')') deep--; if (c === ',' && !deep) list.push(''); else list[list.length - 1] += c; } return list.map(x => x.trim()); };
+      const bare = text => text.replace(/:(is|where)\([^()]*:hover(?![\w-])[^()]*\)|:hover(?![\w-])/g, '');
+      /* «кнопка, кнопка:hover { те саме }» нічого не міняє: так гасять чуже наведення */
+      const guilty = text => { const all = parts(text); return all.filter(x => HOVER.test(x) && !all.includes(bare(x))); };
+      const draws = style => [...style].some(name => name !== 'cursor');
+      const walk = (rules, phone, samsung, above) => {
+        for (const r of rules) {
+          let p = phone, s = samsung, who = above;
+          const media = r.media?.mediaText;
+          if (media) { p &&= live(media, false); s &&= live(media, true); }
+          if (r instanceof CSSSupportsRule && !CSS.supports(r.conditionText)) continue;
+          if (r.selectorText) { const own = guilty(r.selectorText); who = own.length ? own : above; }
+          if (r.style && who.length && draws(r.style)) { out.n++; if (p) out.stuck.push(who[0]); else if (s) out.loose.push(who[0]); }
+          if (r.styleSheet) sheet(r.styleSheet, p, s);
+          else if (r.cssRules) walk(r.cssRules, p, s, who);
+        }
+      };
+      const sheet = (one, phone, samsung) => {
+        let rules; try { rules = one.cssRules; } catch { out.closed++; return; }
+        if (one.disabled) return;
+        const media = one.ownerRule ? '' : one.media?.mediaText;
+        walk(rules, phone && live(media, false), samsung && live(media, true), []);
+      };
+      const roots = [document, ...[...document.querySelectorAll('*')].map(el => el.shadowRoot).filter(Boolean)];
+      for (const root of roots) for (const one of [...root.styleSheets, ...(root.adoptedStyleSheets ?? [])]) sheet(one, true, true);
+      out.stuck = [...new Set(out.stuck)]; out.loose = [...new Set(out.loose)];
+      return out;
+    });
+    const short = list => list.map(x => x.length > 60 ? x.slice(0, 59) + '…' : x);
+    const rest = closed ? ` · чужих таблиць стилів, яких не прочитати: ${closed}` : '';
+    if (stuck.length) return no(verdict(short(stuck)).msg + rest);
+    if (loose.length) return eye('лише (hover:hover) — деякі Samsung звуть так і палець; додай and (pointer:fine): ' + verdict(short(loose)).msg + rest);
+    return closed ? eye('прочитане чисте' + rest) : ok(n ? `правил наведення ${n}, усі — для миші` : 'правил наведення нема');
+  }],
   ['touchstart', 'iPhone показує :active — є слухач touchstart', async env => {
     const page = await open(env);
     return await page.evaluate(() => __nc.touch || !!document.body.ontouchstart || document.body.hasAttribute('ontouchstart'))
@@ -618,6 +664,7 @@ h1{margin-top:0;transition:color .3s}
 /* зворотні зуби: правильна сторінка, на якій суддя колись помилявся (Світло УЗ, 02.01.2027), — мусить лишитись ✓ */
 const FINE = {
   'hit:veil': [['page', '<main>', '<div id="v" style="position:fixed;inset:0;z-index:9;background:#000"></div><script>document.documentElement.dataset.veil="";setTimeout(()=>{document.getElementById("v").remove();delete document.documentElement.dataset.veil},1500)</script><main>']],
+  'hover:mouse': [['page', '</style>', '@media (hover:hover) and (pointer:fine){.btn:hover{color:red}}@media (min-width:1024px){.btn:hover{color:red}}.btn,.btn:is(:hover,:active){color:#123}.btn:hover{cursor:pointer}</style>']],
   'turn:welcome': [['page', '<main>', '<dialog id="hi">Вітаємо</dialog><script>let wide=false;addEventListener("resize",()=>{const now=innerWidth>500;if(wide&&!now)setTimeout(()=>{if(!hi.open)hi.showModal()},100);wide=now})</script><main>']],
 };
 
@@ -636,6 +683,7 @@ const BAITS = {
   'field': [['native.css', 'font-size:max(16px,var(--native-field-size,16px))!important;', '']],
   'highlight': [['native.css', '-webkit-tap-highlight-color:transparent;', '']],
   'press': [['native.css', 'opacity:var(--native-press,.6);', '']],
+  'hover': [['page', '</style>', '.btn:hover{color:red}</style>']],
   'touchstart': [['native.js', "d.addEventListener('touchstart', () => {}, { passive: true });", '']],
   'select': [['native.css', '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;', '']],
   'menu': [['native.js', 'if (installed() && at.closest', 'if (false && at.closest']],
@@ -662,11 +710,18 @@ const BAITS = {
   'zoom-shadow': [['native.js', 'while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;', '']],
   'keeps': [['native.css', 'transition-duration:0s!important;transition-delay:0s!important;', 'transition:none!important;']],
   /* друга вада того ж пункту — «пункт:назва» */
+  'hover:nested': [['page', '</style>', '.btn{@media (max-width:600px){&:hover{color:red}}}</style>']],
+  'hover:not': [['page', '</style>', '@media not all and (hover:none) and (pointer:fine){.btn:hover{color:red}}</style>']],
   'head-app:browser': [['app.webmanifest', '"standalone"', '"browser"']],
   'width:cut': [['page', '<div class="wide" style="overflow-x:auto">', '<div class="wide">']],
   'hit:cover': [['page', '<div class="card"></div>', '<div style="position:fixed;inset:0;z-index:5"></div><div class="card"></div>']],
   'exact:caps': [['native.js', "field.setAttribute('autocapitalize', 'off');", '']],
   'overscroll:contain': [['native.css', 'overscroll-behavior-y:none;', 'overscroll-behavior-y:contain;']],
+};
+
+/* «подивись»: не вада на всякому телефоні, але суддя мусить сказати ⚠ */
+const LOOK = {
+  'hover:samsung': [['page', '</style>', '@media (hover:hover){.btn:hover{color:red}}</style>']],
 };
 
 async function selftest(browser) {
@@ -677,7 +732,7 @@ async function selftest(browser) {
     const file = name === 'index.html' ? 'page' : name;
     if (!files[file]) return null;
     let text = files[file];
-    for (const [f, from, to] of BAITS[id] || FINE[id] || []) if (f === file) {
+    for (const [f, from, to] of BAITS[id] || FINE[id] || LOOK[id] || []) if (f === file) {
       if (!text.includes(from)) missed.add(`${id}: вада не лягла в ${f} — «${from}»`);
       text = text.replaceAll(from, to);
     }
@@ -698,6 +753,7 @@ async function selftest(browser) {
   }));
   for (const r of results) say(r.s === '✗' && !r.msg.startsWith('прилад упав'), `вада «${r.id}» → ${r.s} ${r.msg.slice(0, 110)}`);
   for (const r of await Promise.all(Object.keys(FINE).map(async id => ({ ...(await run(env(id), [id.split(':')[0]]))[0], id })))) say(r.s === '✓', `правильне «${r.id}» → ${r.s} ${(r.msg || '').slice(0, 110)}`);
+  for (const id of Object.keys(LOOK)) { const r = (await run(env(id), [id.split(':')[0]]))[0]; say(r.s === '⚠', `«подивись» «${id}» → ${r.s} ${(r.msg || '').slice(0, 110)}`); }
   say(!missed.size, 'усі вади лягли в код' + [...missed].map(m => '\n    ' + m).join(''));
   server.close();
   console.log(`─── native_check selftest: ${good}/${total} ───`);

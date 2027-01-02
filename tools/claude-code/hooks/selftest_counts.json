@@ -45,7 +45,7 @@
  "precompact_guard.sh selftest": 22,
  "profile_check.sh selftest": 3,
  "promise-guard.sh selftest": 137,
- "native_check.mjs selftest": 48,
+ "native_check.mjs selftest": 53,
  "pw_quiet.mjs selftest": 3,
  "pw_quiet.py selftest": 8,
  "pwa_icon.py selftest": 19,
