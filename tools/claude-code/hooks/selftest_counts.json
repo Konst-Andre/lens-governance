@@ -10,7 +10,7 @@
  "codex_login.sh selftest": 7,
  "commit-gate.sh selftest": 5,
  "commit_files.py selftest": 143,
- "cookbook_build.py selftest": 22,
+ "cookbook_build.py selftest": 26,
  "cookbook_check.py selftest": 7,
  "core_sync.py selftest": 39,
  "ctx_watch.py selftest": 59,
