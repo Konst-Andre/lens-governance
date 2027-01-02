@@ -63,6 +63,9 @@ async function open(env, { mode = 'ios', scheme = 'light', reduced = false, them
     for (const sheet of document.styleSheets) try { walk(sheet.cssRules); } catch {}
   });
   await page.waitForTimeout(env.settle);
+  /* завіса старту (A140) накриває й зменшує сторінку: судимо застосунок, не її. Ознака — data-hold чи data-veil на <html>; не зійшла за 9 с — судимо, що є */
+  /* опитування, не waitForFunction: той вішає на window свій touchstart і засліплює пункт touchstart */
+  await page.evaluate(async () => { for (let i = 0; i < 90 && document.documentElement.matches('[data-hold],[data-veil]'); i++) await new Promise(done => setTimeout(done, 100)); });
   if (!keepDialogs) await page.evaluate(async () => {
     const list = document.querySelectorAll('dialog[open]');
     list.forEach(el => el.close());
@@ -520,11 +523,11 @@ const CHECKS = [
     if (await page.evaluate(() => document.documentElement.dataset.nativeTurn === 'off')) return na('вимкнено: data-native-turn="off"');
     const side = async () => { await page.setViewportSize({ width: 812, height: 375 }); await page.waitForTimeout(450); };
     const up = async (h = 812) => { await page.setViewportSize({ width: 375, height: h }); await page.waitForTimeout(450); };
-    const panel = () => page.evaluate(() => [...document.querySelectorAll('dialog[open]')].some(el => __nc.shown(el) && !el.classList.contains('is-closing')));
-    const comes = () => page.waitForFunction(() => [...document.querySelectorAll('dialog[open]')].some(el => __nc.shown(el) && !el.classList.contains('is-closing')), null, { timeout: 2500 }).then(() => true, () => false);
-    await up(330);
-    if (await panel()) return no('виходить над клавіатурою вертикального телефона (375×330)');
-    await up();
+    /* вікно повороту — те, що з'явилось від повороту; чуже (вітання, перший вхід) прибираємо перед ним і не рахуємо */
+    const clear = () => page.evaluate(async () => { const list = [...document.querySelectorAll('dialog[open]')].filter(el => el !== window.__ncTurn); list.forEach(el => el.close()); if (list.length) await new Promise(done => setTimeout(done, 200)); });
+    const panel = () => page.evaluate(() => { const el = window.__ncTurn; return !!el?.open && __nc.shown(el) && !el.classList.contains('is-closing'); });
+    const comes = () => page.waitForFunction(() => { const el = [...document.querySelectorAll('dialog[open]')].find(el => __nc.shown(el) && !el.classList.contains('is-closing')); if (el) window.__ncTurn = el; return !!el; }, null, { timeout: 2500 }).then(() => true, () => false);
+    await clear();
     await side();
     if (!await comes()) return no('набік — вікна з виходом нема');
     const button = page.locator('dialog[open] button:visible').first();
@@ -532,13 +535,17 @@ const CHECKS = [
     await button.click();
     await page.waitForTimeout(700);
     if (await panel()) return no('кнопка не прибирає вікно');
+    await up(330);
+    if (await panel()) return no('виходить над клавіатурою вертикального телефона (375×330)');
     await up();
+    await clear();
     await side();
     if (!await comes()) return no('сторч і знову набік — вікно не виходить');
     await up();
     await page.waitForTimeout(400);
     if (await panel()) return no('телефон сторч — вікно лишилось');
-    await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 2500 }).catch(() => {});   // поки вікно не пішло, поле під ним не бере фокус
+    await page.waitForFunction(() => !window.__ncTurn.open, null, { timeout: 2500 }).catch(() => {});   // поки вікно не пішло, поле під ним не бере фокус
+    await clear();
     await probeField(page);
     await page.focus('#__nc_field');
     await side();
@@ -608,6 +615,12 @@ h1{margin-top:0;transition:color .3s}
 <script type="module">document.body.offsetWidth; document.body.classList.add('ready');</script>
 </body></html>`;
 
+/* зворотні зуби: правильна сторінка, на якій суддя колись помилявся (Світло УЗ, 02.01.2027), — мусить лишитись ✓ */
+const FINE = {
+  'hit:veil': [['page', '<main>', '<div id="v" style="position:fixed;inset:0;z-index:9;background:#000"></div><script>document.documentElement.dataset.veil="";setTimeout(()=>{document.getElementById("v").remove();delete document.documentElement.dataset.veil},1500)</script><main>']],
+  'turn:welcome': [['page', '<main>', '<dialog id="hi">Вітаємо</dialog><script>let wide=false;addEventListener("resize",()=>{const now=innerWidth>500;if(wide&&!now)setTimeout(()=>{if(!hi.open)hi.showModal()},100);wide=now})</script><main>']],
+};
+
 /* пункт → вада: [файл, що шукати, чим замінити]; 'page' — сама сторінка */
 const BAITS = {
   'head-fit': [['page', ', viewport-fit=cover', '']],
@@ -643,6 +656,7 @@ const BAITS = {
   'exact': [['page', 'data-exact autocorrect="off"', 'data-exact'], ['native.js', "field.setAttribute('autocorrect', 'off');", ';']],
   'vh': [['native.js', "root.style.setProperty('--native-vh', height = now);", ';']],
   'turn': [['native.js', 'turn.showModal();', ';']],
+  'turn:stays': [['native.js', 'else if (turn?.open) turn.close();', '']],
   'turn-free': [['native.js', 'childList: true, ', '']],
   'keys': [['native.js', ' || event.detail === 0', '']],
   'zoom-shadow': [['native.js', 'while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;', '']],
@@ -663,7 +677,7 @@ async function selftest(browser) {
     const file = name === 'index.html' ? 'page' : name;
     if (!files[file]) return null;
     let text = files[file];
-    for (const [f, from, to] of BAITS[id] || []) if (f === file) {
+    for (const [f, from, to] of BAITS[id] || FINE[id] || []) if (f === file) {
       if (!text.includes(from)) missed.add(`${id}: вада не лягла в ${f} — «${from}»`);
       text = text.replaceAll(from, to);
     }
@@ -683,6 +697,7 @@ async function selftest(browser) {
     while (next < ids.length) { const i = next++; results[i] = { ...(await run(env(ids[i]), [ids[i].split(':')[0]]))[0], id: ids[i] }; }
   }));
   for (const r of results) say(r.s === '✗' && !r.msg.startsWith('прилад упав'), `вада «${r.id}» → ${r.s} ${r.msg.slice(0, 110)}`);
+  for (const r of await Promise.all(Object.keys(FINE).map(async id => ({ ...(await run(env(id), [id.split(':')[0]]))[0], id })))) say(r.s === '✓', `правильне «${r.id}» → ${r.s} ${(r.msg || '').slice(0, 110)}`);
   say(!missed.size, 'усі вади лягли в код' + [...missed].map(m => '\n    ' + m).join(''));
   server.close();
   console.log(`─── native_check selftest: ${good}/${total} ───`);

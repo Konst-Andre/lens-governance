@@ -1,9 +1,10 @@
 {
  "A140": {
   "blind": {
-   "date": "01.01.2027",
+   "date": "02.01.2027",
    "model": "claude-sonnet-5-6",
    "ok": true,
+   "test": "7788245edd20",
    "text": "418b50253a3f"
   },
   "code": "8926969dde42",
@@ -14,9 +15,10 @@
  },
  "A141": {
   "blind": {
-   "date": "01.01.2027",
+   "date": "02.01.2027",
    "model": "claude-sonnet-5-6",
    "ok": true,
+   "test": "761dfb977ee0",
    "text": "49d854b81321"
   },
   "code": "6350c6346bca",
