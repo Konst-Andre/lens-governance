@@ -32,7 +32,7 @@
  "exam_stop.py selftest": 33,
  "handoff_exam.py selftest": 152,
  "journal_rotate.py selftest": 9,
- "konst-miss.sh selftest": 80,
+ "konst-miss.sh selftest": 82,
  "konst_words.py selftest": 13,
  "lens-hooks.sh profile-test": 13,
  "lens-hooks.sh repo-hooks-test": 1,

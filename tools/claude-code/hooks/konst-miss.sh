@@ -69,13 +69,14 @@ def turn(path, tail=4_000_000):
         txt = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text') if isinstance(c, list) else ''
         if role == 'user' and txt and not e.get('isMeta') and not service(txt): prompt, prev, cur = txt, '\n'.join(cur), []
         elif role == 'assistant' and isinstance(c, list): cur += [x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text']
-    return prompt, prev
+    return prompt, prev, '\n'.join(cur)
 
 DONE = re.compile(r"Підсилення|konst-yes[^\n]{0,40}хибне", re.I)
+SAID = re.compile(r"Підсилення(?: цього ходу)?\W{0,6}(?:було|:)|konst-yes[^\n]{0,40}хибне", re.I)   # у попередніх звітах того самого ходу — лише сам блок, не слово мимохідь (хибне, Світло УЗ S32: блок був у першому звіті, далі ще один Stop)
 
 def stop(d, tr=None):
-    p, prev = turn(d.get('transcript_path') or '') if tr is None else tr
-    if not p or not accept({'prompt': p}, prev) or DONE.search(d.get('last_assistant_message') or ''): return None
+    p, prev, said = turn(d.get('transcript_path') or '') if tr is None else (*tr, '')[:3]
+    if not p or not accept({'prompt': p}, prev) or DONE.search(d.get('last_assistant_message') or '') or SAID.search(said): return None
     import hashlib   # раз на повідомлення Konst: stop_hook_active не годиться — першим міг блокувати інший гачок Stop (memory-guard), і тоді суд мовчав би
     mk = os.path.join(os.environ.get('LENS_MARK_DIR') or '/tmp', f"lens-kmstop-{d.get('session_id') or 'nosession'}")
     h = hashlib.sha1(p.encode()).hexdigest()[:12]
@@ -249,7 +250,9 @@ def selftest():
           ('Stop: блок «Підсилення: було → стало» є → тиша', {'last_assistant_message': 'Зробив.\n\n**Підсилення: було → стало** — …'}, ('приймаю', R), False),
           ('Stop: прийняття без 💡 у звіті перед ним → тиша', {'last_assistant_message': 'Зробив.'}, ('так, роби', 'Звіт без пропозиції.'), False),
           ('Stop: «Згоден? Підсиль» після 💡 → block', {'last_assistant_message': 'Зробив.'}, ('Згоден? Підсиль.', R), True),
-          ('Stop: те саме повідомлення Konst удруге → тиша (раз на повідомлення, не зациклити)', {'last_assistant_message': 'Зробив.', 'stop_hook_active': True}, ('Згоден? Підсиль.', R), False)]
+          ('Stop: те саме повідомлення Konst удруге → тиша (раз на повідомлення, не зациклити)', {'last_assistant_message': 'Зробив.', 'stop_hook_active': True}, ('Згоден? Підсиль.', R), False),
+          ('Stop: блок був у попередньому звіті цього ж ходу → тиша (хибне, Світло УЗ S32)', {'last_assistant_message': 'Ревізію закрито.'}, ('приймаю, підсиль', R, 'Звіт.\n\n**Підсилення: було → стало** — …'), False),
+          ('Stop: раніше в ході лише слово «підсилення», блоку нема → block', {'last_assistant_message': 'Зробив.'}, ('приймаю, підсиль ще', R, 'Берусь за підсилення приладу.'), True)]
     md = tempfile.mkdtemp(prefix='kmstop_'); os.environ['LENS_MARK_DIR'] = md
     if os.environ.get('KM_INJECT') == 'stop': stop.__globals__['DONE'] = re.compile(r'.')   # зуб: суд «завжди задоволений» має почервоніти
     for name, d, tr, want in sc:
