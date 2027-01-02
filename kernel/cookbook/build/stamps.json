@@ -42,10 +42,17 @@
   "text": "f43e11ac00d1"
  },
  "A144": {
-  "code": "a7ab4bbad2e6",
+  "blind": {
+   "date": "02.01.2027",
+   "model": "claude-sonnet-5-6",
+   "ok": true,
+   "test": "f6ac6c108afd",
+   "text": "d9513a77651c"
+  },
+  "code": "624b67b33d6b",
   "date": "02.01.2027",
-  "teeth": 22,
-  "test": "3a374bfbd83f",
-  "text": "cf0653fc1a8e"
+  "teeth": 23,
+  "test": "f6ac6c108afd",
+  "text": "d9513a77651c"
  }
 }

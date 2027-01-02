@@ -4,7 +4,7 @@
 // --recipe=<файл з текстом рецепту> · --teeth — перелік вад · --drop=<вада> — мусить почервоніти · --code — хеш каркаса · --task · --app=<тека> — сліпа збірка
 import { createRequire } from 'module'; import fs from 'fs'; import os from 'os'; import path from 'path'; import crypto from 'crypto'; import { fileURLToPath, pathToFileURL } from 'url'; import { execFile } from 'child_process';
 const arg = k => (process.argv.find(a => a.startsWith('--' + k + '=')) || '').slice(k.length + 3), DROP = arg('drop'), APP = arg('app');
-const TEETH = { pit: 1, pitdark: 2, ink: 3, inkdark: 4, sticky: 5, samsung: 5, mouse: 6, slow: 7, snap: 7, quick: 8, scroll: 9, cancel: 10, two: 11, off: 12, menu: 13, word: 14, squash: 15, calm: 16, forced: 17, early: 18, under: 1, focus: 19 };
+const TEETH = { pit: 1, pitdark: 2, ink: 3, inkdark: 4, sticky: 5, samsung: 5, mouse: 6, slow: 7, snap: 7, quick: 8, scroll: 9, cancel: 10, two: 11, off: 12, menu: 13, word: 14, squash: 15, calm: 16, forced: 17, early: 18, under: 1, focus: 19, heavy: 20 };
 if (process.argv.includes('--teeth')) { console.log(Object.entries(TEETH).map(x => x.join(':')).join(' ')); process.exit(0); }
 if (process.argv.includes('--task')) { console.log(`Сторінка «Мій дім» чужого застосунку, статичні файли в app/: index.html, поруч за бажанням css і js; скрипти звичайні (не модулі): сторінку відкриють як file://. Тема — за системною (prefers-color-scheme), кольори застосунку сині, не з рецепта.
 Склади на сторінці, кожне окремим рядком, і дай саме ці id:
@@ -24,7 +24,7 @@ if (DROP === 'ink') rep('--ex-sub:#4d5c51', '--ex-sub:#8b998f');
 if (DROP === 'inkdark') rep('--ex-sub:#a9bcae', '--ex-sub:#5f7267');
 if (DROP === 'sticky') rep(HOVER, '@media all{');
 if (DROP === 'samsung') rep(HOVER, '@media(hover:hover){');
-if (DROP === 'mouse') rep(':hover::before{opacity:.4}', ':hover::before{}');
+if (DROP === 'mouse') rep(':hover)::before{opacity:.4}', ':hover)::before{}');
 if (DROP === 'slow') rep('::before{opacity:1;transition-duration:.06s}', '::before{opacity:1}');
 if (DROP === 'snap') rep('pointer-events:none;transition:opacity .22s ease}', 'pointer-events:none}');
 if (DROP === 'quick') rep('left>0?timer=setTimeout(off,left):off()', 'off()');
@@ -39,6 +39,7 @@ if (DROP === 'calm') rep('[data-sink][data-sink]{scale:none}', '');
 if (DROP === 'forced') rep('outline:2px solid Highlight;', '');
 if (DROP === 'early') rep('{transition-delay:.05s}', '{}');
 if (DROP === 'under') rep('position:relative;isolation:isolate', 'position:relative');
+if (DROP === 'heavy') rep(':where(:not(:disabled,[aria-disabled=true]):hover)::before', ':not(:disabled,[aria-disabled=true]):hover::before');
 if (DROP === 'focus') rep('[data-sink]:focus-visible{outline:2px solid var(--snk-accent);', '[data-sink]:focus-visible{outline:0;');
 const ROW = (i, id, text) => i.replace('<button ', `<button id="${id}" `).replace(/>(Зберегти)</, `>${text || '$1'}<`);
 let dir = APP && path.resolve(APP), tmp = null;
@@ -75,6 +76,7 @@ try {
       const out = await new Promise(done => execFile(process.execPath, [judge, path.join(dir, 'index.html'), '--only', 'hover'], { timeout: 60000 }, (e, so, se) => done(so + se))); ok('5 наведення під пальцем не липне (суддя пакета)', /^✓ hover/m.test(out), out.split('\n').find(l => /hover/.test(l)) || out.slice(-200)); },
     async () => { const p = await open({ viewport: { width: 900, height: 900 } }), got = [];
       for (const s of ['#b', '#w', '#c', '#off']) { await p.mouse.move(...await mid(p, s)); await wait(p, 320); got.push(await LOOK.pit(p, s)); } ok('6 миша: наведення видно, слабше за натиск; вимкнена мовчить', got.slice(0, 3).every(v => v > .1 && v < .9) && got[3] === 0, got.join()); },
+    async () => { const p = await open({ viewport: { width: 900, height: 900 } }); await p.mouse.move(...await mid(p, '#b')); await p.mouse.down(); const a = await until(p, '#b', true); await p.mouse.up(); await p.mouse.click(...await mid(p, '#m')); await wait(p, 300); const z = await until(p, '#m', true); ok('20 миша: натиск і відкрите меню сильніші за наведення', a && z, a + ' ' + z); },
     async () => { const p = await open(phone); await p.evaluate(() => { window.E = []; addEventListener('transitionend', e => { if (e.pseudoElement === '::before') E.push(e.elapsedTime); }, true); }); await press(p, '#b'); await until(p, '#b', true); await wait(p, 60); await free(p); await until(p, '#b', false); await wait(p, 80); const E = await p.evaluate(() => E); ok('7 проступає одразу (≤ 0,1 с), тане м\'яко (0,15–0,35 с)', E.length === 2 && E[0] <= .1 && E[1] >= .15 && E[1] <= .35, E.join()); },
     async () => { const p = await open(phone), t = await finger(p), [x, y] = await mid(p, '#b'); await p.evaluate(() => { window.M = 0; const f = () => { M = Math.max(M, +getComputedStyle(document.querySelector('#b'), '::before').opacity); requestAnimationFrame(f); }; f(); }); await t('touchStart', x, y); await t('touchEnd'); await wait(p, 200); const M = await p.evaluate(() => M); ok('8 миттєвий дотик видно, потім відпускає', M > .85 && await until(p, '#b', false), M); },
     async () => { const p = await open(phone), t = await finger(p), [x, y] = await mid(p, '#b'); await t('touchStart', x, y); const on = await until(p, '#b', true); await t('touchMove', x, y + 14); ok('9 повів гортати — відпустило', on && await until(p, '#b', false)); await t('touchEnd'); },
