@@ -54,7 +54,7 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 | відступи під чубчик і смугу жестів | змінні `--native-top` · `--native-right` · `--native-bottom` · `--native-left` у своєму `padding` (`A10`); без `env()` поверх них зайвих пікселів |
 | хто гортається | типово документ. Оболонка з нерухомими смугами: `<html data-native-scroll="shell">`, гортається блок з `data-native-pane` (висоту дає розкладка продукту, напр. `body` — flex-колонка) |
 | видима висота з клавіатурою | `max-height: var(--native-vh, 100dvh)` на всьому, де є поле й кнопка під ним (`A12`) |
-| відгук під пальцем | є сам (`opacity`); свій — `.клас:active` або `--native-press`. Натискний не кнопка й не посилання (`div` з `onclick`) — `data-press`, але краще `button` |
+| відгук під пальцем | є сам (`opacity`); гарний — втоплення, кукбук `A144` (`data-sink`), наведення — лише миші; свій — `.клас:active` або `--native-press`. Натискний не кнопка й не посилання (`div` з `onclick`) — `data-press`, але краще `button` |
 | широкий вміст (таблиця, ряд карток) | у свій блок з `overflow-x:auto`: сторінка не гортається вбік (`overflow-x:clip` на `html` і `body`), інакше правий край недосяжний |
 | меню чи шторка не на `<dialog>` | поки відкрита — `data-native-busy` на ній (або `aria-haspopup` + `aria-expanded="true"` на кнопці): поворотне вікно не виїде поверх; прибрана з екрана — атрибут зняти |
 

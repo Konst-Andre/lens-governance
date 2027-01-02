@@ -906,3 +906,110 @@ function toggleInfo(btn) {               // el — бульбашка #info-<id>
 **Іспит рецепту:** 31.12.2026 · Haiku 5.5 і Sol · прийнято 8 з 10 (`reviews/xreview/2026-12-31_іспит-рецепту-a143-без-заміру-іспит-рецепту-суди.md`).
 
 **Провенанс.** Світло УЗ, 29.12.2026: iPhone XS, записи Konst, обидві теми (≈ 60 к/с).
+
+---
+
+## A144. Втоплення замість наведення: кнопка, слово й картка западають під пальцем, миша має своє 🧪 каркас · вигляд ✅ iPhone (Світло УЗ)
+
+**Тригер.** «Прибери ховери, зроби втоплення» · кнопка лишилась підсвіченою після дотику · короткий дотик нічого не показує · слово-посилання ніяк не відповідає пальцю · кнопка меню має лишатись натиснутою, доки меню відкрите.
+
+**Навіщо.** Пальця над екраном браузер не бачить: `:hover` на телефоні вмикається **після** дотику й липне, доки не торкнешся деінде. Тож під пальцем відповідає западина: елемент ніби вдавили (Konst 02.01.2027: «ми ховер прибрали і зробили втоплення замість нього… показувати виділення не просто заливкою, а саме ефектом»). Наведення лишається миші.
+
+**Звірено з рецептами:** `A67` — чому клас, а не `:active`, і сила стиску за розміром (тут — той самий клас для всіх видів) · `A67.2` — кнопка меню: стан «відкрите» тримає ту саму западину · `A67.1` — велика картка, яку **вибирають**: там свій рецепт · `A141` — рядки в списку · `A65` — матеріал западини.
+
+### A144.1 · Що чим відповідає
+
+| елемент | `data-sink` | що робить | чому так |
+|---|---|---|---|
+| **Кнопка** з тілом | `button` | тіло темнішає в западину, тінь зникає, стиск до .97 | вона піднята, тож під пальцем сідає |
+| **Слово**: посилання, «Скасувати», версія | `word` | під словом проступає ямка, ширша за нього на 8 px; **літери стоять** | тіла нема, стискати нічого; стиснуте слово читається як тремтіння |
+| **Картка**, що кудись веде | `card` | западає вся, стиск лише .985 | велике від сильного стиску «плескає» (`A67`) |
+| **Рядок** списку чи меню | — | `A141` | там ще розріз між рядками й вибір, що веде далі |
+| **Картка вибору** «одна з кількох» | — | `A67.1` | там кільце обраного |
+| **Перемикач, вкладка, поле** | — | нічого з цього | їхня відповідь — сам стан: повзунок поїхав, фокус став |
+
+Не натискається — не западає: напис, картка-показник, вимкнена кнопка.
+
+### A144.2 · Каркас
+
+```html
+<style>
+/* ── механізм: копіюється як є ── */
+:where([data-sink]){position:relative;isolation:isolate}
+[data-sink]{--native-press:1;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:scale .22s ease,box-shadow .22s ease}
+/* западина — окремий шар під текстом: градієнт сам не тане, тане його opacity */
+[data-sink]::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--snk-pit);box-shadow:var(--snk-shade);opacity:0;pointer-events:none;transition:opacity .22s ease}
+[data-sink=word]::before{inset:3px -8px;border-radius:12px}
+/* миша: обидві умови, бо деякі Samsung звуть мишею й палець */
+@media(hover:hover) and (pointer:fine){[data-sink]:not(:disabled,[aria-disabled=true]):hover::before{opacity:.4}}
+/* палець; меню відкрите — тримається так само */
+[data-sink]:is(.is-pressed,[aria-expanded=true])::before{opacity:1;transition-duration:.06s}
+[data-sink=button]:is(.is-pressed,[aria-expanded=true]){scale:.97;box-shadow:none;transition-duration:.06s}
+[data-sink=card]:is(.is-pressed,[aria-expanded=true]){scale:.985;box-shadow:none;transition-duration:.06s}
+/* те, що гортають: палець, який лише почав вести, нічого не засвічує */
+[data-sink-scroll] [data-sink].is-pressed,[data-sink-scroll] [data-sink].is-pressed::before{transition-delay:.05s}
+[data-sink]:focus-visible{outline:2px solid var(--snk-accent);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){[data-sink],[data-sink]::before{transition:none!important}[data-sink][data-sink]{scale:none}}
+@media(forced-colors:active){[data-sink]:is(.is-pressed,[aria-expanded=true]){outline:2px solid Highlight;outline-offset:2px}}
+
+/* ── матеріал: числа продукту, кожна тема свої ── */
+:root{color-scheme:light dark;--snk-accent:#41740c;
+ --snk-pit:linear-gradient(180deg,#cfdcbd,#e0e9d1);--snk-shade:inset 0 2px 4px #2a443038,inset 0 -1px #ffffffb0}
+@media(prefers-color-scheme:dark){:root{--snk-accent:#c9ea78;
+ --snk-pit:linear-gradient(180deg,#1b2b27,#2a3f37);--snk-shade:inset 0 2px 5px #020809b8,inset 0 -1px #e6ffe31a}}
+
+/* ── вигляд у спокої: лише приклад, у продукті — свій ── */
+:root{--ex-ink:#1b231d;--ex-sub:#4d5c51;--ex-body:linear-gradient(180deg,#fdfef9,#eaf1e0);--ex-lift:inset 0 1px #fff,0 1px 2px #2a443033,0 3px 9px #2a443024}
+@media(prefers-color-scheme:dark){:root{--ex-ink:#eef5ea;--ex-sub:#a9bcae;--ex-body:linear-gradient(180deg,#3d5548,#31483d);--ex-lift:inset 0 1px #e6ffe333,0 1px 2px #02080980,0 4px 10px #02080959}}
+.ex-button,.ex-word,.ex-card{margin:0;border:0;color:var(--ex-ink);font:650 17px/1.25 system-ui,sans-serif;text-align:start;text-decoration:none;cursor:pointer}
+.ex-button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:16px;background:var(--ex-body);box-shadow:var(--ex-lift)}
+.ex-word{display:inline-flex;align-items:center;min-height:44px;padding:0;background:none}
+.ex-card{display:block;box-sizing:border-box;width:100%;padding:16px 18px;border-radius:22px;background:var(--ex-body);box-shadow:var(--ex-lift)}
+.ex-card small{display:block;margin-top:4px;color:var(--ex-sub);font-size:14px;font-weight:500}
+</style>
+
+<button type="button" class="ex-button" data-sink="button">Зберегти</button>
+<button type="button" class="ex-word" data-sink="word">Скасувати</button>
+<button type="button" class="ex-card" data-sink="card">Мій будинок<small>Зоряна, 12</small></button>
+
+<script>
+// один на сторінку; слухає документ, тож перемальовані кнопки підключати не треба
+{let el=null,id=0,x=0,y=0,from=0,timer=0;
+const off=()=>{clearTimeout(timer);el?.classList.remove('is-pressed');el=null},mine=f=>e=>{if(el&&e.pointerId===id)f(e)};
+document.addEventListener('pointerdown',e=>{if(e.button||!e.isPrimary)return;off();
+ const n=e.target.closest?.('[data-sink]');if(!n||n.matches(':disabled,[aria-disabled=true]'))return;
+ el=n;id=e.pointerId;x=e.clientX;y=e.clientY;from=performance.now();n.classList.add('is-pressed')},{capture:true,passive:true});
+document.addEventListener('pointermove',mine(e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)off()}),{capture:true,passive:true});
+// миттєвий дотик теж видно: западина стоїть не менш як 78 мс, у списку, що гортається, — 130
+addEventListener('pointerup',mine(()=>{const left=(el.closest('[data-sink-scroll]')?130:78)-(performance.now()-from);left>0?timer=setTimeout(off,left):off()}),true);
+addEventListener('pointercancel',mine(off),true);addEventListener('blur',off);}
+</script>
+```
+
+### A144.3 · Порт у продукт — покроково
+
+1. **Випиши, що є:** усі `:hover` і `:active` у стилях. `node tools/claude-code/native_check.mjs <сторінка> --only hover,press` покаже наведення, що липне на телефоні, і кнопки без відгуку.
+2. **Механізм — як є, матеріал — твій.** `--snk-pit` і `--snk-shade` бери з западини, яка в продукті вже є (`A65`); нема — наведені числа як початок. Темна тема — не копія світлої: там ямка тримається тоном і тінню згори. Стилі `.ex-…` не переноси. Тема перемикається в застосунку — темні числа під свій перемикач, не під `prefers-color-scheme`.
+3. **Постав `data-sink`** за таблицею `A144.1`. Старе `:hover` і `:active` цих елементів прибери: два відгуки разом дають подвійний рух.
+4. **`::before` уже зайнятий** (значок, розріз) — значок перенеси в `span` чи `::after`. Елемент із `position:fixed` або `absolute` лишається таким: механізм його не перебиває.
+5. **У продукті вже є свій клас натиску** (`A67`) — скрипта не бери, а `.is-pressed` у стилі заміни своїм. Є рядки `A141` — їхній скрипт лишається, `data-sink` на рядок не став.
+6. **Гортається** — `data-sink-scroll` на контейнер, що гортається (чи на `main`, коли гортається вся сторінка з картками).
+7. **Кнопка меню** — лише `aria-expanded="true"`, доки відкрито: западина тримається сама.
+8. **Пакет `NATIVE-1`** дає запасний відгук `opacity:.6`; на `[data-sink]` він вимкнений змінною `--native-press:1`.
+
+### A144.4 · Складності, що коштували раундів
+
+- **`@media(hover:hover)` самого замало:** деякі Samsung кажуть так і про палець ([ctrl.blog](https://www.ctrl.blog/entry/css-media-hover-samsung/), 02.01.2027). Потрібно ще `and (pointer:fine)`.
+- **`:active` на iPhone** на миттєвому дотику може не показатись, а посеред гортання лишається ([WebKit 221366](https://bugs.webkit.org/show_bug.cgi?id=221366), 02.01.2027) — тому клас і поріг 10 px.
+- **Ямка на самому `background`** спалахує й гасне ривком: градієнт не вміє переходу. Звідси шар із `opacity`.
+- **Ямка ховається під тлом картки**, коли нема `isolation:isolate`: шар `z-index:-1` падає нижче за предка.
+- **Слово біля краю екрана:** ямка ширша на 8 px з боків — лиши поле ≥ 8 px.
+- **Кант навколо ямки** не потрібен: глибину дають тон і тінь згори.
+
+**Перевірка.** `python3 tools/claude-code/cookbook_build.py run A144` (тест — `kernel/cookbook/build/A144.mjs`). На телефоні: миттєвий дотик по кожному виду — видно; палець поклав і повів гортати — відпустило; після дотику нічого не лишилось підсвіченим; обидві теми.
+
+**Анти:** `:hover` поза умовою миші · сама лише прозорість на кнопці з тілом · стиск слова · западина на тому, що не натискається · `transition:all`.
+
+**Готовий код:** каркас вище (`A144.2`). Жива реалізація — `svitlo-uz:site/public/releases/0.1.133/style.css` (`--text-sunk`, `.author-link`, `.brand-door`), код лише зразок: там свій скрипт і класи.
+
+**Провенанс.** Світло УЗ 0.1.103–0.1.133, iPhone XS: западина слова й рядка. Каркас із `data-sink` на телефоні ще не був.
