@@ -79,7 +79,7 @@ def code_hash(root, k, text, src):
     return r.stdout.strip() if not r.returncode else 'код не читається'
 
 def state(root, k, R=None):
-    """→ (мітка, слово): ✓ зібрано · ✗ бракує · ⓘ коду продукту поруч нема."""
+    """→ (мітка, слово): ✓ зібрано · ✗ бракує · ⚠ сліпа збірка не вийшла · ⓘ коду продукту поруч нема."""
     R = R or recipes(root); T = tests(root); S = stamps(root)
     if k not in R: return '✗', 'такого рецепта нема'
     g = gap(k, R[k], S, T.get(k))
@@ -87,11 +87,12 @@ def state(root, k, R=None):
     if k not in T and k in S: return '✗', 'тест збірки зник, а печатка лишилась'
     if k not in T: return '✓', 'готового коду не пропонує — збирати нічого'
     n, src = product(root, T[k]); d = f'зібрано {S[k]["date"]}, вад спіймано {S[k]["teeth"]}'
-    if not src: return 'ⓘ', f'{d}; код {n} не звірено — репо поруч нема'
+    bw = blind_word(k, R[k], S[k], T[k]); bad = 'НЕ ВИЙШЛО' in bw   # невдача — не готовність: чути її на старті й тоді, коли продукту поруч нема (аудит Sonnet 02.01.2027)
+    if not src: return '⚠' if bad else 'ⓘ', f'{d}; код {n} не звірено — репо поруч нема; {bw}'
     try: now = code_hash(root, k, R[k], src)
     except (OSError, subprocess.SubprocessError) as e: return 'ⓘ', f'{d}; код {n} не звірено — {type(e).__name__}'
     if now != S[k].get('code'): return '✗', f'код {n} змінився після збірки — run {k}'
-    return '✓', d + '; ' + blind_word(k, R[k], S[k], T[k])
+    return '⚠' if bad else '✓', d + '; ' + bw
 
 def run(root, k):
     R, T = recipes(root), tests(root)
@@ -117,30 +118,35 @@ def run(root, k):
     open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
     print(f'✓ {k}: зібрано за каркасом, правками й адресами з тексту (пояснення прозою машина не судить), вад спіймано {len(teeth)} — печатка в {STAMPS}\nⓘ далі — сліпа збірка: cookbook_build.py blind {k} (кукбук INDEX «Як читати» п. 7)')
 
+can_blind = lambda test: all(re.search(rb'--' + x + rb'|arg\(.' + x + rb'.\)|has\(.' + x, test or b'') for x in (b'task', b'app'))   # без --app прилад зміряв би свій каркас, не складене моделлю
+
 def blind_word(k, text, s, test):
     """Сліпа збірка ⟂ теперішній текст → слово для check."""
-    if b'--task' not in (test or b''): return 'сліпої збірки тест ще не вміє (--task, --app; зразок — A140.mjs)'
+    if not can_blind(test): return 'сліпої збірки тест ще не вміє (--task, --app; зразок — A140.mjs)'
     b = (s or {}).get('blind')
     if not b: return f'сліпої збірки не було — cookbook_build.py blind {k}'
     w = f'сліпа збірка {b["date"]} · {b["model"]}: ' + ('✓' if b['ok'] else '✗ НЕ ВИЙШЛО')
-    return w if b['text'] == text_hash(text) else w + ' — на старішому тексті, повтори'
+    old = [x for x, same in (('тексті', b['text'] == text_hash(text)), ('тесті', b.get('test') == h(test))) if not same]   # послаблений тест старого ✓ не тримає
+    return w + (f' — на старішому {" і ".join(old)}, повтори' if old else '')
+
+# Сліпа — машиною, не проханням: голе «Read» у --allowedTools відкривало б увесь диск (code.claude.com/docs/en/permissions, 02.01.2027). Читати у своїй теці dontAsk дає й так, поза нею — відмова.
+ALONE = ['--tools', 'Read,Write,Edit,Glob,Grep', '--allowedTools', 'Edit(./**)', '--permission-mode', 'dontAsk', '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence']
 
 def blind(root, k, model, effort):
     R, T = recipes(root), tests(root); n, src = product(root, T.get(k))
-    if k not in R or b'--task' not in T.get(k, b''): sys.exit(f'✗ {k}: ' + ('рецепта нема в томах' if k not in R else 'тест не вміє --task / --app — допиши (зразок — A140.mjs)'))
+    if k not in R or not can_blind(T.get(k)): sys.exit(f'✗ {k}: ' + ('рецепта нема в томах' if k not in R else 'тест не вміє --task / --app — допиши (зразок — A140.mjs)'))
     d = tempfile.mkdtemp(prefix=f'blind-{k}-'); app = os.path.join(d, 'app'); os.mkdir(app); rf = os.path.join(d, 'RECIPE.md'); open(rf, 'w', encoding='utf-8').write(R[k]); js = os.path.join(root, DIR, k + '.mjs')
     task = subprocess.run(['node', js, '--task'], capture_output=True, text=True, timeout=30).stdout.strip()
     if len(task) < 80: sys.exit(f'✗ {k}: --task нічого не сказав')
     q = ('Ти — агент іншого продукту. У теці — лише RECIPE.md; ні ядра, ні продукту, де це вже зроблено, у тебе нема й не шукай їх. Прочитай рецепт і збери за ним у теці app/ те, що просить завдання. '
          'Чого рецепт не каже — зроби на свій розсуд і запиши.\n\nЗАВДАННЯ:\n' + task + '\n\nНаприкінці відповідай українською, коротко: (1) де рецепт змусив здогадуватись чи суперечив собі — рядок рецепта · що ти вирішив · що дописати; '
          '(2) що в рецепті зайве для цього завдання; (3) чого боїшся у своїй збірці.')
-    r = subprocess.run(['claude', '-p', q, '--model', model, '--effort', effort, '--allowedTools', 'Read', 'Write', 'Edit', 'Glob', 'Grep', '--permission-mode', 'dontAsk', '--max-budget-usd', '3',
-                        '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence'], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1500)
+    r = subprocess.run(['claude', '-p', q, '--model', model, '--effort', effort, *ALONE, '--max-budget-usd', '3'], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1500)
     open(os.path.join(d, 'REPORT.md'), 'w', encoding='utf-8').write(r.stdout + r.stderr); print(f'===== {model} · {effort} · вихід {r.returncode} · {d}\n' + r.stdout.strip())
     if r.returncode: sys.exit('✗ модель не закінчила — вироку нема')
     m = subprocess.run(['node', js, '--recipe=' + rf, '--src=' + (src or ''), '--app=' + app], capture_output=True, text=True, timeout=120); print('===== прилад\n' + m.stdout + m.stderr[-600:], end='')
     good = m.returncode == 0 and '✓ ' in m.stdout   # мовчазний прилад — не ✓
-    S = stamps(root); S.setdefault(k, {})['blind'] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'model': model, 'ok': good, 'text': text_hash(R[k])}
+    S = stamps(root); S.setdefault(k, {})['blind'] = {'date': datetime.date.today().strftime('%d.%m.%Y'), 'model': model, 'ok': good, 'text': text_hash(R[k]), 'test': h(T[k])}
     open(os.path.join(root, STAMPS), 'w', encoding='utf-8').write(json.dumps(S, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
     print(('✓' if good else '✗') + f' {k}: сліпа збірка ' + ('працює за виміром приладу' if good else 'НЕ працює — правити рецепт (чи тест, якщо винен він)') + '; зауваження моделі — кандидати, вирок кожному')
     return 0 if good else 1
@@ -168,8 +174,17 @@ def selftest():
          ('новий рецепт з адресою коду й без слова, що з ним робити → ✗', 'не каже' in ''.join(judge({}, {'A9': '## A9. X\nЗразок — `QR-Lens:a.js`\n'}, {}, {})))]
     C += [('«**Готовий код:** каркас нижче» без адреси → збірка потрібна (Sol 29.12)', takes('**Готовий код:** каркас нижче\n```html\n<p>\n```') and not takes('```\n**Готовий код:** x\n```')),
           ('«код лише зразок» у коментарі коду — не виняток (Sol 29.12)', takes('```css\n/* код лише зразок */\n```\nСкопіюй `QR-Lens:a.css`'))]
-    bt, bs = b'--task', {'blind': {'date': '02.01.2027', 'model': 'm', 'ok': True, 'text': text_hash(A)}}
+    bt = b'--task --app'; bs = {'blind': {'date': '02.01.2027', 'model': 'm', 'ok': True, 'text': text_hash(A), 'test': h(bt)}}
     C += [('сліпа збірка: тест не вміє · не було · на старому тексті · чинна — чотири різні слова', 'не вміє' in blind_word('A9', A, bs, b'x') and 'не було' in blind_word('A9', A, {}, bt) and 'повтори' in blind_word('A9', A + 'y', bs, bt) and blind_word('A9', A, bs, bt).endswith('✓'))]
+    fail = {'blind': {**bs['blind'], 'ok': False}}
+    def mark(st):   # ціла теперішня перевірка на підставному ядрі: продукту поруч нема
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, DIR)); open(os.path.join(t, DIR, 'A9.mjs'), 'wb').write(bt); open(os.path.join(t, STAMPS), 'w').write(json.dumps({'A9': {**s(A)['A9'], 'test': h(bt), **st}}))
+            return state(t, 'A9', {'A9': A})
+    C += [('сліпа збірка не вийшла → ⚠, не ✓ і не тиша (Sonnet 02.01.2027)', mark(fail)[0] == '⚠' and 'НЕ ВИЙШЛО' in mark(fail)[1] and mark(bs)[0] == 'ⓘ'),
+          ('тест уміє --task, та не --app → «не вміє» (Haiku 02.01.2027)', 'не вміє' in blind_word('A9', A, bs, b'--task')),
+          ('тест змінили після сліпої збірки → «повтори»', 'тесті, повтори' in blind_word('A9', A, bs, bt + b' ') and 'повтори' not in blind_word('A9', A, bs, bt)),
+          ('сліпій моделі відкрито лише її теку: голих Read · Glob · Grep · Write у дозволах нема', ALONE[ALONE.index('--allowedTools') + 1:ALONE.index('--permission-mode')] == ['Edit(./**)'])]
     if os.environ.get('CB_INJECT') == '1': C = [(n, False) for n, _ in C[:1]] + C[1:]
     for n, ok in C: print('✓' if ok else '✗', n)
     print(f'пунктів ✓ {sum(o for _, o in C)} з {len(C)}'); return 0 if all(o for _, o in C) else 1
