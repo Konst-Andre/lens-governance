@@ -111,3 +111,4 @@
 | 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_SHOTS.md | ✓ прийнято 3 · відхилено 0 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_shots-md.md` |
 | 2027-01-01 | audit | claude-sonnet-5-6 · high | Sonnet tools_claude-code_templates_env_check | ✓ прийнято 2 · відхилено 1 | `reviews/audit/2027-01-01_sonnet-tools_claude-code_templates_env_check.md` |
 | 2027-01-01 | audit | gpt-6.2-sol · high | аудит tools/claude-code/CLAUDE_CODE.md | ✓ прийнято 20 · відхилено 2 | `reviews/audit/2027-01-01_аудит-tools-claude-code-claude_code-md.md` |
+| 2027-01-02 | xreview | gpt-6.2-sol · medium | Сторож коміту: новий чи змінений рецепт кукбуку, що пропонує · без своєї картини: рецензія щойно написаного сторожа: картина — сам код і його зуби | ✓ прийнято 8 · відхилено 2 | `reviews/xreview/2027-01-02_сторож-коміту-новий-чи-змінений-рецепт-кукбуку-щ.md` |

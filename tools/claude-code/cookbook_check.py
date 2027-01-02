@@ -185,7 +185,7 @@ for k in [k for k in RS if k in TS or bld.takes(RS[k])]:
     m, w = bld.state(root, k, RS); debt = m == '✗' and k not in TS and k not in bld.stamps(root)
     if debt: owe.append(k)
     elif m == '✗': out('✗', f'{k}: {w} — cookbook_build.py run {k}')
-    elif m == '⚠': out('⚠', f'{k}: {w} — прав рецепт (чи тест, якщо винен він) і повтори cookbook_build.py blind {k}')
+    elif m == '⚠': out('⚠', f'{k}: {w} — не вийшла: спершу прав рецепт (чи тест, якщо винен він); далі cookbook_build.py blind {k}')
     else: info(f'{k}: {w}')
 if owe: out('⚠', f'готовий код пропонують, а за текстом не зібрані — {len(owe)}: {", ".join(owe)}; береш такий рецепт — спершу тест збірки (Lens_cookbook_INDEX «Як читати» п. 7)')
 print(f'кукбук: записів {len(heads)} · індекс §3 {len(idx)} · ✗ {bad} · ⚠ {warn}')

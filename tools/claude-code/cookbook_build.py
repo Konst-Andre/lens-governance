@@ -15,7 +15,7 @@
 import datetime, hashlib, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'hooks'))
-from commit_files import cb_recipes, CB_VOL
+from commit_files import cb_recipes, cb_rewritten, CB_VOL
 ROOT = os.path.dirname(os.path.dirname(HERE)); DIR = 'kernel/cookbook/build'; STAMPS = DIR + '/stamps.json'
 CODE = re.compile(r'(?<![\w/.-])[A-Za-z][\w-]*:(?!//)[^`\s]+\.(?:html?|css|[mc]?jsx?|tsx?|py|sh|sql|toml|ya?ml)(?![\w])')
 TAKE = re.compile(r'(?i)(?<!не )(?:(?:бери|візьми|(?:у|в)зяти)\s+(?:як є|готов\w+)|готов\w{2,3} код|--kind text|скопію\w+|(?<![\w-])код\s*[—–:-]\s*`[A-Za-z][\w-]*:(?!//))')
@@ -33,7 +33,7 @@ def text_hash(t):   # переноси рядків — частина коду:
     out, code = [], False
     for l in t.strip().split('\n'):
         if l.startswith('```'): code = not code
-        if code or not OWN.match(l): out.append(l.rstrip())
+        if code or not OWN.match(l): out.append(l if code else l.rstrip())   # пробіл у кінці рядка коду — теж код (Sol 02.01.2027 №3)
     return h('\n'.join(out).strip())
 
 def gap(k, text, stamps, test):
@@ -46,14 +46,19 @@ def gap(k, text, stamps, test):
     return ''
 
 def judge(old, new, stamps, tests, had=()):
-    """Сторож коміту: old / new — {номер: текст}. Мовчить про рецепти, яких коміт не чіпав; рецепт без тесту, що вже пропонував код, — борг (⚠ старту), не ✗."""
-    bad = [f'{k}: тест збірки прибрано, а рецепт лишився — поверни {DIR}/{k}.mjs' for k in had if k not in tests and k in new]   # had — тести в HEAD (Sol №3)
+    """Сторож коміту: old / new — {номер: текст}. Мовчить про рецепти, яких коміт не чіпав; рецепт без тесту, що вже пропонував код, — борг (⚠ старту), не ✗, доки не переписаний (поріг — п. 18).
+    Новий чи змінений текст із тестом — ще й сліпа збірка ✓ на цьому ж тексті й тесті (Konst 02.01.2027: «щоб він одразу підлягав іспиту і сліпій збірки», «дефолтом»)."""
+    bad = [f'{k}: тест збірки прибрано, а рецепт лишився — поверни {DIR}/{k}.mjs' for k in had if k not in tests and k in new and takes(new[k])]   # had — тести в HEAD (Sol №3); готового коду вже не пропонує — збирати нічого (Sol 02.01.2027 №8)
     for k, t in new.items():
         if k in had and k not in tests: continue
         if k not in old and k not in tests and CODE.search(t) and not TAKE.search(t) and not MODEL.search(t):
             bad.append(f'{k}: новий рецепт веде на код продукту й не каже, чи його беруть, — рядок «**Готовий код:** `Репо:шлях`» (тоді й тест збірки) або «код лише зразок»'); continue
         g = gap(k, t, stamps, tests.get(k))
-        if not g or (k not in tests and k in old and takes(old[k])): continue
+        if not g and k in tests and (k not in old or text_hash(old[k]) != text_hash(t)):
+            w = blind_word(k, t, stamps.get(k), tests[k])
+            if not w.endswith('✓'): bad.append(f'{k}: {w}' + ('' if 'cookbook_build' in w or 'не вміє' in w else f' — python3 tools/claude-code/cookbook_build.py blind {k}'))
+            continue
+        if not g or (k not in tests and k in old and takes(old[k]) and not (cb_rewritten(old[k], t) or cb_rewritten(t, old[k]))): continue   # друге — вирізано стільки ж (Sol 02.01.2027 №4)
         if old.get(k) == t and stamps.get(k, {}).get('test') == h(tests.get(k) or b''): continue
         bad.append(f'{k}: {g} — ' + (f'python3 tools/claude-code/cookbook_build.py run {k}' if k in tests else f'напиши {DIR}/{k}.mjs (зразок — A140.mjs), тоді cookbook_build.py run {k}'))
     return bad
@@ -79,7 +84,7 @@ def code_hash(root, k, text, src):
     return r.stdout.strip() if not r.returncode else 'код не читається'
 
 def state(root, k, R=None):
-    """→ (мітка, слово): ✓ зібрано · ✗ бракує · ⚠ сліпа збірка не вийшла · ⓘ коду продукту поруч нема."""
+    """→ (мітка, слово): ✓ зібрано · ✗ бракує · ⚠ сліпої збірки ✓ на цьому тексті нема · ⓘ коду продукту поруч нема."""
     R = R or recipes(root); T = tests(root); S = stamps(root)
     if k not in R: return '✗', 'такого рецепта нема'
     g = gap(k, R[k], S, T.get(k))
@@ -87,7 +92,7 @@ def state(root, k, R=None):
     if k not in T and k in S: return '✗', 'тест збірки зник, а печатка лишилась'
     if k not in T: return '✓', 'готового коду не пропонує — збирати нічого'
     n, src = product(root, T[k]); d = f'зібрано {S[k]["date"]}, вад спіймано {S[k]["teeth"]}'
-    bw = blind_word(k, R[k], S[k], T[k]); bad = 'НЕ ВИЙШЛО' in bw   # невдача — не готовність: чути її на старті й тоді, коли продукту поруч нема (аудит Sonnet 02.01.2027)
+    bw = blind_word(k, R[k], S[k], T[k]); bad = not bw.endswith('✓')   # не вийшла, не було, на старішому тексті — не готовність: чути на старті й тоді, коли продукту поруч нема (аудит Sonnet, Konst «дефолтом», 02.01.2027)
     if not src: return '⚠' if bad else 'ⓘ', f'{d}; код {n} не звірено — репо поруч нема; {bw}'
     try: now = code_hash(root, k, R[k], src)
     except (OSError, subprocess.SubprocessError) as e: return 'ⓘ', f'{d}; код {n} не звірено — {type(e).__name__}'
@@ -132,12 +137,17 @@ def blind_word(k, text, s, test):
 # Сліпа — машиною, не проханням: голе «Read» у --allowedTools відкривало б увесь диск (code.claude.com/docs/en/permissions, 02.01.2027). Читати у своїй теці dontAsk дає й так, поза нею — відмова.
 ALONE = ['--tools', 'Read,Write,Edit,Glob,Grep', '--allowedTools', 'Edit(./**)', '--permission-mode', 'dontAsk', '--setting-sources', 'local', '--disable-slash-commands', '--no-session-persistence']
 
+def bites(js, rf, src):
+    """Порожня тека в --app мусить почервоніти: інакше тест міряє свій каркас, і ✓ сліпої збірки нічого не каже (Sol 02.01.2027 №1)."""
+    with tempfile.TemporaryDirectory() as e: return subprocess.run(['node', js, '--recipe=' + rf, '--src=' + (src or ''), '--app=' + e], capture_output=True, text=True, timeout=120).returncode != 0
+
 def blind(root, k, model, effort):
     R, T = recipes(root), tests(root); n, src = product(root, T.get(k))
     if k not in R or not can_blind(T.get(k)): sys.exit(f'✗ {k}: ' + ('рецепта нема в томах' if k not in R else 'тест не вміє --task / --app — допиши (зразок — A140.mjs)'))
     d = tempfile.mkdtemp(prefix=f'blind-{k}-'); app = os.path.join(d, 'app'); os.mkdir(app); rf = os.path.join(d, 'RECIPE.md'); open(rf, 'w', encoding='utf-8').write(R[k]); js = os.path.join(root, DIR, k + '.mjs')
     task = subprocess.run(['node', js, '--task'], capture_output=True, text=True, timeout=30).stdout.strip()
     if len(task) < 80: sys.exit(f'✗ {k}: --task нічого не сказав')
+    if not bites(js, rf, src): sys.exit(f'✗ {k}: тест дає ✓ порожній теці — міряє не складене (--app не читає); модель не кличу')
     q = ('Ти — агент іншого продукту. У теці — лише RECIPE.md; ні ядра, ні продукту, де це вже зроблено, у тебе нема й не шукай їх. Прочитай рецепт і збери за ним у теці app/ те, що просить завдання. '
          'Чого рецепт не каже — зроби на свій розсуд і запиши.\n\nЗАВДАННЯ:\n' + task + '\n\nНаприкінці відповідай українською, коротко: (1) де рецепт змусив здогадуватись чи суперечив собі — рядок рецепта · що ти вирішив · що дописати; '
          '(2) що в рецепті зайве для цього завдання; (3) чого боїшся у своїй збірці.')
@@ -152,7 +162,7 @@ def blind(root, k, model, effort):
     return 0 if good else 1
 
 def selftest():
-    A = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n'; P = '## A8. Y\nпроза\n'; t = b'test'; s = lambda x: {'A9': {'text': text_hash(x), 'test': h(t), 'code': 'c', 'date': '25.12.2026', 'teeth': 2}}
+    A = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n'; P = '## A8. Y\nпроза\n'; t = b'--task --app'; s = lambda x, ok=True: {'A9': {'text': text_hash(x), 'test': h(t), 'code': 'c', 'date': '25.12.2026', 'teeth': 2, 'blind': {'date': '02.01.2027', 'model': 'm', 'ok': ok, 'text': text_hash(x), 'test': h(t)}}}
     C = [('новий рецепт з кодом, тесту нема → ✗', bool(judge({}, {'A9': A}, {}, {}))),
          ('новий рецепт без коду → тиша', judge({}, {'A8': P}, {}, {}) == []),
          ('тест є, збірки не було → ✗', bool(judge({}, {'A9': A}, {}, {'A9': t}))),
@@ -176,12 +186,27 @@ def selftest():
           ('«код лише зразок» у коментарі коду — не виняток (Sol 29.12)', takes('```css\n/* код лише зразок */\n```\nСкопіюй `QR-Lens:a.css`'))]
     bt = b'--task --app'; bs = {'blind': {'date': '02.01.2027', 'model': 'm', 'ok': True, 'text': text_hash(A), 'test': h(bt)}}
     C += [('сліпа збірка: тест не вміє · не було · на старому тексті · чинна — чотири різні слова', 'не вміє' in blind_word('A9', A, bs, b'x') and 'не було' in blind_word('A9', A, {}, bt) and 'повтори' in blind_word('A9', A + 'y', bs, bt) and blind_word('A9', A, bs, bt).endswith('✓'))]
-    fail = {'blind': {**bs['blind'], 'ok': False}}
+    fail = {'blind': {**bs['blind'], 'ok': False}}; N = A + 'новий рядок\n'; nb = {k: v for k, v in s(N)['A9'].items() if k != 'blind'}; J = lambda o, n, st, tt=t: ''.join(judge(o, {'A9': n}, {'A9': st} if st else {}, {'A9': tt} if tt else {}))
+    big = A + ' '.join(f'слово{i} крок' for i in range(90)); old = {'A9': A}
+    C += [('змінений рецепт: сліпої збірки не було → ✗', 'не було' in J(old, N, nb) and 'не було' in J({}, N, nb)),
+          ('змінений рецепт: сліпа збірка на старішому тексті → ✗', 'повтори' in J(old, N, {**nb, 'blind': s(A)['A9']['blind']})),
+          ('змінений рецепт: сліпа збірка не вийшла → ✗', 'НЕ ВИЙШЛО' in J(old, N, s(N, False)['A9'])),
+          ('змінений рецепт: тест не вміє --task / --app → ✗', 'не вміє' in J(old, N, {**nb, 'test': h(b'x')}, b'x')),
+          ('змінений рецепт: сліпа збірка ✓ на цьому тексті → тиша', J(old, N, s(N)['A9']) == ''),
+          ('змінено лише тест чи рядок іспиту, збірка ✓ → сліпої не вимагаю', J(old, A, {**s(A)['A9'], 'blind': None}) == '' and J(old, A + '**Іспит рецепту:** 02.01.2027 · x\n', {**s(A)['A9'], 'blind': None}) == ''),
+          ('старий рецепт із кодом без тесту: переписано → ✗, дрібна правка → тиша', 'тесту збірки нема' in J(old, big, None, None) and J(old, N, None, None) == ''),
+          ('старий рецепт без тесту: вирізано майже все → ✗ (Sol 02.01.2027 №4)', 'тесту збірки нема' in J({'A9': big}, A, None, None)),
+          ('готового коду вже не пропонує, тест прибрано → тиша (Sol 02.01.2027 №8)', judge(old, {'A9': P}, {}, {}, {'A9'}) == []),
+          ('пробіл у кінці рядка коду → текст змінився; у прозі → ні (Sol 02.01.2027 №3)', text_hash(A + '```\nx \ny\n```') != text_hash(A + '```\nx\ny\n```') and text_hash(A + 'x \ny') == text_hash(A + 'x\ny'))]
+    with tempfile.TemporaryDirectory() as t:
+        def bite(code): open(t + '/t.mjs', 'w').write(code); return bites(t + '/t.mjs', t + '/r.md', None)
+        C += [('тест, що --app не читає, дає ✓ порожній теці → не приймаю (Sol 02.01.2027 №1)', not bite('// --task --app\nconsole.log("✓ 1")') and bite('process.exit(1)'))]
     def mark(st):   # ціла теперішня перевірка на підставному ядрі: продукту поруч нема
         with tempfile.TemporaryDirectory() as t:
-            os.makedirs(os.path.join(t, DIR)); open(os.path.join(t, DIR, 'A9.mjs'), 'wb').write(bt); open(os.path.join(t, STAMPS), 'w').write(json.dumps({'A9': {**s(A)['A9'], 'test': h(bt), **st}}))
+            os.makedirs(os.path.join(t, DIR)); open(os.path.join(t, DIR, 'A9.mjs'), 'wb').write(bt); open(os.path.join(t, STAMPS), 'w').write(json.dumps({'A9': {**{k: v for k, v in s(A)['A9'].items() if k != 'blind'}, 'test': h(bt), **st}}))
             return state(t, 'A9', {'A9': A})
     C += [('сліпа збірка не вийшла → ⚠, не ✓ і не тиша (Sonnet 02.01.2027)', mark(fail)[0] == '⚠' and 'НЕ ВИЙШЛО' in mark(fail)[1] and mark(bs)[0] == 'ⓘ'),
+          ('сліпої збірки не було чи вона на старішому тексті → ⚠ на старті', mark({})[0] == '⚠' and mark({'blind': {**bs['blind'], 'text': 'x'}})[0] == '⚠'),
           ('тест уміє --task, та не --app → «не вміє» (Haiku 02.01.2027)', 'не вміє' in blind_word('A9', A, bs, b'--task')),
           ('тест змінили після сліпої збірки → «повтори»', 'тесті, повтори' in blind_word('A9', A, bs, bt + b' ') and 'повтори' not in blind_word('A9', A, bs, bt)),
           ('сліпій моделі відкрито лише її теку: голих Read · Glob · Grep · Write у дозволах нема', ALONE[ALONE.index('--allowedTools') + 1:ALONE.index('--permission-mode')] == ['Edit(./**)'])]

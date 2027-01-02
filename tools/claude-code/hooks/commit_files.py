@@ -82,8 +82,11 @@
      «**Звірено з рецептами:** `A130` — чим інше» (рецепт, що вже був, і хоч кілька слів) або «нема — шукав: слова» → ✗. Чи сусід доречний, машина не
      судить — друкує ⓘ зі схожими, яких не названо (`cookbook_check.py find`, Haiku). Не бачить: `--amend`, що прибирає рядок (HEAD — той самий коміт).
   23. «рецепт із готовим кодом доводиться збіркою» (Konst 25.12.2026: «якщо б вона його прочитала би, то зайшла би в тупік»; A140) — суд у `commitmsg`:
-     змінений чи новий рецепт томів, що пропонує взяти готовий код продукту, без чинної печатки `cookbook_build.py run` (текст ≡ · тест ≡) → ✗. Свідомо —
-     рядок «збірка: <чому ні>» у повідомленні коміту. Рецепт, що вже пропонував код без тесту, при дрібній правці — тиша, борг показує ⚠ старту.
+     змінений чи новий рецепт томів, що пропонує взяти готовий код продукту, без чинної печатки `cookbook_build.py run` (текст ≡ · тест ≡)
+     або без сліпої збірки ✓ (`blind`) на цьому ж тексті й тесті (Konst 02.01.2027: «дефолтом… в тій же сесії») → ✗. Свідомо —
+     рядок «збірка: <чому ні>» у повідомленні коміту. Рецепт, що вже пропонував код без тесту: дрібна правка — тиша
+     (борг показує ⚠ старту), переписано чи вирізано за порогом п. 18 → ✗. Злиття не судить (як решта п. 17–23): розбіжність скаже старт.
+     Змінено лише тест — коміт іде, старт каже «на старішому тесті, повтори».
 Не беремо з pre-commit-hooks: пробіли й кінці файлів (шум у диффах даних), no-commit-to-branch (ми свідомо комітимо в main),
 submodules (їх нема).
 
@@ -678,8 +681,9 @@ def selftest():
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import cookbook_build as bld
         a23 = '## A9. Х\n**Узяти готове:** `QR-Lens:tools/a.html`\n' + b23; open(v23, 'w', encoding='utf-8').write(a23); g('add', '-A')
         r = cm17('рецепт'); say(r.returncode != 0 and 'п. 23' in r.stderr, 'п. 23: рецепт із готовим кодом без збірки → коміт зупинено')
-        open(d + '/kernel/cookbook/build/A9.mjs', 'w').write('x'); st23 = lambda t: open(d + '/' + bld.STAMPS, 'w').write(json.dumps({'A9': {'text': bld.text_hash(t), 'test': bld.h(b'x'), 'code': 'c', 'date': '25.12.2026', 'teeth': 2}}))
-        st23(cb_recipes(a23)['A9']); g('add', '-A'); r = cm17('рецепт'); say(r.returncode == 0, 'п. 23: печатка на цьому тексті → пройшов: ' + r.stderr[:120])
+        t23 = b'--task --app'; open(d + '/kernel/cookbook/build/A9.mjs', 'wb').write(t23); hh = lambda t: {'text': bld.text_hash(t), 'test': bld.h(t23), 'date': '25.12.2026'}; st23 = lambda t, **b: open(d + '/' + bld.STAMPS, 'w').write(json.dumps({'A9': {**hh(t), 'code': 'c', 'teeth': 2, **b}}))
+        st23(cb_recipes(a23)['A9']); g('add', '-A'); r = cm17('рецепт'); say(r.returncode != 0 and 'сліпої збірки не було' in r.stderr, 'п. 23: зібрано, а сліпої збірки не було → зупинено')
+        st23(cb_recipes(a23)['A9'], blind={**hh(cb_recipes(a23)['A9']), 'model': 'm', 'ok': True}); g('add', '-A'); r = cm17('рецепт'); say(r.returncode == 0, 'п. 23: печатка й сліпа збірка на цьому тексті → пройшов: ' + r.stderr[:120])
         open(v23, 'w', encoding='utf-8').write(a23.replace('готове:**', 'готове, без одного рядка:**')); g('add', '-A'); r = cm17('правка'); say(r.returncode != 0 and 'текст змінився' in r.stderr, 'п. 23: текст змінився після збірки → зупинено')
         r = cm17('правка\n\nзбірка: лише слово, коду не чіпає'); say(r.returncode == 0, 'п. 23: рядок «збірка: чому ні» → пройшов')
         g('rm', '-rqf', 'kernel/cookbook'); g('-c', 'core.hooksPath=/dev/null', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'прибрано'); __import__('shutil').rmtree(d + '/kernel/cookbook', ignore_errors=True)
@@ -895,6 +899,12 @@ def cb_recipes(text):
     return {k: '\n'.join(v) for k, v in out.items()}
 
 
+def cb_rewritten(was, t):
+    """Переписано суттєво? → % нових фраз (поріг п. 18: ≥ 60 фраз і ≥ 30 %) або 0."""
+    a, b = set(sq_tri(was)), sq_tri(CB_EXAM.sub('', t)); z = [x for x in b if x not in a]
+    return 0 if len(z) < max(60, .3 * len(b)) else len(z) * 100 // len(b)
+
+
 def cb_exam(old, new):
     """П. 18: old / new — {номер: текст} усіх томів до і після → [текст ✗]. Новий чи переписаний рецепт: іспит і дві частини («Брати» · «Приклад, не копіювати»)."""
     bad = []
@@ -903,9 +913,8 @@ def cb_exam(old, new):
         cmd = f'python3 tools/claude-code/cookbook_check.py exam {k} --task "що просить Konst в іншому продукті"'
         if was == t: continue
         if was is not None:
-            a, b = set(sq_tri(was)), sq_tri(CB_EXAM.sub('', t)); z = [x for x in b if x not in a]
-            if len(z) < max(60, .3 * len(b)):
-                continue
+            pc = cb_rewritten(was, t)
+            if not pc: continue
         miss = [] if CB_TAKE.search(nf(t)) or k[0] == 'К' else ['«**Брати:**» (межі платформи, пастки, заміри)']
         m = CB_SAMPLE.search(nf(t))
         if k[0] != 'К' and (not m or re.match(r'(?i)[\s:*]*нема(?!\w)(?!\s*[—–-]\s*\S.{3,})', m.group(1))):
@@ -914,7 +923,7 @@ def cb_exam(old, new):
         if was is None:
             if not ex: bad.append(f'{k}: новий рецепт без іспиту — {cmd}, вирок на кожне зауваження, рядок «**Іспит рецепту:** ДД.ММ.РРРР · хто · прийнято N з M» у кінець рецепта')
         elif not set(ex) - set(CB_EXAM.findall(nf(was))):
-            bad.append(f'{k}: рецепт переписано (нових фраз {len(z) * 100 // len(b)} %), а іспит старий чи його нема — {cmd}, нова дата в рядку «Іспит рецепту»')
+            bad.append(f'{k}: рецепт переписано (нових фраз {pc} %), а іспит старий чи його нема — {cmd}, нова дата в рядку «Іспит рецепту»')
     return bad
 
 
@@ -1005,7 +1014,8 @@ def cb_built(top):
     for k in tt:   # печатка чинна за текстом, а код продукту поруч уже інший (Sol №5)
         if k in new and k in st and not any(b.startswith(k + ':') for b in bad):
             n, src = bld.product(top, tt[k])
-            if src and os.path.isfile(os.path.join(top, bld.DIR, k + '.mjs')) and bld.code_hash(top, k, new[k], src) != st[k].get('code'): bad.append(f'{k}: код {n} змінився після збірки — python3 tools/claude-code/cookbook_build.py run {k}')
+            p = os.path.join(top, bld.DIR, k + '.mjs')   # на диску інший тест, ніж в індексі, — його хеш не про цей коміт (Sol 02.01.2027 №6)
+            if src and os.path.isfile(p) and open(p, 'rb').read() == tt[k] and bld.code_hash(top, k, new[k], src) != st[k].get('code'): bad.append(f'{k}: код {n} змінився після збірки — python3 tools/claude-code/cookbook_build.py run {k}')
     return bad
 
 
