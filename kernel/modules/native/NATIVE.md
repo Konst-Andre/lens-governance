@@ -31,12 +31,17 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/native/native.css?v=0.1.1">
 <script src="/native/native.js?v=0.1.1"></script>
-<!-- далі — стилі й скрипти продукту -->
+<title>…</title>
+<!-- далі — стилі й скрипти продукту; <html lang="uk"> -->
 ```
 
 - **Без** `maximum-scale` і `user-scalable=no`: у вкладці браузера зум лишається, в іконці його тримає пакет.
-- `?v=` у кожному файлі застосунку (`A4`); нова версія пакета — нове число.
-- Маніфест (`display`, `orientation: portrait`, іконки) — рецепт `A2`; поворот на Android тримає лише він.
+- Шляхи — приклад: став свої, можна відносні.
+- `?v=` у кожному файлі застосунку (`A4`), у своїх — власна версія продукту; маніфесту не треба. Нова версія пакета — нове число.
+- Є перемикач теми — лиши **один** `theme-color` без `media` і міняй його разом із `data-theme`: пара з `media` слухає систему, не перемикач (`A5`).
+- `black-translucent` кладе годинник поверх твого верху: глянь на iPhone у світлій темі, чи його видно; на iOS 26+ система ще й розмиває верхні ≈ 96 px (`A1`).
+- Маніфест (повний — рецепт `A2`; поворот на Android тримає лише він), найменший робочий:
+  `{"name":"…","short_name":"…","id":"/","start_url":"/","scope":"/","display":"standalone","orientation":"portrait","background_color":"#…","theme_color":"#…","icons":[{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}`
 
 ## 3. Порядок підключення
 
@@ -51,11 +56,13 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 | що | як |
 |---|---|
 | тема | `<html data-native-theme="<ключ localStorage>">`, значення `light` · `dark` · інше = системна; перемикач продукту пише ключ і `data-theme` на `<html>`. Своя логіка теми — атрибута не став (тоді й переходи на зміні гасяться лише через `data-theme`) |
-| відступи під чубчик і смугу жестів | змінні `--native-top` · `--native-right` · `--native-bottom` · `--native-left` у своєму `padding` (`A10`); без `env()` поверх них зайвих пікселів |
+| відступи під чубчик і смугу жестів | змінні `--native-top` · `--native-right` · `--native-bottom` · `--native-left` у своєму `padding` (`A10`), напр. `padding-top: max(10px, var(--native-top))`; `env()` до них не додавай — вони вже його мають |
 | хто гортається | типово документ. Оболонка з нерухомими смугами: `<html data-native-scroll="shell">`, гортається блок з `data-native-pane` (висоту дає розкладка продукту, напр. `body` — flex-колонка) |
-| видима висота з клавіатурою | `max-height: var(--native-vh, 100dvh)` на всьому, де є поле й кнопка під ним (`A12`) |
+| видима висота з клавіатурою | `max-height: var(--native-vh, 100dvh)` на всьому, де є поле й кнопка під ним (`A12`); в оболонці — на `body` |
 | відгук під пальцем | є сам (`opacity`); гарний — втоплення, кукбук `A144` (`data-sink`), наведення — лише миші; свій — `.клас:active` або `--native-press`. Натискний не кнопка й не посилання (`div` з `onclick`) — `data-press`, але краще `button` |
+| зона дотику | **≥ 44 px заввишки в усього натискного**: кнопки, посилання, рядка — і підпису `<label>` біля поля (`min-height:44px; display:flex; align-items:center`); пакет цього не робить (`A73`) |
 | широкий вміст (таблиця, ряд карток) | у свій блок з `overflow-x:auto`: сторінка не гортається вбік (`overflow-x:clip` на `html` і `body`), інакше правий край недосяжний |
+| рух із JS (`scrollTo({behavior:'smooth'})`, `element.animate`) | пакет гасить лише CSS: сам питай `matchMedia('(prefers-reduced-motion: reduce)')`; прокрутці досить `scroll-behavior` у CSS |
 | меню чи шторка не на `<dialog>` | поки відкрита — `data-native-busy` на ній (або `aria-haspopup` + `aria-expanded="true"` на кнопці): поворотне вікно не виїде поверх; прибрана з екрана — атрибут зняти |
 
 ## 5. Винятки
@@ -64,7 +71,7 @@ python3 ../lens-governance/tools/claude-code/asset_same.py add <тека>/native
 |---|---|
 | те, що люди копіюють (номер, адреса, код) | `data-copy` на елементі |
 | поля й `contenteditable` | виділяються самі |
-| поле, де важать точні літери (код, прізвище, пошук за довідником) | `data-exact autocorrect="off" autocapitalize="off"` у розмітці (`A24`) |
+| поле, де важать точні літери (код, прізвище, пошук за довідником) | `data-exact autocorrect="off" autocapitalize="off" spellcheck="false"` у розмітці (`A24`); пакет ставить перші два й сам — у розмітці вони для полів, що з'явились раніше за скрипт |
 | поле з літерами більшими за 16 px | `--native-field-size: 20px` на полі |
 | поле у вкладці Safari | пакет тримає 16 px лише з іконки; у вкладці дрібніше поле збільшить сторінку — став `font-size` ≥ 16 px сам |
 | елемент зі своїми жестами (полотно, карта) | своє `touch-action: none` на ньому |
@@ -90,7 +97,7 @@ node ../lens-governance/tools/claude-code/native_check.mjs <адреса або 
 7. Край прокрутки: сторінка не тягнеться «гумкою», висота не стрибає.
 8. «Менше руху» в налаштуваннях: рух гасне.
 9. Android: довгий дотик і щипок в іконці — те саме, що п. 3–4.
-10. Оболонка (`data-native-scroll="shell"`): клавіатура не закриває нижню кнопку.
+10. Оболонка (`data-native-scroll="shell"`): клавіатура не закриває нижню кнопку; без клавіатури нижня смуга стоїть до самого краю, голої смуги під нею нема (`A55`).
 
 ## 8. Чого в пакеті нема
 
